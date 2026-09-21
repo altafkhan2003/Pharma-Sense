@@ -5,8 +5,12 @@ import {
   Search,
   ShoppingCart,
   Trash2,
+  Plus,
+  FileText,
+  TrendingUp,
+  CalendarClock,
 } from "lucide-react";
-import { PageHeading } from "../../components/AppShell";
+import { PageHeading, StatCard } from "../../components/AppShell";
 import { Layout, Table, money } from "../../components/app/PageLayout";
 import { initializeInventory } from "../../services/inventory";
 import {
