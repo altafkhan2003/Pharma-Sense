@@ -162,8 +162,8 @@ body {
 
   transition:
     border-color 0.25s ease,
-    box-shadow 0.25s ease,
-    /* transform 0.5s ease; */
+    box-shadow 0.25s ease;
+  /* transform 0.5s ease; */
 }
 
 .form input {
@@ -258,7 +258,10 @@ body {
   cursor: pointer;
 }
 
-.recovery-close:hover { color: var(--primary-dark); background: var(--primary-soft); }
+.recovery-close:hover {
+  color: var(--primary-dark);
+  background: var(--primary-soft);
+}
 
 .recovery-icon {
   width: 46px;
@@ -272,24 +275,88 @@ body {
   font-size: 21px;
 }
 
-.recovery-modal h2 { font-size: 1.38rem; }
-.recovery-modal > p { margin: 8px 0 21px; color: var(--text-secondary); font-size: 0.92rem; line-height: 1.5; }
-.recovery-modal form { display: grid; gap: 8px; }
-.recovery-modal label { color: var(--text-secondary); font-size: 0.82rem; font-weight: 600; }
-.recovery-modal input { width: 100%; min-height: 45px; border: 1px solid var(--border); border-radius: var(--radius-input); padding: 0 12px; color: var(--text); background: #fff; font-size: 0.95rem; outline: none; }
-.recovery-modal input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(13, 143, 116, 0.12); }
-.recovery-modal input::placeholder { color: var(--text-light); }
-.recovery-message { margin-top: 3px; color: var(--danger); font-size: 0.8rem; }
-.recovery-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
-.recovery-actions button { border-radius: var(--radius-button); padding: 10px 17px; font-size: 0.88rem; font-weight: 600; cursor: pointer; }
-.recovery-cancel { border: 1px solid var(--border); color: var(--text-secondary); background: #fff; }.recovery-cancel:hover { background: #f5f7f7; }
-.recovery-send { border: 1px solid var(--primary); color: #fff; background: var(--primary); }.recovery-send:hover { background: var(--primary-hover); }
+.recovery-modal h2 {
+  font-size: 1.38rem;
+}
+.recovery-modal > p {
+  margin: 8px 0 21px;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+.recovery-modal form {
+  display: grid;
+  gap: 8px;
+}
+.recovery-modal label {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.recovery-modal input {
+  width: 100%;
+  min-height: 45px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  padding: 0 12px;
+  color: var(--text);
+  background: #fff;
+  font-size: 0.95rem;
+  outline: none;
+}
+.recovery-modal input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(13, 143, 116, 0.12);
+}
+.recovery-modal input::placeholder {
+  color: var(--text-light);
+}
+.recovery-message {
+  margin-top: 3px;
+  color: var(--danger);
+  font-size: 0.8rem;
+}
+.recovery-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+}
+.recovery-actions button {
+  border-radius: var(--radius-button);
+  padding: 10px 17px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.recovery-cancel {
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  background: #fff;
+}
+.recovery-cancel:hover {
+  background: #f5f7f7;
+}
+.recovery-send {
+  border: 1px solid var(--primary);
+  color: #fff;
+  background: var(--primary);
+}
+.recovery-send:hover {
+  background: var(--primary-hover);
+}
 
-body.modal-open { overflow: hidden; }
+body.modal-open {
+  overflow: hidden;
+}
 
 @media (max-width: 480px) {
-  .recovery-modal { padding: 26px 20px 20px; }
-  .recovery-actions button { flex: 1; }
+  .recovery-modal {
+    padding: 26px 20px 20px;
+  }
+  .recovery-actions button {
+    flex: 1;
+  }
 }
 
 .four a {

@@ -1,22 +1,22 @@
 :root {
   /* Main palette sampled from the reference */
-  --primary: #0D836B;
-  --primary-hover: #0B755F;
-  --primary-soft: #E8F6F2;
-  --primary-light: #BFE8DE;
+  --primary: #0d836b;
+  --primary-hover: #0b755f;
+  --primary-soft: #e8f6f2;
+  --primary-light: #bfe8de;
 
-  --text: #2C3447;
-  --text-muted: #7A808B;
-  --text-subtle: #A4A6AD;
+  --text: #2c3447;
+  --text-muted: #7a808b;
+  --text-subtle: #a4a6ad;
 
-  --page-bg: #F8F8F8;
-  --card-bg: #FFFFFF;
-  --input-bg: #FFFFFF;
-  --border: #E6E7EA;
-  --border-strong: #D8DADF;
+  --page-bg: #f8f8f8;
+  --card-bg: #ffffff;
+  --input-bg: #ffffff;
+  --border: #e6e7ea;
+  --border-strong: #d8dadf;
 
-  --danger: #E0525D;
-  --white: #FFFFFF;
+  --danger: #e0525d;
+  --white: #ffffff;
 
   /* Layout */
   --card-width: 360px;

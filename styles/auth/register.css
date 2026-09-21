@@ -165,8 +165,9 @@ body {
   padding: 5px 3px;
   gap: 10px;
   border-radius: var(--radius-input);
-  transition: border-color 0.25s ease, box-shadow 0.25s ease;
-
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
 }
 
 .Owner-name:hover {
@@ -174,7 +175,6 @@ body {
   box-shadow:
     0 0 0 3px rgba(13, 143, 116, 0.08),
     0 6px 16px rgba(13, 143, 116, 0.1);
-
 }
 
 .Owner-name img {
@@ -212,7 +212,6 @@ body {
 
 .right img {
   transition: all 0.25s ease;
-
 }
 
 .right img:hover {

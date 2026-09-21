@@ -1,26 +1,26 @@
 :root {
   /* ===== Pharma Sense color system ===== */
-  --primary: #0D8F74;
-  --primary-hover: #087A63;
-  --primary-dark: #086B59;
-  --primary-soft: #E6F6F1;
+  --primary: #0d8f74;
+  --primary-hover: #087a63;
+  --primary-dark: #086b59;
+  --primary-soft: #e6f6f1;
 
-  --text: #17233B;
+  --text: #17233b;
   --text-secondary: #687080;
-  --text-muted: #8B919C;
-  --text-light: #A8ADB5;
+  --text-muted: #8b919c;
+  --text-light: #a8adb5;
 
-  --background: #F7F8F9;
-  --surface: #FFFFFF;
-  --surface-soft: #FBFCFC;
+  --background: #f7f8f9;
+  --surface: #ffffff;
+  --surface-soft: #fbfcfc;
 
-  --border: #D9DDE1;
-  --border-light: #E7E9EB;
+  --border: #d9dde1;
+  --border-light: #e7e9eb;
 
-  --success: #0D8F74;
-  --danger: #D9535D;
+  --success: #0d8f74;
+  --danger: #d9535d;
 
-  --white: #FFFFFF;
+  --white: #ffffff;
   --black: #000000;
 
   /* ===== Shape ===== */

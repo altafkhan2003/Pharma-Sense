@@ -434,7 +434,7 @@ a {
   color: #8795a4;
 }
 
-.search-box>span {
+.search-box > span {
   font-size: 20px;
 }
 
@@ -531,8 +531,6 @@ kbd {
 
   margin-top: 2px;
 }
-
-
 
 /* Mobile button */
 
@@ -723,7 +721,7 @@ kbd {
 .inventory-form input:focus,
 .inventory-form select:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(7, 155, 129, .12);
+  box-shadow: 0 0 0 3px rgba(7, 155, 129, 0.12);
 }
 
 .form-span-two {
@@ -857,7 +855,7 @@ kbd {
   background: #fff0ef;
 }
 
-.stat-card>p {
+.stat-card > p {
   color: var(--text);
 
   font-size: 13px;
@@ -891,8 +889,7 @@ kbd {
 .bottom-grid {
   display: grid;
 
-  grid-template-columns:
-    minmax(0, 1.6fr) minmax(300px, 0.9fr);
+  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 0.9fr);
 
   gap: 16px;
 
@@ -1292,7 +1289,7 @@ td small {
   font-weight: 800;
 }
 
-.expiry-item>div:nth-child(2) {
+.expiry-item > div:nth-child(2) {
   flex: 1;
 
   min-width: 0;
@@ -1315,7 +1312,7 @@ td small {
   margin-top: 3px;
 }
 
-.expiry-item>span {
+.expiry-item > span {
   padding: 4px 6px;
 
   border-radius: 8px;
@@ -1410,7 +1407,7 @@ footer {
   }
 
   .profile-text,
-  .top-profile>span {
+  .top-profile > span {
     display: none;
   }
 }

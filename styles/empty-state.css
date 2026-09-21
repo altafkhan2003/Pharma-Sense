@@ -50,7 +50,7 @@
   border-radius: 13px;
   background: #fff;
   text-align: center;
-  box-shadow: 0 8px 24px rgba(16, 42, 67, .04);
+  box-shadow: 0 8px 24px rgba(16, 42, 67, 0.04);
 }
 
 .empty-state-icon {

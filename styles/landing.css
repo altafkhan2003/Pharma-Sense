@@ -169,7 +169,6 @@ main {
 
 /* Button section */
 
-
 .button button {
   display: flex;
   justify-content: center;
@@ -218,12 +217,9 @@ main {
   font-size: 1.5em;
   font-weight: 400;
   padding: 8px 30px;
-
-
 }
 
 /* lower section inside left */
-
 
 .lower {
   padding: 0px 8px;

@@ -51,7 +51,7 @@
   color: var(--primary);
   background: #e4f8f4;
   font-size: 25px;
-  box-shadow: 0 5px 13px rgba(7, 155, 129, .09);
+  box-shadow: 0 5px 13px rgba(7, 155, 129, 0.09);
 }
 
 .expiry-heading h1 {
@@ -99,7 +99,7 @@
   border: 1px solid #e4ebee;
   border-radius: 9px;
   background: #fff;
-  box-shadow: 0 3px 12px rgba(16, 42, 67, .025);
+  box-shadow: 0 3px 12px rgba(16, 42, 67, 0.025);
 }
 
 .expiry-summary-icon {
@@ -186,7 +186,7 @@
   border: 1px solid #e4ebee;
   border-radius: 9px;
   background: #fff;
-  box-shadow: 0 3px 12px rgba(16, 42, 67, .025);
+  box-shadow: 0 3px 12px rgba(16, 42, 67, 0.025);
 }
 
 .expiry-toolbar {
@@ -220,7 +220,7 @@
 .expiry-tab.active {
   color: #fff;
   background: var(--primary);
-  box-shadow: 0 4px 9px rgba(7, 155, 129, .17);
+  box-shadow: 0 4px 9px rgba(7, 155, 129, 0.17);
 }
 
 .expiry-table-actions {
@@ -303,7 +303,7 @@
   margin-right: 9px;
   border-radius: 50% 50% 45% 45%;
   vertical-align: -1px;
-  box-shadow: inset -3px -2px 0 rgba(0, 0, 0, .12);
+  box-shadow: inset -3px -2px 0 rgba(0, 0, 0, 0.12);
 }
 
 .expiry-pill.orange {

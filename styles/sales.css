@@ -55,7 +55,7 @@
   color: var(--primary);
   background: #e1f7f1;
   font-size: 25px;
-  box-shadow: 0 5px 13px rgba(7, 155, 129, .09);
+  box-shadow: 0 5px 13px rgba(7, 155, 129, 0.09);
 }
 
 .sales-heading h1 {
@@ -75,7 +75,7 @@
   padding: 12px 18px;
   color: #fff;
   background: var(--primary);
-  box-shadow: 0 7px 17px rgba(7, 155, 129, .18);
+  box-shadow: 0 7px 17px rgba(7, 155, 129, 0.18);
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
@@ -95,7 +95,7 @@
   border: 1px solid #e4ebee;
   border-radius: 9px;
   background: #fff;
-  box-shadow: 0 3px 12px rgba(16, 42, 67, .025);
+  box-shadow: 0 3px 12px rgba(16, 42, 67, 0.025);
 }
 
 .sales-summary-icon {
@@ -176,7 +176,7 @@
   border: 1px solid #e4ebee;
   border-radius: 9px;
   background: #fff;
-  box-shadow: 0 3px 12px rgba(16, 42, 67, .025);
+  box-shadow: 0 3px 12px rgba(16, 42, 67, 0.025);
 }
 
 .sale-builder-header {
@@ -190,7 +190,7 @@
   color: var(--primary);
   font-size: 10px;
   font-weight: 800;
-  letter-spacing: .8px;
+  letter-spacing: 0.8px;
 }
 
 .sale-builder-header h2,
@@ -284,7 +284,7 @@
   border: 1px solid #cfe4df;
   border-radius: 7px;
   background: #fff;
-  box-shadow: 0 12px 25px rgba(16, 42, 67, .12);
+  box-shadow: 0 12px 25px rgba(16, 42, 67, 0.12);
 }
 
 .medicine-result {
@@ -447,7 +447,7 @@
   border-bottom: 1px solid #eaf0f2;
 }
 
-.invoice-summary-heading>span {
+.invoice-summary-heading > span {
   display: grid;
   width: 29px;
   height: 29px;
@@ -509,7 +509,7 @@
   padding: 12px;
   color: #fff;
   background: var(--primary);
-  box-shadow: 0 6px 13px rgba(7, 155, 129, .16);
+  box-shadow: 0 6px 13px rgba(7, 155, 129, 0.16);
   font: inherit;
   font-size: 13px;
   font-weight: 800;

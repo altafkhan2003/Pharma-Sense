@@ -1,0 +1,61 @@
+const KEY = "pharmaSenseOrders";
+
+export const seedOrders = [
+  {
+    id: "PO-2026-018",
+    supplier: "MedPlus Distributors",
+    items: 8,
+    amount: 18450,
+    status: "In transit",
+    expected: "16 Sep 2026",
+  },
+  {
+    id: "PO-2026-017",
+    supplier: "HealthFirst Pharma",
+    items: 5,
+    amount: 9260,
+    status: "Processing",
+    expected: "18 Sep 2026",
+  },
+  {
+    id: "PO-2026-016",
+    supplier: "CareWell Agencies",
+    items: 12,
+    amount: 22340,
+    status: "Received",
+    expected: "12 Sep 2026",
+  },
+  {
+    id: "PO-2026-015",
+    supplier: "MedPlus Distributors",
+    items: 3,
+    amount: 5710,
+    status: "Delayed",
+    expected: "10 Sep 2026",
+  },
+];
+
+export const getOrders = () => JSON.parse(localStorage.getItem(KEY) || "[]");
+
+export function initializeOrders() {
+  if (!getOrders().length) localStorage.setItem(KEY, JSON.stringify(seedOrders));
+  return getOrders();
+}
+
+export const saveOrder = (order) =>
+  localStorage.setItem(KEY, JSON.stringify([order, ...getOrders()]));
+
+export const nextOrder = () =>
+  `PO-2026-${String(19 + getOrders().length).padStart(3, "0")}`;
+
+export function filterOrders(orders, query = "", status = "All") {
+  const needle = query.trim().toLowerCase();
+  return orders.filter(
+    (order) =>
+      (status === "All" || order.status === status) &&
+      (!needle ||
+        [order.id, order.supplier, order.status].some((value) =>
+          value.toLowerCase().includes(needle),
+        )),
+  );
+}

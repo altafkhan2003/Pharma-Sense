@@ -79,7 +79,7 @@
   color: #fff;
   font-size: 14px;
   font-weight: 700;
-  box-shadow: 0 7px 17px rgba(7, 155, 129, .18);
+  box-shadow: 0 7px 17px rgba(7, 155, 129, 0.18);
   cursor: pointer;
 }
 
@@ -99,7 +99,7 @@
   border: 1px solid #e5ebee;
   border-radius: 9px;
   background: #fff;
-  box-shadow: 0 3px 10px rgba(16, 42, 67, .025);
+  box-shadow: 0 3px 10px rgba(16, 42, 67, 0.025);
 }
 
 .summary-icon {
@@ -163,7 +163,7 @@
   border: 1px solid #e4ebee;
   border-radius: 9px;
   background: #fff;
-  box-shadow: 0 3px 12px rgba(16, 42, 67, .025);
+  box-shadow: 0 3px 12px rgba(16, 42, 67, 0.025);
 }
 
 .stock-toolbar {
@@ -198,7 +198,7 @@
 .stock-tab.active {
   background: var(--primary);
   color: #fff;
-  box-shadow: 0 4px 9px rgba(7, 155, 129, .17);
+  box-shadow: 0 4px 9px rgba(7, 155, 129, 0.17);
 }
 
 .stock-table-actions {
@@ -281,7 +281,7 @@
   margin-right: 9px;
   border-radius: 50% 50% 45% 45%;
   vertical-align: -1px;
-  box-shadow: inset -3px -2px 0 rgba(0, 0, 0, .14);
+  box-shadow: inset -3px -2px 0 rgba(0, 0, 0, 0.14);
 }
 
 .medicine-dot.green {
