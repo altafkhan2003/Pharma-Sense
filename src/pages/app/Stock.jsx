@@ -131,7 +131,7 @@ export function Stock() {
                     : "—"}
                 </td>
                 <td className="table-cell">
-                  <span className={`status ${tone[x.status]}`}>
+                  <span className={`status ${inventoryTone[x.status]}`}>
                     ● {x.status}
                   </span>
                 </td>

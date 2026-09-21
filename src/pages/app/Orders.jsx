@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLocation } from "react-router-dom";
 import {
   Boxes,
   CircleDollarSign,
@@ -23,10 +24,13 @@ const orderTone = {
 };
 
 export function Orders() {
+  const location = useLocation();
   const [orders, setOrders] = useState(() => initializeOrders());
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("All");
-  const [modal, setModal] = useState(false);
+  const [modal, setModal] = useState(() =>
+    Boolean(location.state?.supplierName),
+  );
   const shown = filterOrders(orders, query, status);
   return (
     <Layout>
@@ -200,6 +204,7 @@ export function Orders() {
         <OrderModal
           close={() => setModal(false)}
           onSaved={() => setOrders(getOrders())}
+          initialSupplier={location.state?.supplierName}
         />
       )}
     </Layout>

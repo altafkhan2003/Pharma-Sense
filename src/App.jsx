@@ -1,7 +1,15 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { session } from "./services/auth";
 import { Landing, Login, Register } from "./pages/AuthPages";
-import { Dashboard, Stock, Expiry, Sales, Orders, Placeholder } from "./pages/AppPages";
+import {
+  Dashboard,
+  Stock,
+  Expiry,
+  Sales,
+  Orders,
+  Suppliers,
+  Placeholder,
+} from "./pages/AppPages";
 function Protected({ children }) {
   return session() ? children : <Navigate to="/login" replace />;
 }
@@ -48,6 +56,14 @@ export default function App() {
         element={
           <Protected>
             <Orders />
+          </Protected>
+        }
+      />
+      <Route
+        path="/suppliers"
+        element={
+          <Protected>
+            <Suppliers />
           </Protected>
         }
       />

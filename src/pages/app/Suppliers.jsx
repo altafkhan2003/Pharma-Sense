@@ -1,0 +1,314 @@
+import { useState } from "react";
+import {
+  CircleDollarSign,
+  ClipboardList,
+  Pencil,
+  Plus,
+  Search,
+  Truck,
+  UserCheck,
+  UserRoundX,
+} from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { PageHeading, StatCard } from "../../components/AppShell";
+import { Layout, Table, money } from "../../components/app/PageLayout";
+import { SupplierModal } from "../../components/app/SupplierModal";
+import {
+  filterSuppliers,
+  getSuppliers,
+  initializeSuppliers,
+  saveSupplier,
+  supplierSummary,
+} from "../../services/suppliers";
+import { initializeOrders } from "../../services/orders";
+
+export function Suppliers() {
+  const [suppliers, setSuppliers] = useState(() => initializeSuppliers());
+  const [orders] = useState(() => initializeOrders());
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("All");
+  const [modalSupplier, setModalSupplier] = useState(undefined);
+  const navigate = useNavigate();
+  const shown = filterSuppliers(suppliers, query, filter, orders);
+  const summary = supplierSummary(suppliers, orders);
+  const pendingFor = (supplier) =>
+    orders.filter(
+      (order) =>
+        order.supplier === supplier.name &&
+        ["Processing", "In transit", "Delayed"].includes(order.status),
+    );
+  const followUps = suppliers.filter(
+    (supplier) =>
+      supplier.followUp ||
+      pendingFor(supplier).some((order) => order.status === "Delayed"),
+  );
+  const delayed = orders.filter((order) => order.status === "Delayed");
+  const topSuppliers = [...suppliers]
+    .sort((a, b) => b.monthlyOrderValue - a.monthlyOrderValue)
+    .slice(0, 3);
+  function refresh() {
+    setSuppliers(getSuppliers());
+  }
+  function toggleStatus(supplier) {
+    saveSupplier({
+      ...supplier,
+      status: supplier.status === "Active" ? "Inactive" : "Active",
+    });
+    refresh();
+  }
+  return (
+    <Layout>
+      <PageHeading
+        icon={Truck}
+        title="Suppliers"
+        description="Manage supplier details, deliveries, and payable balances."
+        action={
+          <button
+            className="btn-primary"
+            onClick={() => setModalSupplier(null)}
+          >
+            <Plus size={18} />
+            Add Supplier
+          </button>
+        }
+      />
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          icon={Truck}
+          title="Total Suppliers"
+          value={summary.total}
+          note="In your supplier directory"
+        />
+        <StatCard
+          icon={UserCheck}
+          title="Active Suppliers"
+          value={summary.active}
+          note="Available for purchase orders"
+          tone="bg-emerald-50 text-emerald-600"
+        />
+        <StatCard
+          icon={ClipboardList}
+          title="Pending Deliveries"
+          value={summary.pending}
+          note="Across open purchase orders"
+          tone="bg-violet-50 text-violet-600"
+        />
+        <StatCard
+          icon={CircleDollarSign}
+          title="Amount Payable"
+          value={money(summary.payable)}
+          note="Current outstanding balances"
+          tone="bg-amber-50 text-amber-600"
+        />
+      </div>
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
+        <section className="card overflow-hidden">
+          <div className="flex flex-col gap-4 border-b p-5">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div>
+                <h2 className="font-bold">Supplier directory</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Search supplier contacts and keep purchasing relationships
+                  organized.
+                </p>
+              </div>
+              <span className="text-sm font-medium text-slate-400">
+                {shown.length} suppliers
+              </span>
+            </div>
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap gap-1">
+                {["All", "Active", "Inactive", "Has Pending Order"].map(
+                  (value) => (
+                    <button
+                      key={value}
+                      onClick={() => setFilter(value)}
+                      className={`rounded-lg px-3 py-2 text-sm font-medium ${filter === value ? "bg-brand-50 text-brand-700" : "text-slate-500 hover:bg-slate-50"}`}
+                    >
+                      {value}
+                    </button>
+                  ),
+                )}
+              </div>
+              <label className="relative">
+                <Search
+                  className="absolute left-3 top-2.5 text-slate-400"
+                  size={18}
+                />
+                <input
+                  className="input pl-9"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search suppliers..."
+                />
+              </label>
+            </div>
+          </div>
+          <Table>
+            <thead className="table-head">
+              <tr>
+                {[
+                  "Supplier Name",
+                  "Contact Person",
+                  "Phone/Email",
+                  "Categories Supplied",
+                  "Last Order Date",
+                  "Outstanding Amount",
+                  "Status",
+                  "Actions",
+                ].map((label) => (
+                  <th className="px-4 py-3" key={label}>
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((supplier) => (
+                <tr key={supplier.id}>
+                  <td className="table-cell font-semibold text-brand-700">
+                    {supplier.name}
+                  </td>
+                  <td className="table-cell">{supplier.contactPerson}</td>
+                  <td className="table-cell">
+                    <span className="block">{supplier.phone}</span>
+                    <span className="text-xs text-slate-400">
+                      {supplier.email}
+                    </span>
+                  </td>
+                  <td className="table-cell max-w-44 text-sm">
+                    {supplier.categories}
+                  </td>
+                  <td className="table-cell">{supplier.lastOrderDate}</td>
+                  <td className="table-cell font-medium">
+                    {money(supplier.outstandingAmount)}
+                  </td>
+                  <td className="table-cell">
+                    <span
+                      className={`status ${supplier.status === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}
+                    >
+                      ● {supplier.status}
+                    </span>
+                  </td>
+                  <td className="table-cell">
+                    <div className="flex items-center gap-1">
+                      <button
+                        aria-label={`Edit ${supplier.name}`}
+                        title="Edit supplier"
+                        onClick={() => setModalSupplier(supplier)}
+                        className="rounded-lg p-2 text-brand-700 hover:bg-brand-50"
+                      >
+                        <Pencil size={16} />
+                      </button>
+                      <button
+                        title={`Mark ${supplier.status === "Active" ? "inactive" : "active"}`}
+                        onClick={() => toggleStatus(supplier)}
+                        className="rounded-lg p-2 text-slate-500 hover:bg-slate-50"
+                      >
+                        {supplier.status === "Active" ? (
+                          <UserRoundX size={16} />
+                        ) : (
+                          <UserCheck size={16} />
+                        )}
+                      </button>
+                      <button
+                        title="Create purchase order"
+                        onClick={() =>
+                          navigate("/orders", {
+                            state: { supplierName: supplier.name },
+                          })
+                        }
+                        className="rounded-lg p-2 text-slate-500 hover:bg-slate-50"
+                      >
+                        <ClipboardList size={16} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {!shown.length && (
+                <tr>
+                  <td className="p-10 text-center text-slate-400" colSpan="8">
+                    No suppliers match this search or filter.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </Table>
+        </section>
+        <aside className="space-y-5">
+          <Panel
+            title="Suppliers needing follow-up"
+            empty="No supplier follow-ups right now."
+          >
+            {followUps.map((supplier) => (
+              <div className="flex justify-between gap-3" key={supplier.id}>
+                <div>
+                  <p className="text-sm font-semibold">{supplier.name}</p>
+                  <p className="text-xs text-slate-400">
+                    {supplier.contactPerson}
+                  </p>
+                </div>
+                <span className="text-xs font-medium text-amber-700">
+                  Follow up
+                </span>
+              </div>
+            ))}
+          </Panel>
+          <Panel title="Delayed deliveries" empty="No delayed deliveries.">
+            {delayed.map((order) => (
+              <div className="flex justify-between gap-3" key={order.id}>
+                <div>
+                  <p className="text-sm font-semibold">{order.supplier}</p>
+                  <p className="text-xs text-slate-400">
+                    {order.id} · {order.expected}
+                  </p>
+                </div>
+                <span className="text-xs font-medium text-rose-700">
+                  Delayed
+                </span>
+              </div>
+            ))}
+          </Panel>
+          <Panel
+            title="Top suppliers this month"
+            empty="No monthly order value yet."
+          >
+            {topSuppliers
+              .filter((supplier) => supplier.monthlyOrderValue)
+              .map((supplier) => (
+                <div className="flex justify-between gap-3" key={supplier.id}>
+                  <span className="text-sm font-medium">{supplier.name}</span>
+                  <span className="text-sm font-bold text-brand-700">
+                    {money(supplier.monthlyOrderValue)}
+                  </span>
+                </div>
+              ))}
+          </Panel>
+        </aside>
+      </div>
+      {modalSupplier !== undefined && (
+        <SupplierModal
+          supplier={modalSupplier || undefined}
+          close={() => setModalSupplier(undefined)}
+          onSaved={refresh}
+        />
+      )}
+    </Layout>
+  );
+}
+function Panel({ title, children, empty }) {
+  const items = Array.isArray(children) ? children : [children];
+  return (
+    <section className="card p-5">
+      <h2 className="font-bold">{title}</h2>
+      <div className="mt-4 space-y-4">
+        {items.length && items.some(Boolean) ? (
+          items
+        ) : (
+          <p className="text-sm text-slate-400">{empty}</p>
+        )}
+      </div>
+    </section>
+  );
+}

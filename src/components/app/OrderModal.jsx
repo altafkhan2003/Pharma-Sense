@@ -3,10 +3,14 @@ import { ArrowRight, Search } from "lucide-react";
 import { money } from "./PageLayout";
 import { initializeInventory } from "../../services/inventory";
 import { nextOrder, saveOrder } from "../../services/orders";
+import { initializeSuppliers } from "../../services/suppliers";
 
-export function OrderModal({ close, onSaved }) {
+export function OrderModal({ close, onSaved, initialSupplier }) {
   const [inventory] = useState(() => initializeInventory());
-  const [supplier, setSupplier] = useState("MedPlus Distributors");
+  const [suppliers] = useState(() => initializeSuppliers());
+  const [supplier, setSupplier] = useState(
+    initialSupplier || "MedPlus Distributors",
+  );
   const [expected, setExpected] = useState("");
   const [query, setQuery] = useState("");
   const [lineItems, setLineItems] = useState([]);
@@ -92,12 +96,8 @@ export function OrderModal({ close, onSaved }) {
               value={supplier}
               onChange={(event) => setSupplier(event.target.value)}
             >
-              {[
-                "MedPlus Distributors",
-                "HealthFirst Pharma",
-                "CareWell Agencies",
-              ].map((name) => (
-                <option key={name}>{name}</option>
+              {suppliers.map((item) => (
+                <option key={item.id}>{item.name}</option>
               ))}
             </select>
           </label>
