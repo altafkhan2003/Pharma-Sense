@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   Boxes,
@@ -10,12 +11,15 @@ import {
 } from "lucide-react";
 import { PageHeading, StatCard } from "../../components/AppShell";
 import { Layout, Table } from "../../components/app/PageLayout";
+import { MedicineModal } from "../../components/app/MedicineModal";
 import { expiryAlerts, filterExpiry } from "../../services/expiry";
 
 export function Expiry() {
   const [query, setQuery] = useState("");
   const [state, setState] = useState("all");
   const [report, setReport] = useState(false);
+  const [medicineModal, setMedicineModal] = useState(false);
+  const navigate = useNavigate();
   const rows = filterExpiry(expiryAlerts, query, state);
   const labels = {
     expired: "Expired",
@@ -145,18 +149,27 @@ export function Expiry() {
         <aside className="space-y-5">
           <section className="card p-5">
             <h2 className="font-bold">Quick Actions</h2>
-            {["Add Medicine", "Update Stock", "View All Expiry Alerts"].map(
-              (x) => (
-                <button
-                  className="flex w-full items-center gap-2 border-b py-4 text-left text-sm font-medium"
-                  key={x}
-                >
-                  <Plus size={17} className="text-brand-600" />
-                  {x}
-                  <ChevronRight className="ml-auto" size={16} />
-                </button>
-              ),
-            )}
+            {[
+              ["Add Medicine", () => setMedicineModal(true)],
+              ["Update Stock", () => navigate("/stock")],
+              [
+                "View All Expiry Alerts",
+                () => {
+                  setQuery("");
+                  setState("all");
+                },
+              ],
+            ].map(([x, action]) => (
+              <button
+                onClick={action}
+                className="flex w-full items-center gap-2 border-b py-4 text-left text-sm font-medium"
+                key={x}
+              >
+                <Plus size={17} className="text-brand-600" />
+                {x}
+                <ChevronRight className="ml-auto" size={16} />
+              </button>
+            ))}
             <button
               onClick={() => setReport(true)}
               className="flex w-full items-center gap-2 pt-4 text-sm font-medium"
@@ -184,6 +197,7 @@ export function Expiry() {
           </section>
         </aside>
       </div>
+      {medicineModal && <MedicineModal close={() => setMedicineModal(false)} />}
     </Layout>
   );
 }
