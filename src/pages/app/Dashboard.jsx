@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   Boxes,
@@ -13,9 +14,13 @@ import {
 import { PageHeading, StatCard } from "../../components/AppShell";
 import { Layout } from "../../components/app/PageLayout";
 import { MedicineModal } from "../../components/app/MedicineModal";
+import { SalesOverviewChart } from "../../components/app/SalesOverviewChart";
+import { getWeeklySales } from "../../services/sales";
 
 export function Dashboard() {
   const [show, setShow] = useState(false);
+  const navigate = useNavigate();
+  const salesData = getWeeklySales();
   const name =
     JSON.parse(
       localStorage.getItem("pharmaSenseSession") || "{}",
@@ -77,30 +82,19 @@ export function Dashboard() {
           <p className="mt-1 text-sm text-slate-500">
             Track your sales performance
           </p>
-          <div className="mt-8 flex h-44 items-end gap-3">
-            {[40, 55, 48, 75, 64, 90, 70].map((x, i) => (
-              <div key={i} className="flex flex-1 flex-col items-center gap-2">
-                <div
-                  className="w-full rounded-t bg-brand-500/80"
-                  style={{ height: `${x}%` }}
-                />
-                <small className="text-slate-400">
-                  {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i]}
-                </small>
-              </div>
-            ))}
-          </div>
+          <SalesOverviewChart data={salesData} />
         </section>
         <section className="card p-6">
           <h2 className="font-bold">Quick Actions</h2>
           <div className="mt-4 space-y-2">
             {[
-              ["Add Medicine", PackagePlus],
-              ["Create Invoice", ShoppingCart],
-              ["View Expiry Alerts", CalendarClock],
-            ].map(([x, I]) => (
+              ["Add Medicine", PackagePlus, () => setShow(true)],
+              ["Create Invoice", ShoppingCart, () => navigate("/sales")],
+              ["View Expiry Alerts", CalendarClock, () => navigate("/expiry")],
+            ].map(([x, I, action]) => (
               <button
                 key={x}
+                onClick={action}
                 className="flex w-full items-center gap-3 rounded-lg p-3 text-left hover:bg-brand-50"
               >
                 <I className="text-brand-600" size={19} />

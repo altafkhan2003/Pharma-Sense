@@ -10,13 +10,13 @@ import {
   LogOut,
   Menu,
   PackagePlus,
-  Search,
   Settings,
   ShoppingCart,
   Truck,
   Users,
 } from "lucide-react";
 import { identity, logout, session } from "../services/auth";
+import { GlobalSearch } from "./app/GlobalSearch";
 const links = [
   ["/dashboard", LayoutDashboard, "Dashboard"],
   ["/stock", Boxes, "Stock Management"],
@@ -149,10 +149,7 @@ export function AppShell({ children }) {
           >
             <Menu />
           </button>
-          <div className="hidden max-w-md flex-1 items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-slate-400 sm:flex">
-            <Search size={18} />
-            <span className="text-sm">Search medicines, invoices...</span>
-          </div>
+          <GlobalSearch />
           <div className="ml-auto flex items-center gap-3">
             <div className="grid h-9 w-9 place-items-center rounded-full bg-brand-600 text-sm font-bold text-white">
               {user.initials}

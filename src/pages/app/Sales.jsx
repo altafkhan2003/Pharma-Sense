@@ -15,6 +15,7 @@ import { Layout, Table, money } from "../../components/app/PageLayout";
 import { initializeInventory } from "../../services/inventory";
 import {
   getSales,
+  getInvoiceHistory,
   nextInvoice,
   saleTotals,
   saveSale,
@@ -82,25 +83,7 @@ export function Sales() {
     setCustomer("");
     setInvoice(`INV-2026-${String(44 + getSales().length).padStart(3, "0")}`);
   }
-  const recents = [
-    ...sales,
-    {
-      id: "INV-2026-042",
-      customer: "Aarav Shah",
-      items: 3,
-      payment: "UPI",
-      total: 1248,
-      status: "Paid",
-    },
-    {
-      id: "INV-2026-041",
-      customer: "Walk-in customer",
-      items: 2,
-      payment: "Cash",
-      total: 436,
-      status: "Paid",
-    },
-  ].slice(0, 6);
+  const recents = getInvoiceHistory().slice(0, 6);
   return (
     <Layout>
       <PageHeading

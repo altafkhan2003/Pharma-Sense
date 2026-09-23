@@ -8,6 +8,8 @@ import {
   Sales,
   Orders,
   Suppliers,
+  MedicineDetails,
+  InvoiceDetails,
   Placeholder,
 } from "./pages/AppPages";
 function Protected({ children }) {
@@ -36,6 +38,14 @@ export default function App() {
         }
       />
       <Route
+        path="/stock/:medicineId"
+        element={
+          <Protected>
+            <MedicineDetails />
+          </Protected>
+        }
+      />
+      <Route
         path="/expiry"
         element={
           <Protected>
@@ -48,6 +58,14 @@ export default function App() {
         element={
           <Protected>
             <Sales />
+          </Protected>
+        }
+      />
+      <Route
+        path="/sales/:invoiceId"
+        element={
+          <Protected>
+            <InvoiceDetails />
           </Protected>
         }
       />

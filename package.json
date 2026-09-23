@@ -15,15 +15,16 @@
     "lucide-react": "latest",
     "react": "latest",
     "react-dom": "latest",
-    "react-router-dom": "latest"
+    "react-router-dom": "latest",
+    "recharts": "^3.10.1"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "latest",
     "@testing-library/react": "latest",
-    "jsdom": "latest",
-    "prettier": "latest",
-    "postcss": "latest",
     "autoprefixer": "latest",
+    "jsdom": "latest",
+    "postcss": "latest",
+    "prettier": "latest",
     "tailwindcss": "^3.4.17",
     "vite": "latest",
     "vitest": "latest"

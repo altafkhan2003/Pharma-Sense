@@ -38,7 +38,8 @@ export const seedOrders = [
 export const getOrders = () => JSON.parse(localStorage.getItem(KEY) || "[]");
 
 export function initializeOrders() {
-  if (!getOrders().length) localStorage.setItem(KEY, JSON.stringify(seedOrders));
+  if (!getOrders().length)
+    localStorage.setItem(KEY, JSON.stringify(seedOrders));
   return getOrders();
 }
 
