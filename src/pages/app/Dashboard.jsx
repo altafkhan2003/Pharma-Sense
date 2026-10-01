@@ -15,12 +15,19 @@ import { PageHeading, StatCard } from "../../components/AppShell";
 import { Layout } from "../../components/app/PageLayout";
 import { MedicineModal } from "../../components/app/MedicineModal";
 import { SalesOverviewChart } from "../../components/app/SalesOverviewChart";
-import { getWeeklySales } from "../../services/sales";
+import { getWeeklySales, getSales } from "../../services/sales";
+import { initializeInventory, inventoryStatus } from "../../services/inventory";
+import { inventoryExpiry } from "../../services/expiry";
+import { money } from "../../components/app/PageLayout";
 
 export function Dashboard() {
   const [show, setShow] = useState(false);
+  const [feedback, setFeedback] = useState("");
   const navigate = useNavigate();
   const salesData = getWeeklySales();
+  const inventory = initializeInventory();
+  const expiry = inventoryExpiry(inventory);
+  const sales = getSales();
   const name =
     JSON.parse(
       localStorage.getItem("pharmaSenseSession") || "{}",
@@ -30,7 +37,7 @@ export function Dashboard() {
       <PageHeading
         icon={Boxes}
         title="Dashboard"
-        description="Welcome back! Here's what's happening today."
+        description="Review browser-local inventory and sales at a glance."
         action={
           <button className="btn-primary" onClick={() => setShow(true)}>
             <Plus size={18} />
@@ -38,49 +45,62 @@ export function Dashboard() {
           </button>
         }
       />
+      {feedback && (
+        <p
+          role="status"
+          className="mb-4 rounded-lg bg-white p-3 text-sm text-brand-700"
+        >
+          {feedback}
+        </p>
+      )}
       <div className="mb-7 rounded-2xl bg-gradient-to-r from-brand-700 to-brand-500 p-6 text-white">
         <p className="text-xs font-bold tracking-widest text-brand-100">
           PHARMACY OVERVIEW
         </p>
-        <h2 className="mt-2 text-2xl font-bold">Good evening, {name} 👋</h2>
+        <h2 className="mt-2 text-2xl font-bold">Welcome, {name} 👋</h2>
         <p className="mt-1 text-brand-100">
-          Here's your pharmacy overview for today.
+          Here's the overview of records in this browser.
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           icon={Boxes}
           title="Total Medicines"
-          value="1,524"
-          note="Compared to last month"
+          value={inventory.length}
+          note="Medicine records"
         />
         <StatCard
           icon={CircleDollarSign}
-          title="Today's Sales"
-          value="₹24,680"
-          note="Compared to yesterday"
+          title="Local Sales"
+          value={money(sales.reduce((sum, sale) => sum + sale.total, 0))}
+          note="Recorded in this browser"
           tone="bg-sky-50 text-sky-600"
         />
         <StatCard
           icon={AlertTriangle}
           title="Low Stock Items"
-          value="18"
+          value={
+            inventory.filter((x) => inventoryStatus(x) === "Low Stock").length
+          }
           note="Medicines below minimum stock"
           tone="bg-amber-50 text-amber-600"
         />
         <StatCard
           icon={CalendarClock}
           title="Expiring Soon"
-          value="32"
+          value={
+            expiry.filter((x) => x.state === "week" || x.state === "month")
+              .length
+          }
           note="Within the next 30 days"
           tone="bg-rose-50 text-rose-600"
         />
       </div>
       <div className="mt-7 grid gap-6 xl:grid-cols-[1.5fr_1fr]">
         <section className="card p-6">
-          <h2 className="font-bold">Sales Overview</h2>
+          <h2 className="font-bold">Sample sales overview</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Track your sales performance
+            Demo weekly values for illustration; separate from local sales.
           </p>
           <SalesOverviewChart data={salesData} />
         </section>
@@ -105,7 +125,12 @@ export function Dashboard() {
           </div>
         </section>
       </div>
-      {show && <MedicineModal close={() => setShow(false)} />}
+      {show && (
+        <MedicineModal
+          close={() => setShow(false)}
+          onSaved={() => setFeedback("Medicine saved in this browser.")}
+        />
+      )}
     </Layout>
   );
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   Boxes,
@@ -13,20 +14,24 @@ import {
   filterInventory,
   getInventory,
   initializeInventory,
+  inventoryStatus,
 } from "../../services/inventory";
+import { inventoryExpiry } from "../../services/expiry";
 
 export function Stock() {
   const [items, setItems] = useState(() => initializeInventory());
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [modal, setModal] = useState(false);
+  const [feedback, setFeedback] = useState("");
   const shown = filterInventory(items, query, filter);
+  const expiry = inventoryExpiry(items);
   return (
     <Layout>
       <PageHeading
         icon={Boxes}
         title="Stock Management"
-        description="Track and manage your medicine inventory in real time."
+        description="Track medicines in this browser, including sample inventory."
         action={
           <button className="btn-primary" onClick={() => setModal(true)}>
             <Plus size={18} />
@@ -34,31 +39,42 @@ export function Stock() {
           </button>
         }
       />
+      {feedback && (
+        <p
+          role="status"
+          className="mb-4 rounded-lg bg-brand-50 p-3 text-sm text-brand-700"
+        >
+          {feedback}
+        </p>
+      )}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           icon={Boxes}
           title="Total Medicines"
-          value="1,524"
-          note="in stock"
+          value={items.length}
+          note="medicine records"
         />
         <StatCard
           icon={AlertTriangle}
           title="Low Stock Items"
-          value="18"
+          value={items.filter((x) => inventoryStatus(x) === "Low Stock").length}
           note="need attention"
           tone="bg-amber-50 text-amber-600"
         />
         <StatCard
           icon={CalendarClock}
           title="Expiring Soon"
-          value="32"
+          value={
+            expiry.filter((x) => x.state === "week" || x.state === "month")
+              .length
+          }
           note="within 30 days"
           tone="bg-orange-50 text-orange-600"
         />
         <StatCard
           icon={AlertTriangle}
           title="Out of Stock"
-          value="6"
+          value={items.filter((x) => x.stockQty === 0).length}
           note="items"
           tone="bg-slate-100 text-slate-600"
         />
@@ -69,11 +85,13 @@ export function Stock() {
             {[
               ["all", "All Medicines"],
               ["Low Stock", "Low Stock"],
+              ["Expired", "Expired"],
               ["Expiring Soon", "Expiring Soon"],
               ["Out of Stock", "Out of Stock"],
             ].map(([v, l]) => (
               <button
                 onClick={() => setFilter(v)}
+                aria-pressed={filter === v}
                 className={`rounded-lg px-3 py-2 text-sm font-medium ${filter === v ? "bg-brand-50 text-brand-700" : "text-slate-500"}`}
                 key={v}
               >
@@ -87,12 +105,24 @@ export function Stock() {
               size={18}
             />
             <input
+              aria-label="Search medicines"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="input pl-9"
               placeholder="Search by name, brand, or SKU..."
             />
           </label>
+          {(query || filter !== "all") && (
+            <button
+              className="text-sm font-semibold text-brand-700"
+              onClick={() => {
+                setQuery("");
+                setFilter("all");
+              }}
+            >
+              Clear filters
+            </button>
+          )}
         </div>
         <Table>
           <thead className="table-head">
@@ -115,7 +145,14 @@ export function Stock() {
           <tbody>
             {shown.map((x) => (
               <tr key={x.id}>
-                <td className="table-cell font-semibold">{x.name}</td>
+                <td className="table-cell font-semibold">
+                  <Link
+                    className="text-brand-700 underline"
+                    to={`/stock/${x.id}`}
+                  >
+                    {x.name}
+                  </Link>
+                </td>
                 <td className="table-cell">{x.brand}</td>
                 <td className="table-cell">{x.category}</td>
                 <td className="table-cell">
@@ -131,8 +168,10 @@ export function Stock() {
                     : "—"}
                 </td>
                 <td className="table-cell">
-                  <span className={`status ${inventoryTone[x.status]}`}>
-                    ● {x.status}
+                  <span
+                    className={`status ${inventoryTone[inventoryStatus(x)]}`}
+                  >
+                    ● {inventoryStatus(x)}
                   </span>
                 </td>
               </tr>
@@ -140,7 +179,9 @@ export function Stock() {
             {!shown.length && (
               <tr>
                 <td colSpan="7" className="p-8 text-center text-slate-400">
-                  No medicines match this filter.
+                  {items.length
+                    ? "No medicines match. Clear filters to see all records."
+                    : "No medicine records yet. Add one to start your inventory."}
                 </td>
               </tr>
             )}
@@ -150,7 +191,12 @@ export function Stock() {
       {modal && (
         <MedicineModal
           close={() => setModal(false)}
-          onSaved={() => setItems(getInventory())}
+          onSaved={() => {
+            setItems(getInventory());
+            setFeedback(
+              "Medicine saved in this browser. Clear filters if it is not shown below.",
+            );
+          }}
         />
       )}
     </Layout>

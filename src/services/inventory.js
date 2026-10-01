@@ -135,19 +135,53 @@ export const seedInventory = [
     batchNumber,
   }),
 );
-export const getInventory = () => JSON.parse(localStorage.getItem(KEY) || "[]");
+export const getInventory = () => {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) || "[]");
+  } catch {
+    return [];
+  }
+};
+
+export function generateSku(name = "", brand = "", quantity = "") {
+  const part = (value, fallback) =>
+    value
+      .replace(/[^a-z0-9]/gi, "")
+      .slice(0, 3)
+      .toUpperCase() || fallback;
+  const stock = String(quantity).replace(/\D/g, "") || "0";
+  return `${part(name, "MED")}-${part(brand, "GEN")}-${stock}`;
+}
 export function initializeInventory() {
-  if (!getInventory().length)
-    localStorage.setItem(KEY, JSON.stringify(seedInventory));
+  try {
+    if (localStorage.getItem(KEY) === null)
+      localStorage.setItem(KEY, JSON.stringify(seedInventory));
+  } catch {
+    return seedInventory;
+  }
   return getInventory();
 }
 export const saveInventory = (items) =>
   localStorage.setItem(KEY, JSON.stringify(items));
+export function inventoryStatus(item, now = new Date()) {
+  if (item.stockQty <= 0) return "Out of Stock";
+  if (item.expiryDate) {
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const days = Math.round(
+      (new Date(`${item.expiryDate}T00:00:00`) - start) / 86400000,
+    );
+    if (days < 0) return "Expired";
+    if (days <= 30) return "Expiring Soon";
+  }
+  if (item.minStock != null && item.stockQty < item.minStock)
+    return "Low Stock";
+  return item.status === "Low Stock" ? "Low Stock" : "In Stock";
+}
 export function filterInventory(items, query = "", status = "all") {
   const q = query.toLowerCase();
   return items.filter(
     (x) =>
-      (status === "all" || x.status === status) &&
+      (status === "all" || inventoryStatus(x) === status) &&
       (!q || [x.name, x.brand, x.sku].some((v) => v.toLowerCase().includes(q))),
   );
 }

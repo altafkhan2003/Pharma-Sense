@@ -76,8 +76,11 @@ export function getSuppliers() {
 }
 
 export function initializeSuppliers() {
-  if (localStorage.getItem(KEY) === null) {
-    localStorage.setItem(KEY, JSON.stringify(seedSuppliers));
+  try {
+    if (localStorage.getItem(KEY) === null)
+      localStorage.setItem(KEY, JSON.stringify(seedSuppliers));
+  } catch {
+    return seedSuppliers;
   }
   return getSuppliers();
 }

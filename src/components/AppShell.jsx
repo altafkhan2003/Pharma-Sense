@@ -1,4 +1,5 @@
-import { useState } from "react";
+import logo from "../../assets/images/core/logo_pharma_sense.png";
+import { useEffect, useRef, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   BarChart3,
@@ -76,27 +77,48 @@ export function EmptyState({ icon: Icon = FileText, title, message }) {
       </span>
       <h2 className="text-xl font-bold">{title}</h2>
       <p className="mt-2 max-w-md text-slate-500">{message}</p>
-      <span className="mt-5 text-sm text-slate-400">
-        This module will appear here once it is built.
-      </span>
     </section>
   );
 }
 export function AppShell({ children }) {
   const [open, setOpen] = useState(false);
+  const menuButton = useRef(null);
+  const firstNav = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    firstNav.current?.focus();
+    const escape = (event) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        menuButton.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [open]);
+  useEffect(() => {
+    try {
+      document.body.classList.toggle(
+        "compact-tables",
+        Boolean(
+          JSON.parse(localStorage.getItem("pharmaSensePreferences") || "{}")
+            .compact,
+        ),
+      );
+    } catch {
+      document.body.classList.remove("compact-tables");
+    }
+  }, []);
   const navigate = useNavigate();
   const user = identity(session());
   return (
     <div className="min-h-screen lg:flex">
       <aside
-        className={`${open ? "translate-x-0" : "-translate-x-full"} fixed inset-y-0 left-0 z-30 flex w-72 flex-col bg-white p-5 shadow-xl transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:shadow-none`}
+        aria-label="Main navigation"
+        className={`${open ? "visible translate-x-0" : "invisible -translate-x-full"} fixed inset-y-0 left-0 z-30 flex w-72 flex-col bg-white p-5 shadow-xl transition-transform lg:sticky lg:top-0 lg:visible lg:h-screen lg:translate-x-0 lg:shadow-none`}
       >
         <div className="flex items-center gap-3 px-2">
-          <img
-            src="/assets/images/core/logo_pharma_sense.png"
-            alt="Pharma Sense"
-            className="h-10 w-10"
-          />
+          <img src={logo} alt="Pharma Sense" className="h-10 w-10" />
           <div>
             <h2 className="font-bold text-brand-700">Pharma Sense</h2>
             <p className="text-xs text-slate-400">Pharmacy Management System</p>
@@ -110,6 +132,7 @@ export function AppShell({ children }) {
             <div key={to}>
               {i === 5 && <div className="my-4 border-t border-slate-100" />}
               <NavLink
+                ref={i === 0 ? firstNav : undefined}
                 to={to}
                 onClick={() => setOpen(false)}
                 className={({ isActive }) =>
@@ -144,13 +167,16 @@ export function AppShell({ children }) {
       <main className="min-w-0 flex-1">
         <header className="flex h-20 items-center justify-between border-b border-slate-100 bg-white px-4 sm:px-8">
           <button
+            ref={menuButton}
             onClick={() => setOpen(true)}
+            aria-label="Open menu"
+            aria-expanded={open}
             className="rounded-lg p-2 text-slate-600 lg:hidden"
           >
             <Menu />
           </button>
           <GlobalSearch />
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex shrink-0 items-center gap-3">
             <div className="grid h-9 w-9 place-items-center rounded-full bg-brand-600 text-sm font-bold text-white">
               {user.initials}
             </div>

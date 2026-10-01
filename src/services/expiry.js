@@ -73,3 +73,34 @@ export const filterExpiry = (items, query = "", state = "all") => {
         [x.name, x.brand, x.batch].some((v) => v.toLowerCase().includes(q))),
   );
 };
+
+// Expiry status is calculated from inventory dates at render time.
+export function inventoryExpiry(items, now = new Date()) {
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return items
+    .filter((item) => item.expiryDate)
+    .map((item) => {
+      const date = new Date(`${item.expiryDate}T00:00:00`);
+      const days = Math.round((date - start) / 86400000);
+      return {
+        name: item.name,
+        brand: item.brand,
+        batch: item.batchNumber,
+        date: date.toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        }),
+        days,
+        state:
+          days < 0
+            ? "expired"
+            : days <= 7
+              ? "week"
+              : days <= 30
+                ? "month"
+                : "safe",
+      };
+    })
+    .sort((a, b) => a.days - b.days);
+}

@@ -1,4 +1,4 @@
-const logo = "/assets/images/core/logo_pharma_sense.png";
+import logo from "../../../assets/images/core/logo_pharma_sense.png";
 
 export function AuthBrand() {
   return (

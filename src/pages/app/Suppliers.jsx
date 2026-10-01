@@ -28,6 +28,7 @@ export function Suppliers() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All");
   const [modalSupplier, setModalSupplier] = useState(undefined);
+  const [feedback, setFeedback] = useState("");
   const navigate = useNavigate();
   const shown = filterSuppliers(suppliers, query, filter, orders);
   const summary = supplierSummary(suppliers, orders);
@@ -50,18 +51,25 @@ export function Suppliers() {
     setSuppliers(getSuppliers());
   }
   function toggleStatus(supplier) {
-    saveSupplier({
-      ...supplier,
-      status: supplier.status === "Active" ? "Inactive" : "Active",
-    });
-    refresh();
+    try {
+      const status = supplier.status === "Active" ? "Inactive" : "Active";
+      saveSupplier({ ...supplier, status });
+      refresh();
+      setFeedback(
+        `${supplier.name} marked ${status.toLowerCase()} in this browser.`,
+      );
+    } catch {
+      setFeedback(
+        `Could not update ${supplier.name}. Browser storage may be unavailable.`,
+      );
+    }
   }
   return (
     <Layout>
       <PageHeading
         icon={Truck}
         title="Suppliers"
-        description="Manage supplier details, deliveries, and payable balances."
+        description="Manage browser-local suppliers and sample directory records."
         action={
           <button
             className="btn-primary"
@@ -72,6 +80,14 @@ export function Suppliers() {
           </button>
         }
       />
+      {feedback && (
+        <p
+          role="status"
+          className="mb-4 rounded-lg bg-brand-50 p-3 text-sm text-brand-700"
+        >
+          {feedback}
+        </p>
+      )}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           icon={Truck}
@@ -123,6 +139,7 @@ export function Suppliers() {
                     <button
                       key={value}
                       onClick={() => setFilter(value)}
+                      aria-pressed={filter === value}
                       className={`rounded-lg px-3 py-2 text-sm font-medium ${filter === value ? "bg-brand-50 text-brand-700" : "text-slate-500 hover:bg-slate-50"}`}
                     >
                       {value}
@@ -136,12 +153,24 @@ export function Suppliers() {
                   size={18}
                 />
                 <input
+                  aria-label="Search suppliers"
                   className="input pl-9"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Search suppliers..."
                 />
               </label>
+              {(query || filter !== "All") && (
+                <button
+                  className="text-sm font-semibold text-brand-700"
+                  onClick={() => {
+                    setQuery("");
+                    setFilter("All");
+                  }}
+                >
+                  Clear filters
+                </button>
+              )}
             </div>
           </div>
           <Table>
@@ -202,6 +231,7 @@ export function Suppliers() {
                       </button>
                       <button
                         title={`Mark ${supplier.status === "Active" ? "inactive" : "active"}`}
+                        aria-label={`Mark ${supplier.name} ${supplier.status === "Active" ? "inactive" : "active"}`}
                         onClick={() => toggleStatus(supplier)}
                         className="rounded-lg p-2 text-slate-500 hover:bg-slate-50"
                       >
@@ -213,12 +243,14 @@ export function Suppliers() {
                       </button>
                       <button
                         title="Create purchase order"
+                        aria-label={`Create purchase order for ${supplier.name}`}
+                        disabled={supplier.status !== "Active"}
                         onClick={() =>
                           navigate("/orders", {
                             state: { supplierName: supplier.name },
                           })
                         }
-                        className="rounded-lg p-2 text-slate-500 hover:bg-slate-50"
+                        className="rounded-lg p-2 text-slate-500 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <ClipboardList size={16} />
                       </button>
@@ -229,7 +261,9 @@ export function Suppliers() {
               {!shown.length && (
                 <tr>
                   <td className="p-10 text-center text-slate-400" colSpan="8">
-                    No suppliers match this search or filter.
+                    {suppliers.length
+                      ? "No suppliers match. Clear filters to see all suppliers."
+                      : "No suppliers yet. Add a supplier to start the directory."}
                   </td>
                 </tr>
               )}
@@ -271,7 +305,7 @@ export function Suppliers() {
             ))}
           </Panel>
           <Panel
-            title="Top suppliers this month"
+            title="Sample monthly order values"
             empty="No monthly order value yet."
           >
             {topSuppliers
@@ -291,7 +325,12 @@ export function Suppliers() {
         <SupplierModal
           supplier={modalSupplier || undefined}
           close={() => setModalSupplier(undefined)}
-          onSaved={refresh}
+          onSaved={() => {
+            refresh();
+            setFeedback(
+              `${modalSupplier ? "Supplier updated" : "Supplier added"} in this browser.`,
+            );
+          }}
         />
       )}
     </Layout>

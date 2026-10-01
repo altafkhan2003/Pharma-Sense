@@ -6,4 +6,5 @@ export { Orders } from "./app/Orders";
 export { Suppliers } from "./app/Suppliers";
 export { MedicineDetails } from "./app/MedicineDetails";
 export { InvoiceDetails } from "./app/InvoiceDetails";
-export { Placeholder } from "./app/Placeholder";
+export { Reports } from "./app/Reports";
+export { Settings } from "./app/Settings";

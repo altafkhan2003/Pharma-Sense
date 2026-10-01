@@ -8,6 +8,7 @@ export function Field({
   onChange,
   placeholder,
   name,
+  required = true,
 }) {
   const [shown, setShown] = useState(false);
   const pass = type === "password";
@@ -15,7 +16,8 @@ export function Field({
     <div className="relative">
       <Icon className="absolute left-3 top-3 text-slate-400" size={19} />
       <input
-        required
+        required={required}
+        aria-label={placeholder}
         name={name}
         type={pass ? (shown ? "text" : "password") : type}
         value={value}

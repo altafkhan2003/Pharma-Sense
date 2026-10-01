@@ -10,7 +10,8 @@ import {
   Suppliers,
   MedicineDetails,
   InvoiceDetails,
-  Placeholder,
+  Reports,
+  Settings,
 } from "./pages/AppPages";
 function Protected({ children }) {
   return session() ? children : <Navigate to="/login" replace />;
@@ -86,10 +87,18 @@ export default function App() {
         }
       />
       <Route
-        path="/:module"
+        path="/reports"
         element={
           <Protected>
-            <Placeholder />
+            <Reports />
+          </Protected>
+        }
+      />
+      <Route
+        path="/settings"
+        element={
+          <Protected>
+            <Settings />
           </Protected>
         }
       />

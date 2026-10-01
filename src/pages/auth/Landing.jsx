@@ -1,3 +1,8 @@
+import stockImage from "../../../assets/images/core/core_stock.png";
+import expiryImage from "../../../assets/images/core/core_expiry.png";
+import salesImage from "../../../assets/images/core/core_sales.png";
+import ordersImage from "../../../assets/images/core/core_orders.png";
+import landingImage from "../../../assets/images/landing/Image 1.png";
 import { Link } from "react-router-dom";
 import { LogIn, ShieldCheck } from "lucide-react";
 import { AuthBrand } from "../../components/auth/AuthBrand";
@@ -5,24 +10,20 @@ import { AuthBrand } from "../../components/auth/AuthBrand";
 export function Landing() {
   const modules = [
     [
-      "/assets/images/core/core_stock.png",
+      stockImage,
       "Stock Management",
-      "Track and Manage Your inventory in real time.",
+      "Track and manage inventory in this browser.",
     ],
+    [expiryImage, "Expiry Alerts", "Review medicines nearing expiry."],
     [
-      "/assets/images/core/core_expiry.png",
-      "Expiry Alerts",
-      "Get notified about medicines nearing expiry.",
-    ],
-    [
-      "/assets/images/core/core_sales.png",
+      salesImage,
       "Sales & Invoicing",
       "Create invoices and manage daily sales.",
     ],
     [
-      "/assets/images/core/core_orders.png",
+      ordersImage,
       "Order Management",
-      "Place and track medicine orders with supppliers.",
+      "Create and track medicine orders with suppliers.",
     ],
   ];
   return (
@@ -34,7 +35,7 @@ export function Landing() {
         <div>
           <span className="inline-flex items-center gap-2 rounded-full bg-brand-100 px-4 py-2 text-sm font-semibold text-brand-700">
             <ShieldCheck size={18} />
-            Complete Pharmacy Management,Simplified.
+            Complete Pharmacy Management, Simplified.
           </span>
           <h2 className="mt-7 text-4xl font-bold leading-tight tracking-tight text-slate-800 sm:text-6xl">
             Manage Your Pharmacy.
@@ -42,7 +43,7 @@ export function Landing() {
             Grow Your <span className="text-brand-600">Business.</span>
           </h2>
           <p className="mt-6 text-lg leading-8 text-slate-600">
-            Pharma Sense helps you manage stock,sales,
+            Pharma Sense helps you manage stock, sales,
             <br className="hidden sm:block" /> orders and expiry with ease - all
             in one place.
           </p>
@@ -74,7 +75,7 @@ export function Landing() {
         </div>
         <div className="hidden justify-center lg:flex">
           <img
-            src="/assets/images/landing/Image 1.png"
+            src={landingImage}
             alt="Pharmacy management dashboard"
             className="max-h-[620px] max-w-full object-contain"
           />

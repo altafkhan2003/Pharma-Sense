@@ -31,13 +31,15 @@ export function Orders() {
   const [modal, setModal] = useState(() =>
     Boolean(location.state?.supplierName),
   );
+  const [feedback, setFeedback] = useState("");
   const shown = filterOrders(orders, query, status);
+  const active = orders.filter((order) => order.status !== "Received");
   return (
     <Layout>
       <PageHeading
         icon={PackagePlus}
         title="Order Management"
-        description="Create purchase orders and keep supplier deliveries on track."
+        description="Create purchase orders and review local records, including samples."
         action={
           <button className="btn-primary" onClick={() => setModal(true)}>
             <Plus size={18} />
@@ -45,31 +47,39 @@ export function Orders() {
           </button>
         }
       />
+      {feedback && (
+        <p
+          role="status"
+          className="mb-4 rounded-lg bg-brand-50 p-3 text-sm text-brand-700"
+        >
+          {feedback}
+        </p>
+      )}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           icon={PackagePlus}
           title="Active Orders"
-          value="12"
-          note="2 more than last week"
+          value={active.length}
+          note="Open purchase orders"
         />
         <StatCard
           icon={Truck}
           title="Awaiting Delivery"
-          value="4"
-          note="Expected in the next 7 days"
+          value={orders.filter((order) => order.status === "In transit").length}
+          note="In transit"
           tone="bg-violet-50 text-violet-600"
         />
         <StatCard
           icon={Boxes}
-          title="Received This Month"
-          value="28"
-          note="Orders successfully received"
+          title="Received Orders"
+          value={orders.filter((order) => order.status === "Received").length}
+          note="In local records"
           tone="bg-emerald-50 text-emerald-600"
         />
         <StatCard
           icon={CircleDollarSign}
           title="Outstanding Value"
-          value="₹24,880"
+          value={money(active.reduce((sum, order) => sum + order.amount, 0))}
           note="Across open purchase orders"
           tone="bg-amber-50 text-amber-600"
         />
@@ -95,6 +105,7 @@ export function Orders() {
                     <button
                       key={value}
                       onClick={() => setStatus(value)}
+                      aria-pressed={status === value}
                       className={`rounded-lg px-3 py-2 text-sm font-medium ${status === value ? "bg-brand-50 text-brand-700" : "text-slate-500 hover:bg-slate-50"}`}
                     >
                       {value}
@@ -108,12 +119,24 @@ export function Orders() {
                   size={18}
                 />
                 <input
+                  aria-label="Search orders"
                   className="input pl-9"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Search order or supplier..."
                 />
               </label>
+              {(query || status !== "All") && (
+                <button
+                  className="text-sm font-semibold text-brand-700"
+                  onClick={() => {
+                    setQuery("");
+                    setStatus("All");
+                  }}
+                >
+                  Clear filters
+                </button>
+              )}
             </div>
           </div>
           <Table>
@@ -155,7 +178,9 @@ export function Orders() {
               {!shown.length && (
                 <tr>
                   <td className="p-10 text-center text-slate-400" colSpan="6">
-                    No orders match this filter.
+                    {orders.length
+                      ? "No orders match. Clear filters to see all orders."
+                      : "No orders yet. Create a purchase order to start."}
                   </td>
                 </tr>
               )}
@@ -167,9 +192,21 @@ export function Orders() {
             <h2 className="font-bold">Delivery snapshot</h2>
             <div className="mt-5 space-y-4">
               {[
-                ["Due today", "1", "text-rose-600 bg-rose-50"],
-                ["This week", "3", "text-amber-600 bg-amber-50"],
-                ["Received", "8", "text-emerald-600 bg-emerald-50"],
+                [
+                  "Processing",
+                  orders.filter((x) => x.status === "Processing").length,
+                  "text-sky-600 bg-sky-50",
+                ],
+                [
+                  "In transit",
+                  orders.filter((x) => x.status === "In transit").length,
+                  "text-violet-600 bg-violet-50",
+                ],
+                [
+                  "Delayed",
+                  orders.filter((x) => x.status === "Delayed").length,
+                  "text-rose-600 bg-rose-50",
+                ],
               ].map(([label, count, style]) => (
                 <div className="flex items-center justify-between" key={label}>
                   <span className="text-sm text-slate-500">{label}</span>
@@ -203,7 +240,10 @@ export function Orders() {
       {modal && (
         <OrderModal
           close={() => setModal(false)}
-          onSaved={() => setOrders(getOrders())}
+          onSaved={() => {
+            setOrders(getOrders());
+            setFeedback("Purchase order saved in this browser.");
+          }}
           initialSupplier={location.state?.supplierName}
         />
       )}

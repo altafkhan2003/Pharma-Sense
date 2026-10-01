@@ -35,19 +35,33 @@ export const seedOrders = [
   },
 ];
 
-export const getOrders = () => JSON.parse(localStorage.getItem(KEY) || "[]");
+export const getOrders = () => {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) || "[]");
+  } catch {
+    return [];
+  }
+};
 
 export function initializeOrders() {
-  if (!getOrders().length)
-    localStorage.setItem(KEY, JSON.stringify(seedOrders));
+  try {
+    if (localStorage.getItem(KEY) === null)
+      localStorage.setItem(KEY, JSON.stringify(seedOrders));
+  } catch {
+    return seedOrders;
+  }
   return getOrders();
 }
 
 export const saveOrder = (order) =>
   localStorage.setItem(KEY, JSON.stringify([order, ...getOrders()]));
 
-export const nextOrder = () =>
-  `PO-2026-${String(19 + getOrders().length).padStart(3, "0")}`;
+export const nextOrder = () => {
+  const numbers = [...getOrders(), ...seedOrders].map((order) =>
+    Number(order.id.match(/^PO-2026-(\d+)$/)?.[1] || 0),
+  );
+  return `PO-2026-${String(Math.max(18, ...numbers) + 1).padStart(3, "0")}`;
+};
 
 export function filterOrders(orders, query = "", status = "All") {
   const needle = query.trim().toLowerCase();

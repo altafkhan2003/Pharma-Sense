@@ -28,7 +28,11 @@ export function InvoiceDetails() {
       <PageHeading
         icon={FileText}
         title={invoice.id}
-        description="Invoice details"
+        description={
+          invoice.lines
+            ? "Browser-local invoice details; payment is not externally verified"
+            : "Sample invoice summary; line items are unavailable"
+        }
         action={
           <button className="btn-secondary" onClick={() => navigate("/sales")}>
             <ArrowLeft size={18} />
@@ -67,6 +71,27 @@ export function InvoiceDetails() {
             </div>
           ))}
         </dl>
+        {invoice.lines?.length ? (
+          <div className="mt-7 border-t pt-5">
+            <h3 className="font-bold">Line items</h3>
+            <ul className="mt-3 space-y-2">
+              {invoice.lines.map((line, index) => (
+                <li
+                  className="flex justify-between gap-3 text-sm"
+                  key={`${line.sku}-${index}`}
+                >
+                  <span>
+                    {line.name} · {line.sku} × {line.quantity}
+                  </span>
+                  <span>{money(line.price * line.quantity)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-4 text-right text-sm text-slate-500">
+              Subtotal {money(invoice.subtotal)} · GST {money(invoice.tax)}
+            </p>
+          </div>
+        ) : null}
       </section>
     </Layout>
   );

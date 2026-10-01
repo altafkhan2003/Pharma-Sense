@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   ArrowRight,
   CircleDollarSign,
@@ -12,7 +13,12 @@ import {
 } from "lucide-react";
 import { PageHeading, StatCard } from "../../components/AppShell";
 import { Layout, Table, money } from "../../components/app/PageLayout";
-import { initializeInventory } from "../../services/inventory";
+import {
+  initializeInventory,
+  getInventory,
+  saveInventory,
+  inventoryStatus,
+} from "../../services/inventory";
 import {
   getSales,
   getInvoiceHistory,
@@ -22,7 +28,7 @@ import {
 } from "../../services/sales";
 
 export function Sales() {
-  const [inventory] = useState(() => initializeInventory());
+  const [inventory, setInventory] = useState(() => initializeInventory());
   const [cart, setCart] = useState([]);
   const [query, setQuery] = useState("");
   const [customer, setCustomer] = useState("");
@@ -30,23 +36,29 @@ export function Sales() {
   const [invoice, setInvoice] = useState(nextInvoice());
   const [sales, setSales] = useState(getSales());
   const [feedback, setFeedback] = useState("");
+  const [saving, setSaving] = useState(false);
   const matches = useMemo(
     () =>
       query
         ? inventory
             .filter(
               (x) =>
-                x.stockQty > 0 &&
+                x.stockQty >
+                  (cart.find((line) => line.id === x.id)?.quantity || 0) &&
+                inventoryStatus(x) !== "Expired" &&
                 [x.name, x.brand, x.sku].some((v) =>
                   v.toLowerCase().includes(query.toLowerCase()),
                 ),
             )
             .slice(0, 6)
         : [],
-    [query, inventory],
+    [query, inventory, cart],
   );
   const total = saleTotals(cart);
   function add(item) {
+    const current = cart.find((x) => x.id === item.id)?.quantity || 0;
+    if (current >= item.stockQty)
+      return setFeedback(`Only ${item.stockQty} ${item.name} are available.`);
     setCart((c) => {
       const found = c.find((x) => x.id === item.id);
       return found
@@ -58,6 +70,11 @@ export function Sales() {
     setQuery("");
   }
   function quantity(id, delta) {
+    const current = cart.find((x) => x.id === id);
+    if (delta > 0 && current?.quantity >= current?.stockQty)
+      return setFeedback(
+        `Only ${current.stockQty} ${current.name} are available.`,
+      );
     setCart((c) =>
       c
         .map((x) => (x.id === id ? { ...x, quantity: x.quantity + delta } : x))
@@ -65,23 +82,74 @@ export function Sales() {
     );
   }
   function complete() {
-    if (!cart.length) return;
+    if (!cart.length || saving) return;
+    try {
+      localStorage.getItem("pharmaSenseInventory");
+    } catch {
+      return setFeedback(
+        "Browser storage is unavailable. Your sale is still here; enable storage before saving.",
+      );
+    }
+    const latest = getInventory();
+    if (
+      cart.some(
+        (x) => (latest.find((y) => y.id === x.id)?.stockQty || 0) < x.quantity,
+      )
+    )
+      return setFeedback(
+        "Stock changed. Adjust the cart before saving this sale.",
+      );
     const sale = {
       id: invoice,
       customer: customer.trim() || "Walk-in customer",
       items: cart.reduce((s, x) => s + x.quantity, 0),
+      lines: cart.map((x) => ({
+        name: x.name,
+        sku: x.sku,
+        quantity: x.quantity,
+        price: x.price,
+      })),
+      subtotal: total.subtotal,
+      tax: total.tax,
       payment,
       total: total.total,
       status: payment === "Credit" ? "Pending" : "Paid",
     };
-    saveSale(sale);
-    setSales(getSales());
-    setFeedback(
-      `${sale.id} saved locally${sale.status === "Paid" ? " as paid" : " as payment due"}.`,
-    );
-    setCart([]);
-    setCustomer("");
-    setInvoice(`INV-2026-${String(44 + getSales().length).padStart(3, "0")}`);
+    setSaving(true);
+    try {
+      saveSale(sale);
+      try {
+        const next = latest.map((item) => {
+          const line = cart.find((x) => x.id === item.id);
+          return line
+            ? {
+                ...item,
+                stockQty: item.stockQty - line.quantity,
+                totalPrice: item.price * (item.stockQty - line.quantity),
+              }
+            : item;
+        });
+        saveInventory(next);
+        setInventory(next);
+        setFeedback(
+          `${sale.id} saved in this browser${sale.status === "Paid" ? " and marked paid locally" : " with payment due"}; stock quantities updated.`,
+        );
+      } catch {
+        setFeedback(
+          `${sale.id} was saved, but stock could not be updated. Check inventory before another sale.`,
+        );
+      }
+      setSales(getSales());
+      setCart([]);
+      setCustomer("");
+      setInvoice(nextInvoice());
+    } catch {
+      setFeedback(
+        "Could not save the invoice in this browser. Your sale is still here.",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
   const recents = getInvoiceHistory().slice(0, 6);
   return (
@@ -94,8 +162,15 @@ export function Sales() {
           <button
             className="btn-primary"
             onClick={() => {
+              if (
+                cart.length &&
+                !window.confirm("Discard this unfinished sale?")
+              )
+                return;
               setCart([]);
               setCustomer("");
+              setQuery("");
+              setFeedback("");
             }}
           >
             <Plus size={18} />
@@ -106,34 +181,42 @@ export function Sales() {
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           icon={CircleDollarSign}
-          title="Today's Sales"
-          value="₹24,680"
-          note="↑ 12.5% compared to yesterday"
+          title="Local Sales Total"
+          value={money(sales.reduce((sum, sale) => sum + sale.total, 0))}
+          note="Recorded browser-local sales"
         />
         <StatCard
           icon={FileText}
           title="Invoices Created"
-          value={42 + sales.length}
-          note="5 invoices pending payment"
+          value={sales.length}
+          note="Created in this browser"
           tone="bg-sky-50 text-sky-600"
         />
         <StatCard
           icon={TrendingUp}
           title="Average Invoice"
-          value="₹588"
-          note="Across today's completed sales"
+          value={money(
+            sales.length
+              ? sales.reduce((sum, sale) => sum + sale.total, 0) / sales.length
+              : 0,
+          )}
+          note="Across browser-local invoices"
           tone="bg-violet-50 text-violet-600"
         />
         <StatCard
           icon={CalendarClock}
           title="Amount Due"
-          value="₹3,240"
-          note="From 5 pending invoices"
+          value={money(
+            sales
+              .filter((sale) => sale.status === "Pending")
+              .reduce((sum, sale) => sum + sale.total, 0),
+          )}
+          note="Browser-local invoices pending payment"
           tone="bg-amber-50 text-amber-600"
         />
       </div>
       <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
-        <section className="card p-5">
+        <section className="card min-w-0 p-5">
           <div className="flex justify-between">
             <div>
               <span className="text-xs font-bold tracking-wider text-brand-600">
@@ -144,7 +227,7 @@ export function Sales() {
                 Search your stocked medicines and add them to this invoice.
               </p>
             </div>
-            <span className="rounded-lg bg-brand-50 px-3 py-2 text-sm font-bold text-brand-700">
+            <span className="shrink-0 rounded-lg bg-brand-50 px-3 py-2 text-sm font-bold text-brand-700">
               {invoice}
             </span>
           </div>
@@ -177,11 +260,21 @@ export function Sales() {
               size={18}
             />
             <input
+              aria-label="Search medicines for sale"
               className="input pl-9"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search medicine by name, brand, or SKU..."
             />
+            {query && (
+              <button
+                type="button"
+                className="absolute right-3 top-2.5 text-sm font-semibold text-brand-700"
+                onClick={() => setQuery("")}
+              >
+                Clear
+              </button>
+            )}
             {matches.length > 0 && (
               <div className="absolute z-10 mt-1 w-full rounded-lg border bg-white shadow-lg">
                 {matches.map((x) => (
@@ -200,6 +293,12 @@ export function Sales() {
                   </button>
                 ))}
               </div>
+            )}
+            {query.trim() && !matches.length && (
+              <p className="mt-2 text-sm text-slate-500">
+                No available medicines match “{query}”. Clear the search to try
+                again.
+              </p>
             )}
           </div>
           <Table>
@@ -223,17 +322,27 @@ export function Sales() {
                   </td>
                   <td className="table-cell">{money(x.price)}</td>
                   <td className="table-cell">
-                    <button onClick={() => quantity(x.id, -1)} className="px-2">
+                    <button
+                      aria-label={`Decrease ${x.name} quantity`}
+                      onClick={() => quantity(x.id, -1)}
+                      className="px-2"
+                    >
                       −
                     </button>
                     {x.quantity}
-                    <button onClick={() => quantity(x.id, 1)} className="px-2">
+                    <button
+                      aria-label={`Increase ${x.name} quantity`}
+                      disabled={x.quantity >= x.stockQty}
+                      onClick={() => quantity(x.id, 1)}
+                      className="px-2 disabled:opacity-30"
+                    >
                       +
                     </button>
                   </td>
                   <td className="table-cell">{money(x.price * x.quantity)}</td>
                   <td className="table-cell">
                     <button
+                      aria-label={`Remove ${x.name}`}
                       onClick={() => quantity(x.id, -99)}
                       className="text-rose-500"
                     >
@@ -252,9 +361,21 @@ export function Sales() {
             </tbody>
           </Table>
           <div className="mt-3 flex justify-between text-sm text-slate-500">
-            <span>{cart.reduce((s, x) => s + x.quantity, 0)} items</span>
+            <span>
+              {cart.reduce((s, x) => s + x.quantity, 0)}{" "}
+              {cart.reduce((s, x) => s + x.quantity, 0) === 1
+                ? "item"
+                : "items"}
+            </span>
             <button
-              onClick={() => setCart([])}
+              onClick={() => {
+                if (
+                  cart.length &&
+                  window.confirm("Clear this unfinished sale?")
+                )
+                  setCart([]);
+              }}
+              disabled={!cart.length}
               className="font-semibold text-brand-600"
             >
               Clear sale
@@ -280,18 +401,21 @@ export function Sales() {
             </div>
           </dl>
           <button
-            disabled={!cart.length}
+            disabled={!cart.length || saving}
             onClick={complete}
             className="btn-primary mt-6 w-full"
           >
-            Complete Sale <ArrowRight size={18} />
+            {saving ? "Saving…" : "Complete Sale"} <ArrowRight size={18} />
           </button>
           <p className="mt-3 text-xs leading-5 text-slate-400">
-            Completing this sale saves the invoice locally and updates the sales
-            overview.
+            Completing this sale saves the invoice locally and updates stock.
+            Payment status is a local entry; no payment is verified.
           </p>
           {feedback && (
-            <p className="mt-3 rounded-lg bg-brand-50 p-3 text-sm text-brand-700">
+            <p
+              role="status"
+              className="mt-3 rounded-lg bg-brand-50 p-3 text-sm text-brand-700"
+            >
               {feedback}
             </p>
           )}
@@ -301,7 +425,7 @@ export function Sales() {
         <div className="p-5">
           <h2 className="font-bold">Recent invoices</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Today’s latest sales activity.
+            Latest local and sample invoices. Sample invoices are for preview.
           </p>
         </div>
         <Table>
@@ -324,9 +448,22 @@ export function Sales() {
           <tbody>
             {recents.map((x) => (
               <tr key={x.id}>
-                <td className="table-cell font-semibold">{x.id}</td>
+                <td className="table-cell font-semibold">
+                  <Link
+                    className="text-brand-700 underline"
+                    to={`/sales/${x.id}`}
+                  >
+                    {x.id}
+                  </Link>
+                  {x.id.startsWith("INV-2026-04") &&
+                  !sales.some((s) => s.id === x.id) ? (
+                    <span className="ml-2 text-xs text-slate-400">Sample</span>
+                  ) : null}
+                </td>
                 <td className="table-cell">{x.customer}</td>
-                <td className="table-cell">{x.items} items</td>
+                <td className="table-cell">
+                  {x.items} {x.items === 1 ? "item" : "items"}
+                </td>
                 <td className="table-cell">{x.payment}</td>
                 <td className="table-cell">{money(x.total)}</td>
                 <td className="table-cell">

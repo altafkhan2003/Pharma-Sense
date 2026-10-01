@@ -6,7 +6,12 @@ export function Layout({ children }) {
 
 export function Table({ children }) {
   return (
-    <div className="overflow-x-auto">
+    <div
+      className="overflow-x-auto"
+      tabIndex={0}
+      role="region"
+      aria-label="Scrollable data table"
+    >
       <table className="w-full min-w-[760px]">{children}</table>
     </div>
   );
@@ -24,4 +29,5 @@ export const inventoryTone = {
   "Low Stock": "bg-amber-50 text-amber-700",
   "Expiring Soon": "bg-orange-50 text-orange-700",
   "Out of Stock": "bg-rose-50 text-rose-700",
+  Expired: "bg-rose-100 text-rose-800",
 };

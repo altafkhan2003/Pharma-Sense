@@ -1,5 +1,11 @@
 const KEY = "pharmaSenseSales";
-export const getSales = () => JSON.parse(localStorage.getItem(KEY) || "[]");
+export const getSales = () => {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) || "[]");
+  } catch {
+    return [];
+  }
+};
 export const demoInvoices = [
   {
     id: "INV-2026-042",
@@ -28,12 +34,7 @@ export const weeklySales = [
   { day: "Sun", amount: 24680 },
 ];
 export function getWeeklySales() {
-  const localSales = getSales().reduce((total, sale) => total + sale.total, 0);
-  return weeklySales.map((sale, index) =>
-    index === weeklySales.length - 1
-      ? { ...sale, amount: sale.amount + localSales }
-      : sale,
-  );
+  return weeklySales;
 }
 export const getInvoiceHistory = () => [
   ...getSales(),

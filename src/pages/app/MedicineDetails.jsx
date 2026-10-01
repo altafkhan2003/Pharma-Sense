@@ -2,7 +2,7 @@ import { ArrowLeft, Boxes } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { EmptyState, PageHeading } from "../../components/AppShell";
 import { Layout, inventoryTone, money } from "../../components/app/PageLayout";
-import { initializeInventory } from "../../services/inventory";
+import { initializeInventory, inventoryStatus } from "../../services/inventory";
 
 export function MedicineDetails() {
   const { medicineId } = useParams();
@@ -44,8 +44,10 @@ export function MedicineDetails() {
             </p>
             <h2 className="mt-1 text-xl font-bold">{medicine.name}</h2>
           </div>
-          <span className={`status ${inventoryTone[medicine.status]}`}>
-            ● {medicine.status}
+          <span
+            className={`status ${inventoryTone[inventoryStatus(medicine)]}`}
+          >
+            ● {inventoryStatus(medicine)}
           </span>
         </div>
         <dl className="mt-6 grid gap-5 sm:grid-cols-2">
@@ -57,8 +59,15 @@ export function MedicineDetails() {
               "Available stock",
               `${medicine.stockQty.toLocaleString("en-IN")} ${medicine.unit}`,
             ],
-            ["Minimum stock", `${medicine.minStock} ${medicine.unit}`],
+            ["Type", medicine.type || medicine.unit],
+            [
+              "Package quantity",
+              medicine.typeQuantity
+                ? `${medicine.typeQuantity} ${medicine.type === "syrup" || medicine.type === "injection" ? "ml" : "per pack"}`
+                : "Not recorded",
+            ],
             ["Unit price", money(medicine.price)],
+            ["Total price", money(medicine.price * medicine.stockQty)],
             ["Batch number", medicine.batchNumber],
             [
               "Expiry date",

@@ -5,6 +5,9 @@
   body {
     @apply m-0 bg-slate-50 font-sans text-slate-800 antialiased;
   }
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-brand-600;
+  }
   button,
   input,
   select {
@@ -23,6 +26,9 @@
   }
   .input {
     @apply w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 outline-none placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100;
+  }
+  .compact-tables .table-cell {
+    @apply py-1.5;
   }
   .table-head {
     @apply bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500;
