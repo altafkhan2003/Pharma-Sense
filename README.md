@@ -7,7 +7,7 @@ PharmaSense is a single-store pharmacy app. React and Vite provide the interface
 For a fresh checkout, clone the branch that contains the Flask integration and SQLite implementation.
 
 ```bash
-git clone --branch codex/pharmasense-sqlite https://github.com/altafkhan2003/Pharma-Sense.git
+git clone --branch api-sql https://github.com/altafkhan2003/Pharma-Sense.git
 cd Pharma-Sense
 ```
 
@@ -15,7 +15,7 @@ If you already have the repository, fetch and switch to the branch from your exi
 
 ```bash
 git fetch origin
-git switch codex/pharmasense-sqlite
+git switch api-sql
 git pull --ff-only
 ```
 
