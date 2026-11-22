@@ -35,10 +35,12 @@ def initialize(destination, source):
                         COALESCE(package_unit, unit),
                         selling_price, minimum_stock,
                         CASE WHEN package_unit = 'bottle' AND package_quantity IS NOT NULL
+                                 AND base_unit IS NOT NULL AND lower(base_unit) <> 'bottle'
                             THEN trim(COALESCE(description || ' ', '') || package_quantity || ' ' || base_unit || ' per bottle')
                             ELSE description END,
                         hsn_code, is_active
                     FROM catalogue.medicines
+                    WHERE NULLIF(trim(package_unit), '') IS NOT NULL
                 """)
     except Exception:
         destination.unlink()

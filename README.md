@@ -47,7 +47,7 @@ For a new store, create an empty database.
   --database "$PHARMASENSE_DIR/pharmasense.sqlite3"
 ```
 
-To start with the bundled catalogue, run the following command **instead**. The initializer refuses to overwrite an existing database.
+To start with the bundled catalogue, run the following command **instead**. The initializer refuses to overwrite an existing database. Pulling a newer version of the app preserves any database you previously initialized.
 
 ```bash
 "$PHARMASENSE_DIR/venv/bin/python" backend/manage.py initialize \
@@ -55,7 +55,7 @@ To start with the bundled catalogue, run the following command **instead**. The 
   --catalogue backend/database/pharmasense_updated.db
 ```
 
-The catalogue import copies medicine records without opening stock. Review pack sizes, selling prices, and GST rates in **Stock → Medicine Details → Edit catalogue entry**, then use **Add batch** to enter verified stock. Keep the live SQLite file outside Git and back it up using SQLite's backup mechanism.
+The bundled seed contains 1,311 medicine records, including 1,310 active records. It contains no accounts, batches, opening stock, or transactions. The importer skips entries without a pack unit and leaves GST unset for verification. Review pack sizes, selling prices, and GST rates in **Stock → Medicine Details → Edit catalogue entry**, then use **Add batch** to enter verified stock. Keep the live SQLite file outside Git and back it up using SQLite's backup mechanism.
 
 Provision the first owner. The command prompts for a password of at least 12 characters. To provision a staff account, use `--role staff`.
 

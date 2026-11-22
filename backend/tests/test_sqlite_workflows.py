@@ -1,6 +1,7 @@
 """Exercise Flask against a fresh SQLite database, without production data."""
 from datetime import date, timedelta
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -9,6 +10,38 @@ from werkzeug.security import generate_password_hash
 from app import create_app
 from functions.auth_functions import create_user
 from manage import initialize
+
+
+class CatalogueImportTests(unittest.TestCase):
+    def test_import_skips_incomplete_packs_and_stale_stock(self):
+        with TemporaryDirectory() as temp:
+            source = Path(temp) / "source.sqlite3"
+            target = Path(temp) / "target.sqlite3"
+            copied = Path(temp) / "copied.sqlite3"
+            initialize(source, None)
+            with sqlite3.connect(source) as conn:
+                conn.executemany("""
+                    INSERT INTO medicines (
+                        sku, name, package_quantity, package_unit, base_unit, unit, selling_price, gst_rate
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, [
+                    ("A", "Complete bottle", 60, "bottle", "ml", "ml", 20, 5),
+                    ("B", "Incomplete pack", 10, None, "tablet", "tablet", 18, 5),
+                ])
+                conn.execute("""
+                    INSERT INTO medicine_batches (medicine_id, batch_number, expiry_date,
+                        quantity_on_hand, stock_in_base_units)
+                    VALUES (1, 'OLD', '2000-01-01', 2, 120)
+                """)
+            initialize(target, source)
+            initialize(copied, target)
+            for database in (target, copied):
+                with sqlite3.connect(database) as conn:
+                    self.assertEqual(conn.execute("""
+                        SELECT sku, package_quantity, package_unit, base_unit, unit, description, gst_rate
+                        FROM medicines
+                    """).fetchall(), [("A", 1, "bottle", "bottle", "bottle", "60 ml per bottle", None)])
+                    self.assertEqual(conn.execute("SELECT count(*) FROM medicine_batches").fetchone(), (0,))
 
 
 class SqliteWorkflowTests(unittest.TestCase):
