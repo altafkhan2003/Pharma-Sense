@@ -64,6 +64,8 @@ def positive_int(value, label, allow_zero=False):
     except (TypeError, ValueError):
         raise InvalidDataError(f"{label} must be a whole number.")
     minimum = 0 if allow_zero else 1
+    if isinstance(value, float) and not value.is_integer():
+        raise InvalidDataError(f"{label} must be a whole number.")
     if converted < minimum:
         raise InvalidDataError(f"{label} must be {('zero or more' if allow_zero else 'at least 1')}.")
     return converted
@@ -95,7 +97,9 @@ def iso_date(value, label):
     if not isinstance(value, str):
         raise InvalidDataError(f"{label} must use YYYY-MM-DD format.")
     try:
-        date.fromisoformat(value)
+        parsed = date.fromisoformat(value)
+        if parsed.isoformat() != value:
+            raise ValueError
     except ValueError:
         raise InvalidDataError(f"{label} must use YYYY-MM-DD format.")
     return value

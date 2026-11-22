@@ -1,52 +1,229 @@
-"""Medicine, batch, expiry and stock function contracts."""
-from .errors import DataLayerNotImplemented
+"""Medicine catalogue, batch stock, and movement history."""
+import sqlite3
+
+from database.db import get_db_connection, transaction
+from .errors import ConflictError, InsufficientStockError, InvalidDataError, RecordNotFound
+from .records import day, dto, page, rows, date_bounds
+
+CATALOGUE = {
+    "sku": "sku", "name": "name", "brand": "brand", "category": "category",
+    "dosageForm": "dosage_form", "packageQuantity": "package_quantity",
+    "packageUnit": "package_unit", "baseUnit": "base_unit", "unit": "unit",
+    "hsnCode": "hsn_code", "gstRate": "gst_rate", "sellingPrice": "selling_price",
+    "minimumStock": "minimum_stock", "description": "description",
+    "looseSaleAllowed": "loose_sale_allowed", "unitSellingPrice": "unit_selling_price",
+}
+
+MEDICINES = """
+    SELECT m.*, COALESCE(stock.packs, 0) AS quantity_on_hand,
+           COALESCE(stock.units, 0) AS stock_in_base_units,
+           b.batch_number, b.expiry_date,
+           CASE WHEN COALESCE(stock.packs, 0) = 0 AND b.expiry_date < date('now','localtime') THEN 'expired'
+                WHEN COALESCE(stock.packs, 0) = 0 THEN 'out_of_stock'
+                WHEN stock.packs < m.minimum_stock THEN 'low_stock'
+                WHEN b.expiry_date <= date('now','localtime','+30 days') THEN 'expiring_soon'
+                ELSE 'in_stock' END AS status
+    FROM medicines AS m
+    LEFT JOIN (
+        SELECT medicine_id,
+               SUM(CASE WHEN expiry_date >= date('now','localtime') THEN quantity_on_hand ELSE 0 END) AS packs,
+               SUM(CASE WHEN expiry_date >= date('now','localtime') THEN stock_in_base_units ELSE 0 END) AS units
+        FROM medicine_batches GROUP BY medicine_id
+    ) AS stock ON stock.medicine_id = m.id
+    LEFT JOIN medicine_batches AS b ON b.id = (
+        SELECT id FROM medicine_batches
+        WHERE medicine_id = m.id AND quantity_on_hand > 0
+        ORDER BY expiry_date < date('now','localtime'), expiry_date, id LIMIT 1
+    )
+"""
+
+def list_medicines(filters, number, size):
+    status = filters.get("status", "all")
+    query = f"""
+        SELECT * FROM ({MEDICINES})
+        WHERE (? OR is_active = 1) AND (? IS NULL OR category = ?)
+          AND (? = 'all' OR status = ?)
+          AND (name LIKE ? OR brand LIKE ? OR sku LIKE ?)
+        ORDER BY name COLLATE NOCASE, id
+    """
+    text = f"%{filters.get('q', '')}%"
+    category = filters.get("category")
+    conn = get_db_connection()
+    result = page(conn, query, (filters.get("includeInactive", False), category, category, status, status, text, text, text), number, size)
+    counts = conn.execute(f"""
+        SELECT COUNT(*), COUNT(CASE WHEN status = 'low_stock' THEN 1 END),
+            COUNT(CASE WHEN status = 'expiring_soon' THEN 1 END),
+            COUNT(CASE WHEN status = 'out_of_stock' THEN 1 END)
+        FROM ({MEDICINES}) WHERE is_active = 1
+    """).fetchone()
+    return {**result, "summary": dict(zip(("totalMedicines", "lowStockCount", "expiringSoonCount", "outOfStockCount"), counts))}
 
 
-def list_medicines(filters: dict, page: int, page_size: int) -> dict:
-    """Return {items: [medicine DTO], total: int}; active medicines only by default."""
-    raise DataLayerNotImplemented("Implement list_medicines() using medicines and medicine_batches.")
+def get_medicine(medicine_id):
+    return dto(get_db_connection().execute(f"SELECT * FROM ({MEDICINES}) WHERE id = ?", (medicine_id,)).fetchone())
 
 
-def get_medicine(medicine_id: int):
-    """Return one medicine DTO with aggregated stock and its preferred batch summary, or None."""
-    raise DataLayerNotImplemented("Implement get_medicine() using medicines and medicine_batches.")
+def pack_size(medicine):
+    return medicine["package_quantity"] or 1
 
 
-def create_medicine(payload: dict, performed_by_user_id: int):
-    """Create a medicine and its opening batch/movement in one transaction; return DTO."""
-    raise DataLayerNotImplemented("Implement create_medicine() using medicines, medicine_batches and stock_movements.")
+def stock_movement(connection, batch_id, kind, delta, user_id, reference_type, reference_id, reason=None):
+    connection.execute("""
+        INSERT INTO stock_movements (medicine_batch_id, movement_type, quantity_change,
+            performed_by_user_id, reference_type, reference_id, reason)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (batch_id, kind, delta, user_id, reference_type, reference_id, reason))
 
 
-def update_medicine(medicine_id: int, payload: dict, performed_by_user_id: int):
-    """Update editable medicine catalogue fields; return updated DTO or None."""
-    raise DataLayerNotImplemented("Implement update_medicine() using medicines.")
+def require_medicine(connection, medicine_id, active=True):
+    row = connection.execute("SELECT * FROM medicines WHERE id = ?", (medicine_id,)).fetchone()
+    if row is None or (active and not row["is_active"]):
+        raise RecordNotFound("Medicine not found or inactive.")
+    return row
 
 
-def deactivate_medicine(medicine_id: int, performed_by_user_id: int) -> bool:
-    """Soft-deactivate via medicines.is_active=0; return False if not found."""
-    raise DataLayerNotImplemented("Implement deactivate_medicine() using medicines.")
+def insert_batch(connection, medicine, payload, user_id):
+    packs, units = payload["quantityOnHand"], payload["stockInBaseUnits"]
+    if packs and not medicine["package_unit"]:
+        raise InvalidDataError("Set the package unit before adding stock.")
+    if packs and payload["expiryDate"] < day():
+        raise InvalidDataError("Opening stock cannot have an expired batch.")
+    if packs * pack_size(medicine) != units:
+        raise InvalidDataError("Opening stock must contain whole packs with matching base units.")
+    supplier_id = payload.get("supplierId")
+    if supplier_id is not None and connection.execute("SELECT 1 FROM suppliers WHERE id = ?", (supplier_id,)).fetchone() is None:
+        raise RecordNotFound("Supplier not found.")
+    try:
+        cursor = connection.execute("""
+            INSERT INTO medicine_batches (medicine_id, batch_number, expiry_date, quantity_on_hand,
+               stock_in_base_units, purchase_price, purchase_price_per_pack, mrp, supplier_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (medicine["id"], payload["batchNumber"], payload["expiryDate"], packs, units,
+              payload.get("purchasePrice"), payload.get("purchasePricePerPack"), payload.get("mrp"), supplier_id))
+    except sqlite3.IntegrityError as error:
+        if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+            raise
+        raise ConflictError("This batch number and expiry already exist for the medicine.") from error
+    if units:
+        stock_movement(connection, cursor.lastrowid, "opening", units, user_id, "medicine", medicine["id"])
+    return cursor.lastrowid
 
 
-def list_medicine_batches(medicine_id: int) -> list[dict]:
-    """Return all batch DTOs for one medicine, including expiry and stock quantities."""
-    raise DataLayerNotImplemented("Implement list_medicine_batches() using medicine_batches.")
+def create_medicine(payload, user_id):
+    fields = tuple(CATALOGUE.values())
+    with transaction() as connection:
+        try:
+            cursor = connection.execute(
+                f"INSERT INTO medicines ({', '.join(fields)}) VALUES ({', '.join('?' for _ in fields)})",
+                tuple(payload[key] for key in CATALOGUE),
+            )
+        except sqlite3.IntegrityError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+                raise
+            raise ConflictError("This SKU already exists.") from error
+        medicine = require_medicine(connection, cursor.lastrowid)
+        insert_batch(connection, medicine, payload["initialBatch"], user_id)
+        return get_medicine(medicine["id"])
 
 
-def create_medicine_batch(medicine_id: int, payload: dict, performed_by_user_id: int):
-    """Add a batch and opening stock movement atomically; return batch DTO."""
-    raise DataLayerNotImplemented("Implement create_medicine_batch() using medicine_batches and stock_movements.")
+def update_medicine(medicine_id, payload, user_id):
+    with transaction() as connection:
+        current = require_medicine(connection, medicine_id, active=False)
+        changed_pack = any(payload[key] != current[CATALOGUE[key]] for key in ("packageQuantity", "packageUnit", "baseUnit"))
+        recorded_stock = connection.execute("""
+            SELECT 1 FROM medicine_batches AS b WHERE medicine_id = ?
+                AND (b.stock_in_base_units > 0 OR EXISTS (
+                    SELECT 1 FROM stock_movements WHERE medicine_batch_id = b.id
+                ))
+            LIMIT 1
+        """, (medicine_id,)).fetchone()
+        if changed_pack and recorded_stock:
+            raise ConflictError("Package units cannot change once stock has been recorded.")
+        try:
+            connection.execute(
+                f"UPDATE medicines SET {', '.join(f'{field} = ?' for field in CATALOGUE.values())}, updated_at = datetime('now') WHERE id = ?",
+                (*[payload[key] for key in CATALOGUE], medicine_id),
+            )
+        except sqlite3.IntegrityError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+                raise
+            raise ConflictError("This SKU already exists.") from error
+        return get_medicine(medicine_id)
 
 
-def list_expiry_alerts(filters: dict, page: int, page_size: int) -> dict:
-    """Return paginated expiry DTOs plus counts for expired/week/month/safe."""
-    raise DataLayerNotImplemented("Implement list_expiry_alerts() using medicine_batches and medicines.")
+def deactivate_medicine(medicine_id, user_id):
+    with transaction() as connection:
+        return bool(connection.execute("UPDATE medicines SET is_active = 0 WHERE id = ?", (medicine_id,)).rowcount)
 
 
-def create_stock_adjustment(payload: dict, performed_by_user_id: int):
-    """Adjust one batch's stock and insert stock_movements row in one transaction."""
-    raise DataLayerNotImplemented("Implement create_stock_adjustment() using medicine_batches and stock_movements.")
+def list_medicine_batches(medicine_id):
+    conn = get_db_connection()
+    require_medicine(conn, medicine_id, active=False)
+    return rows(conn.execute("SELECT * FROM medicine_batches WHERE medicine_id = ? ORDER BY expiry_date, id", (medicine_id,)))
 
 
-def list_stock_movements(filters: dict, page: int, page_size: int) -> dict:
-    """Return movement history joined to medicine, batch and user information."""
-    raise DataLayerNotImplemented("Implement list_stock_movements() using stock_movements.")
+def create_medicine_batch(medicine_id, payload, user_id):
+    with transaction() as connection:
+        batch_id = insert_batch(connection, require_medicine(connection, medicine_id), payload, user_id)
+        return dto(connection.execute("SELECT * FROM medicine_batches WHERE id = ?", (batch_id,)).fetchone())
+
+
+def list_expiry_alerts(filters, number, size):
+    conn = get_db_connection()
+    text = f"%{filters.get('q', '')}%"
+    status = filters.get("status", "all")
+    days = filters.get("days")
+    if days is not None and int(days) < 0:
+        raise InvalidDataError("Days must be zero or more.")
+    source = """
+        SELECT b.id, b.id AS batch_id, m.id AS medicine_id, m.name AS medicine_name, m.brand,
+               b.batch_number, b.expiry_date, b.quantity_on_hand,
+               CAST(julianday(b.expiry_date) - julianday(date('now','localtime')) AS INTEGER) AS days_remaining
+        FROM medicine_batches AS b JOIN medicines AS m ON m.id = b.medicine_id
+        WHERE m.is_active = 1 AND b.quantity_on_hand > 0 AND
+              (m.name LIKE ? OR m.brand LIKE ? OR b.batch_number LIKE ?)
+    """
+    flagged = f"""SELECT *, CASE WHEN days_remaining < 0 THEN 'expired'
+                     WHEN days_remaining <= 7 THEN 'week'
+                     WHEN days_remaining <= 30 THEN 'month' ELSE 'safe' END AS status
+                  FROM ({source}) WHERE (? IS NULL OR days_remaining <= ?)"""
+    args = (text, text, text, days, int(days) if days is not None else None)
+    result = page(conn, f"SELECT * FROM ({flagged}) WHERE (? = 'all' OR status = ?) ORDER BY expiry_date, id",
+                  (*args, status, status), number, size)
+    counts = dict.fromkeys(("expired", "week", "month", "safe"), 0)
+    counts.update(dict(conn.execute(f"SELECT status, COUNT(*) FROM ({flagged}) GROUP BY status", args)))
+    return {**result, "counts": counts}
+
+
+def create_stock_adjustment(payload, user_id):
+    with transaction() as connection:
+        batch = connection.execute("SELECT * FROM medicine_batches WHERE id = ?", (payload["batchId"],)).fetchone()
+        if batch is None:
+            raise RecordNotFound("Batch not found.")
+        medicine = require_medicine(connection, batch["medicine_id"])
+        delta = payload["quantityChangeBaseUnits"]
+        units = batch["stock_in_base_units"] + delta
+        if units < 0:
+            raise InsufficientStockError("This adjustment would make stock negative.")
+        if delta % pack_size(medicine):
+            raise InvalidDataError("Adjustments must be in whole packs.")
+        connection.execute("""
+            UPDATE medicine_batches SET stock_in_base_units = ?, quantity_on_hand = ?, updated_at = datetime('now')
+            WHERE id = ?
+        """, (units, units // pack_size(medicine), batch["id"]))
+        stock_movement(connection, batch["id"], "adjustment", delta, user_id,
+                       payload.get("referenceType"), payload.get("referenceId"), payload["reason"])
+        return dto(connection.execute("SELECT * FROM medicine_batches WHERE id = ?", (batch["id"],)).fetchone())
+
+
+def list_stock_movements(filters, number, size):
+    start, end = date_bounds(filters)
+    medicine, batch, kind = (filters.get(key) for key in ("medicineId", "batchId", "movementType"))
+    return page(get_db_connection(), """
+        SELECT s.*, m.id AS medicine_id, m.name AS medicine_name, b.batch_number, u.full_name AS performed_by
+        FROM stock_movements AS s JOIN medicine_batches AS b ON b.id = s.medicine_batch_id
+        JOIN medicines AS m ON m.id = b.medicine_id LEFT JOIN users AS u ON u.id = s.performed_by_user_id
+        WHERE (? IS NULL OR m.id = ?) AND (? IS NULL OR b.id = ?) AND (? IS NULL OR s.movement_type = ?)
+          AND (? IS NULL OR date(s.created_at) >= ?) AND (? IS NULL OR date(s.created_at) <= ?)
+        ORDER BY s.id DESC
+    """, (medicine, medicine, batch, batch, kind, kind, start, start, end, end), number, size)

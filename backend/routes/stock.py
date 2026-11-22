@@ -19,6 +19,8 @@ def adjust_stock():
         delta = int(delta)
     except (TypeError, ValueError):
         raise ValueError("quantityChangeBaseUnits must be a non-zero whole number.")
+    if isinstance(data.get("quantityChangeBaseUnits"), float) and not data["quantityChangeBaseUnits"].is_integer():
+        raise ValueError("quantityChangeBaseUnits must be a whole number.")
     if delta == 0:
         raise ValueError("quantityChangeBaseUnits cannot be zero.")
     payload = {
