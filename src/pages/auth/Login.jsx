@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Dialog } from "../../components/app/Dialog";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Lock, Mail, User } from "lucide-react";
 import { AuthBrand } from "../../components/auth/AuthBrand";
 import { Field } from "../../components/auth/Field";
 import { login } from "../../services/auth";
+import { errorText } from "../../services/api";
 
 function Recovery({ close }) {
   return (
@@ -13,9 +14,7 @@ function Recovery({ close }) {
         <section className="card w-full max-w-md p-6">
           <h2 className="text-xl font-bold">Password recovery</h2>
           <p className="mt-3 text-sm leading-6 text-slate-600">
-            Password reset needs an account API that can verify your identity
-            and send a recovery message. That service is not connected in this
-            frontend preview. Your password has not been changed.
+            Contact your pharmacy administrator for help accessing your account.
           </p>
           <div className="mt-6 flex justify-end">
             <button
@@ -31,28 +30,30 @@ function Recovery({ close }) {
     </Dialog>
   );
 }
-export function Login() {
+export function Login({ embedded = false, embeddedError } = {}) {
   const nav = useNavigate();
   const loc = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState(
-    loc.state?.registered ? "Account created. Log in to continue." : "",
+    embeddedError || loc.state?.sessionError || "",
   );
   const [recovery, setRecovery] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  function submit(e) {
+  const requestInFlight = useRef(false);
+  async function submit(e) {
     e.preventDefault();
-    if (submitting) return;
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
     setSubmitting(true);
+    setError("");
     try {
-      if (login(email, password)) nav("/dashboard");
-      else setError("Email or password is incorrect.");
-    } catch {
-      setError(
-        "Browser storage is unavailable. Please enable it and try again.",
-      );
+      await login(email, password);
+      if (!embedded) nav("/dashboard", { replace: true });
+    } catch (error) {
+      setError(errorText(error));
     } finally {
+      requestInFlight.current = false;
       setSubmitting(false);
     }
   }
@@ -101,6 +102,11 @@ export function Login() {
               Forgot Password?
             </button>
           </div>
+          {loc.state?.registered && !error && (
+            <p role="status" className="text-sm text-brand-700">
+              Account created. Log in to continue.
+            </p>
+          )}
           {error && (
             <p role="alert" className="text-sm text-rose-600">
               {error}

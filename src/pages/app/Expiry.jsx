@@ -11,9 +11,12 @@ import {
 import { PageHeading, StatCard } from "../../components/AppShell";
 import { Layout, Table } from "../../components/app/PageLayout";
 import { MedicineModal } from "../../components/app/MedicineModal";
-import { filterExpiry, inventoryExpiry } from "../../services/expiry";
-import { initializeInventory } from "../../services/inventory";
 import { exportCsv } from "../../services/export";
+import { useApiPage } from "../../hooks/useApiData";
+import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
+import { expiryView, fetchAllPages } from "../../services/records";
+import { useWrite } from "../../hooks/useWrite";
+
 const labels = {
   expired: "Expired",
   week: "Due in 7 days",
@@ -24,39 +27,46 @@ export function Expiry() {
   const [query, setQuery] = useState("");
   const [state, setState] = useState("all");
   const [modal, setModal] = useState(false);
-  const [version, setVersion] = useState(0);
   const [feedback, setFeedback] = useState("");
   const navigate = useNavigate();
-  const alerts = inventoryExpiry(initializeInventory());
-  const rows = filterExpiry(alerts, query, state);
-  const count = (type) => alerts.filter((x) => x.state === type).length;
+  const request = useApiPage("/expiry", { q: query.trim(), status: state });
+  const rows = request.items.map(expiryView);
+  const counts = request.data?.counts;
+  const count = (key) => counts?.[key] ?? "—";
+  const csv = useWrite();
   function download() {
-    try {
-      exportCsv(
-        "pharma-sense-expiry.csv",
-        ["Medicine", "Brand", "Batch", "Expiry date", "Days left", "Status"],
-        rows.map((x) => [
-          x.name,
-          x.brand,
-          x.batch,
-          x.date,
-          x.days,
-          labels[x.state],
-        ]),
-      );
-      setFeedback(
-        `CSV download started for ${rows.length} visible expiry records.`,
-      );
-    } catch {
-      setFeedback("Could not prepare the expiry CSV. Please try again.");
-    }
+    setFeedback("");
+    csv.submit(
+      async () => {
+        const records = await fetchAllPages("/expiry", {
+          q: query.trim(),
+          status: state,
+        });
+        const alerts = records.map(expiryView);
+        exportCsv(
+          "pharma-sense-expiry.csv",
+          ["Medicine", "Brand", "Batch", "Expiry date", "Days left", "Status"],
+          alerts.map((x) => [
+            x.name,
+            x.brand,
+            x.batch,
+            x.date,
+            x.days,
+            labels[x.state],
+          ]),
+        );
+        return alerts.length;
+      },
+      (length) =>
+        setFeedback(`CSV download started for ${length} expiry records.`),
+    );
   }
   return (
     <Layout>
       <PageHeading
         icon={CalendarClock}
         title="Expiry Alerts"
-        description="Review expiry dates in browser inventory, including sample medicines."
+        description="Review expiry dates for medicine batches."
       />
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
@@ -82,7 +92,7 @@ export function Expiry() {
         <StatCard
           icon={AlertTriangle}
           title="Total At Risk"
-          value={count("expired") + count("week") + count("month")}
+          value={counts ? counts.expired + counts.week + counts.month : "—"}
           note="expired or due within 30 days"
           tone="bg-orange-50 text-orange-600"
         />
@@ -134,6 +144,7 @@ export function Expiry() {
               </button>
             )}
           </div>
+          <ApiFeedback request={request} loadingText="Loading expiry alerts…" />
           <Table>
             <thead className="table-head">
               <tr>
@@ -153,7 +164,7 @@ export function Expiry() {
             </thead>
             <tbody>
               {rows.map((x) => (
-                <tr key={`${x.batch}-${x.name}`}>
+                <tr key={x.id}>
                   <td className="table-cell font-semibold">{x.name}</td>
                   <td className="table-cell">{x.brand}</td>
                   <td className="table-cell">{x.batch}</td>
@@ -162,10 +173,10 @@ export function Expiry() {
                   <td className="table-cell">{labels[x.state]}</td>
                 </tr>
               ))}
-              {!rows.length && (
+              {!request.loading && !request.error && !rows.length && (
                 <tr>
                   <td colSpan="6" className="p-8 text-center text-slate-500">
-                    {alerts.length
+                    {query || state !== "all"
                       ? "No expiry records match. Clear filters to see all dates."
                       : "No medicines with expiry dates recorded yet."}
                   </td>
@@ -173,9 +184,7 @@ export function Expiry() {
               )}
             </tbody>
           </Table>
-          <p className="p-4 text-sm text-slate-500">
-            Showing {rows.length} of {alerts.length} dated medicines
-          </p>
+          <Pagination request={request} />
         </section>
         <aside className="space-y-5">
           <section className="card space-y-3 p-5">
@@ -195,10 +204,21 @@ export function Expiry() {
             <button
               className="btn-primary w-full"
               onClick={download}
-              disabled={!rows.length}
+              disabled={
+                csv.saving ||
+                !request.total ||
+                Boolean(request.error) ||
+                request.loading
+              }
             >
-              <FileText size={17} /> Generate Expiry Report (CSV)
+              <FileText size={17} />{" "}
+              {csv.saving ? "Preparing CSV…" : "Generate Expiry Report (CSV)"}
             </button>
+            {csv.error && (
+              <p role="alert" className="text-sm text-rose-700">
+                {csv.error}
+              </p>
+            )}
             {feedback && (
               <p role="status" className="text-sm text-brand-700">
                 {feedback}
@@ -211,10 +231,8 @@ export function Expiry() {
         <MedicineModal
           close={() => setModal(false)}
           onSaved={() => {
-            setVersion(version + 1);
-            setFeedback(
-              "Medicine saved in this browser; expiry counts updated.",
-            );
+            request.refresh();
+            setFeedback("Medicine saved.");
           }}
         />
       )}

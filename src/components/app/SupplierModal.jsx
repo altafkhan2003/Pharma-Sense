@@ -1,6 +1,7 @@
 import { Dialog } from "./Dialog";
 import { useState } from "react";
-import { saveSupplier } from "../../services/suppliers";
+import { saveApiSupplier } from "../../services/records";
+import { useWrite } from "../../hooks/useWrite";
 
 const blankSupplier = {
   name: "",
@@ -15,12 +16,21 @@ const blankSupplier = {
 };
 
 export function SupplierModal({ close, supplier, onSaved }) {
-  const [form, setForm] = useState(supplier || blankSupplier);
-  const [error, setError] = useState("");
+  const [initialForm] = useState(() => ({
+    ...supplier,
+    ...Object.fromEntries(
+      Object.entries(blankSupplier).map(([key, value]) => [
+        key,
+        supplier?.[key] ?? value,
+      ]),
+    ),
+  }));
+  const [form, setForm] = useState(initialForm);
   const [fieldErrors, setFieldErrors] = useState({});
-  const [saving, setSaving] = useState(false);
+  const { submit: write, saving, error, setError } = useWrite();
   const editing = Boolean(supplier);
   function update(event) {
+    setError("");
     setFieldErrors((current) => ({
       ...current,
       [event.target.name]: undefined,
@@ -34,16 +44,7 @@ export function SupplierModal({ close, supplier, onSaved }) {
     event.preventDefault();
     if (saving) return;
     const issues = {};
-    for (const key of [
-      "name",
-      "contactPerson",
-      "phone",
-      "email",
-      "paymentTerms",
-      "address",
-      "categories",
-    ])
-      if (!form[key].trim()) issues[key] = "Required field.";
+    if (!form.name.trim()) issues.name = "Required field.";
     if (
       form.email.trim() &&
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())
@@ -53,43 +54,20 @@ export function SupplierModal({ close, supplier, onSaved }) {
       issues.phone = "Enter a valid phone number.";
     setFieldErrors(issues);
     if (Object.keys(issues).length) return;
-    setSaving(true);
-    try {
-      saveSupplier({
-        ...form,
-        name: form.name.trim(),
-        contactPerson: form.contactPerson.trim(),
-        phone: form.phone.trim(),
-        email: form.email.trim(),
-        address: form.address.trim(),
-        paymentTerms: form.paymentTerms.trim(),
-        categories: form.categories.trim(),
-        gstin: form.gstin.trim(),
-        ...(editing
-          ? {}
-          : {
-              lastOrderDate: "No orders yet",
-              outstandingAmount: 0,
-              followUp: false,
-              monthlyOrderValue: 0,
-            }),
-      });
-      onSaved();
-      close();
-    } catch (saveError) {
-      setError(
-        saveError.message ||
-          "Could not save the supplier in this browser. Your entries are still here.",
-      );
-    } finally {
-      setSaving(false);
-    }
+    write(
+      () => saveApiSupplier(form),
+      (saved) => {
+        onSaved(saved);
+        close();
+      },
+    );
   }
   return (
     <Dialog
       title="Supplier details"
       close={close}
-      dirty={JSON.stringify(form) !== JSON.stringify(supplier || blankSupplier)}
+      busy={saving}
+      dirty={JSON.stringify(form) !== JSON.stringify(initialForm)}
     >
       {({ requestClose }) => (
         <form
@@ -129,10 +107,10 @@ export function SupplierModal({ close, supplier, onSaved }) {
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             {[
               ["name", "Supplier name", true],
-              ["contactPerson", "Contact person", true],
-              ["phone", "Phone", true],
-              ["email", "Email", true, "email"],
-              ["paymentTerms", "Payment terms", true],
+              ["contactPerson", "Contact person", false],
+              ["phone", "Phone", false],
+              ["email", "Email", false, "email"],
+              ["paymentTerms", "Payment terms", false],
               ["gstin", "GSTIN", false],
             ].map(([name, label, required, type = "text"]) => (
               <label key={name} className="text-sm font-medium">
@@ -163,7 +141,6 @@ export function SupplierModal({ close, supplier, onSaved }) {
               Address
               <textarea
                 name="address"
-                required
                 className="input mt-1 min-h-20"
                 value={form.address}
                 onChange={update}
@@ -185,7 +162,6 @@ export function SupplierModal({ close, supplier, onSaved }) {
               Supplied categories
               <input
                 name="categories"
-                required
                 className="input mt-1"
                 value={form.categories}
                 onChange={update}

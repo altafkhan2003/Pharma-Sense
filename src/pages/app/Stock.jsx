@@ -10,28 +10,24 @@ import {
 import { PageHeading, StatCard } from "../../components/AppShell";
 import { Layout, Table, inventoryTone } from "../../components/app/PageLayout";
 import { MedicineModal } from "../../components/app/MedicineModal";
-import {
-  filterInventory,
-  getInventory,
-  initializeInventory,
-  inventoryStatus,
-} from "../../services/inventory";
-import { inventoryExpiry } from "../../services/expiry";
+import { useApiPage } from "../../hooks/useApiData";
+import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
+import { displayDate, medicineView } from "../../services/records";
 
 export function Stock() {
-  const [items, setItems] = useState(() => initializeInventory());
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [modal, setModal] = useState(false);
   const [feedback, setFeedback] = useState("");
-  const shown = filterInventory(items, query, filter);
-  const expiry = inventoryExpiry(items);
+  const request = useApiPage("/medicines", { q: query.trim(), status: filter });
+  const shown = request.items.map(medicineView);
+  const summary = request.data?.summary;
   return (
     <Layout>
       <PageHeading
         icon={Boxes}
         title="Stock Management"
-        description="Track medicines in this browser, including sample inventory."
+        description="Track your pharmacy inventory."
         action={
           <button className="btn-primary" onClick={() => setModal(true)}>
             <Plus size={18} />
@@ -51,30 +47,31 @@ export function Stock() {
         <StatCard
           icon={Boxes}
           title="Total Medicines"
-          value={items.length}
+          value={
+            summary?.totalMedicines ??
+            (filter === "all" && !query ? request.total : undefined) ??
+            "—"
+          }
           note="medicine records"
         />
         <StatCard
           icon={AlertTriangle}
           title="Low Stock Items"
-          value={items.filter((x) => inventoryStatus(x) === "Low Stock").length}
+          value={summary?.lowStockCount ?? "—"}
           note="need attention"
           tone="bg-amber-50 text-amber-600"
         />
         <StatCard
           icon={CalendarClock}
           title="Expiring Soon"
-          value={
-            expiry.filter((x) => x.state === "week" || x.state === "month")
-              .length
-          }
+          value={summary?.expiringSoonCount ?? "—"}
           note="within 30 days"
           tone="bg-orange-50 text-orange-600"
         />
         <StatCard
           icon={AlertTriangle}
           title="Out of Stock"
-          value={items.filter((x) => x.stockQty === 0).length}
+          value={summary?.outOfStockCount ?? "—"}
           note="items"
           tone="bg-slate-100 text-slate-600"
         />
@@ -84,10 +81,10 @@ export function Stock() {
           <div className="flex flex-wrap gap-2">
             {[
               ["all", "All Medicines"],
-              ["Low Stock", "Low Stock"],
-              ["Expired", "Expired"],
-              ["Expiring Soon", "Expiring Soon"],
-              ["Out of Stock", "Out of Stock"],
+              ["low_stock", "Low Stock"],
+              ["expired", "Expired"],
+              ["expiring_soon", "Expiring Soon"],
+              ["out_of_stock", "Out of Stock"],
             ].map(([v, l]) => (
               <button
                 onClick={() => setFilter(v)}
@@ -124,6 +121,7 @@ export function Stock() {
             </button>
           )}
         </div>
+        <ApiFeedback request={request} loadingText="Loading medicines…" />
         <Table>
           <thead className="table-head">
             <tr>
@@ -156,30 +154,28 @@ export function Stock() {
                 <td className="table-cell">{x.brand}</td>
                 <td className="table-cell">{x.category}</td>
                 <td className="table-cell">
-                  {x.stockQty.toLocaleString("en-IN")}
+                  {x.stockQty?.toLocaleString("en-IN") ?? "—"}
                 </td>
                 <td className="table-cell">{x.unit}</td>
                 <td className="table-cell">
-                  {x.expiryDate
-                    ? new Intl.DateTimeFormat("en-IN", {
-                        month: "short",
-                        year: "numeric",
-                      }).format(new Date(`${x.expiryDate}T00:00:00`))
-                    : "—"}
+                  {displayDate(x.expiryDate, {
+                    month: "short",
+                    year: "numeric",
+                  })}
                 </td>
                 <td className="table-cell">
                   <span
-                    className={`status ${inventoryTone[inventoryStatus(x)]}`}
+                    className={`status ${inventoryTone[x.statusLabel] || ""}`}
                   >
-                    ● {inventoryStatus(x)}
+                    ● {x.statusLabel}
                   </span>
                 </td>
               </tr>
             ))}
-            {!shown.length && (
+            {!request.loading && !request.error && !shown.length && (
               <tr>
                 <td colSpan="7" className="p-8 text-center text-slate-400">
-                  {items.length
+                  {query || filter !== "all"
                     ? "No medicines match. Clear filters to see all records."
                     : "No medicine records yet. Add one to start your inventory."}
                 </td>
@@ -187,14 +183,15 @@ export function Stock() {
             )}
           </tbody>
         </Table>
+        <Pagination request={request} />
       </section>
       {modal && (
         <MedicineModal
           close={() => setModal(false)}
           onSaved={() => {
-            setItems(getInventory());
+            request.refresh();
             setFeedback(
-              "Medicine saved in this browser. Clear filters if it is not shown below.",
+              "Medicine saved. Clear filters if it is not shown below.",
             );
           }}
         />

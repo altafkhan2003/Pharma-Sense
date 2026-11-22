@@ -1,44 +1,45 @@
 import { Dialog } from "./Dialog";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { ArrowRight, Search } from "lucide-react";
 import { money } from "./PageLayout";
-import { initializeInventory } from "../../services/inventory";
-import { nextOrder, saveOrder } from "../../services/orders";
-import { initializeSuppliers } from "../../services/suppliers";
+import { apiRequest } from "../../services/api";
+import { queryPath, useApiData } from "../../hooks/useApiData";
+import { useWrite } from "../../hooks/useWrite";
+import { ApiFeedback } from "./ApiFeedback";
 const today = () => {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
 
 export function OrderModal({ close, onSaved, initialSupplier }) {
-  const [inventory] = useState(() => initializeInventory());
-  const [suppliers] = useState(() => initializeSuppliers());
-  const activeSuppliers = suppliers.filter((item) => item.status === "Active");
   const [supplier, setSupplier] = useState(
-    activeSuppliers.some((item) => item.name === initialSupplier)
-      ? initialSupplier
-      : activeSuppliers[0]?.name || "",
+    initialSupplier?.supplierId ? String(initialSupplier.supplierId) : "",
   );
+  const [supplierQuery, setSupplierQuery] = useState("");
   const [expected, setExpected] = useState("");
   const [query, setQuery] = useState("");
   const [lineItems, setLineItems] = useState([]);
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const matches = useMemo(
-    () =>
-      query
-        ? inventory
-            .filter((item) =>
-              [item.name, item.brand, item.sku].some((value) =>
-                value.toLowerCase().includes(query.toLowerCase()),
-              ),
-            )
-            .slice(0, 5)
-        : [],
-    [inventory, query],
+  const { submit: write, saving, error, setError } = useWrite();
+  const supplierRequest = useApiData(
+    queryPath("/suppliers", {
+      q: supplierQuery.trim(),
+      status: "active",
+      pageSize: 50,
+    }),
   );
+  const activeSuppliers = supplierRequest.data?.items || [];
+  const selected = activeSuppliers.find((item) => String(item.id) === supplier);
+  const [selectedName, setSelectedName] = useState(
+    initialSupplier?.supplierName || "",
+  );
+  const medicines = useApiData(
+    query.trim()
+      ? queryPath("/medicines", { q: query.trim(), pageSize: 5 })
+      : null,
+  );
+  const matches = medicines.data?.items || [];
   const amount = lineItems.reduce(
-    (total, item) => total + item.price * item.quantity,
+    (total, item) => total + Number(item.unitCost) * item.quantity,
     0,
   );
   function add(item) {
@@ -50,53 +51,51 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
               ? { ...line, quantity: line.quantity + 1 }
               : line,
           )
-        : [...current, { ...item, quantity: 1 }];
+        : [...current, { ...item, quantity: 1, unitCost: "" }];
     });
     setQuery("");
   }
   function submit(event) {
     event.preventDefault();
     if (saving) return;
-    if (!activeSuppliers.some((item) => item.name === supplier))
-      return setError("Choose an active supplier.");
+    if (!supplier) return setError("Choose an active supplier.");
     if (!lineItems.length) return setError("Add at least one medicine.");
     if (!expected || expected < today())
       return setError("Choose today or a future delivery date.");
-    const date = new Date(`${expected}T00:00:00`);
-    setSaving(true);
-    try {
-      saveOrder({
-        id: nextOrder(),
-        supplier,
-        items: lineItems.reduce((total, item) => total + item.quantity, 0),
-        lines: lineItems.map((item) => ({
-          name: item.name,
-          sku: item.sku,
-          quantity: item.quantity,
-          price: item.price,
-        })),
-        amount,
-        status: "Processing",
-        expected: new Intl.DateTimeFormat("en-IN", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        }).format(date),
-      });
-      onSaved();
-      close();
-    } catch {
-      setError(
-        "Could not save the order in this browser. Your entries are still here.",
-      );
-    } finally {
-      setSaving(false);
-    }
+    if (
+      lineItems.some(
+        (item) =>
+          item.unitCost === "" ||
+          !Number.isFinite(Number(item.unitCost)) ||
+          Number(item.unitCost) < 0,
+      )
+    )
+      return setError("Enter a purchase cost per pack for every medicine.");
+    write(
+      () =>
+        apiRequest("/orders", {
+          method: "POST",
+          body: {
+            supplierId: Number(supplier),
+            expectedDeliveryDate: expected,
+            items: lineItems.map(({ id, quantity, unitCost }) => ({
+              medicineId: id,
+              quantity,
+              unitCost: Number(unitCost),
+            })),
+          },
+        }),
+      (order) => {
+        onSaved(order);
+        close();
+      },
+    );
   }
   return (
     <Dialog
       title="New purchase order"
       close={close}
+      busy={saving}
       dirty={Boolean(expected || query || lineItems.length)}
     >
       {({ requestClose }) => (
@@ -132,12 +131,19 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
                 value={supplier}
                 onChange={(event) => {
                   setSupplier(event.target.value);
+                  setSelectedName(event.target.selectedOptions[0]?.text || "");
                   setError("");
                 }}
                 aria-invalid={error === "Choose an active supplier."}
               >
+                <option value="">Choose a supplier</option>
+                {supplier && !selected && (
+                  <option value={supplier}>{selectedName}</option>
+                )}
                 {activeSuppliers.map((item) => (
-                  <option key={item.id}>{item.name}</option>
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
                 ))}
               </select>
               {error === "Choose an active supplier." && (
@@ -171,6 +177,18 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
               )}
             </label>
           </div>
+          <ApiFeedback
+            request={supplierRequest}
+            loadingText="Loading suppliers…"
+          />
+          <label className="mt-3 block text-sm font-medium">
+            Filter suppliers
+            <input
+              className="input mt-1"
+              value={supplierQuery}
+              onChange={(event) => setSupplierQuery(event.target.value)}
+            />
+          </label>
           <div className="relative mt-4">
             <Search
               className="absolute left-3 top-3 text-slate-400"
@@ -197,7 +215,7 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
                 {matches.map((item) => (
                   <button
                     type="button"
-                    aria-label={`Decrease ${item.name} quantity`}
+                    aria-label={`Add ${item.name}`}
                     onClick={() => add(item)}
                     className="flex w-full items-center justify-between px-4 py-3 text-left text-sm hover:bg-brand-50"
                     key={item.id}
@@ -213,11 +231,18 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
                 ))}
               </div>
             )}
-            {query.trim() && !matches.length && (
-              <p className="mt-2 text-sm text-slate-500">
-                No medicines match “{query}”. Clear the search to try again.
-              </p>
-            )}
+            <ApiFeedback
+              request={medicines}
+              loadingText="Searching medicines…"
+            />
+            {query.trim() &&
+              !medicines.loading &&
+              !medicines.error &&
+              !matches.length && (
+                <p className="mt-2 text-sm text-slate-500">
+                  No medicines match “{query}”. Clear the search to try again.
+                </p>
+              )}
           </div>
           <div className="mt-4 overflow-hidden rounded-xl border border-slate-100">
             {lineItems.length ? (
@@ -228,14 +253,32 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
                 >
                   <span>
                     <b>{item.name}</b>
-                    <span className="block text-xs text-slate-400">
-                      {money(item.price)} each
-                    </span>
+                    <label className="mt-1 block text-xs text-slate-600">
+                      Purchase cost per pack (₹)
+                      <input
+                        className="input mt-1"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        aria-label={`Purchase cost per pack for ${item.name}`}
+                        value={item.unitCost}
+                        onChange={(event) => {
+                          const unitCost = event.target.value;
+                          setLineItems((current) =>
+                            current.map((line) =>
+                              line.id === item.id
+                                ? { ...line, unitCost }
+                                : line,
+                            ),
+                          );
+                        }}
+                      />
+                    </label>
                   </span>
                   <span className="flex items-center gap-2">
                     <button
                       type="button"
-                      aria-label={`Increase ${item.name} quantity`}
+                      aria-label={`Decrease ${item.name} quantity`}
                       onClick={() =>
                         setLineItems((current) =>
                           current
@@ -254,6 +297,7 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
                     {item.quantity}
                     <button
                       type="button"
+                      aria-label={`Increase ${item.name} quantity`}
                       onClick={() =>
                         setLineItems((current) =>
                           current.map((line) =>
@@ -283,12 +327,15 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
             </span>
             <strong className="text-lg">{money(amount)}</strong>
           </div>
-          {!activeSuppliers.length && (
-            <p role="alert" className="mt-3 text-sm text-rose-700">
-              No active suppliers are available. Add or activate a supplier
-              first.
-            </p>
-          )}
+          {!supplierRequest.loading &&
+            !supplierRequest.error &&
+            !activeSuppliers.length &&
+            !supplier && (
+              <p role="alert" className="mt-3 text-sm text-rose-700">
+                No active suppliers are available. Add or activate a supplier
+                first.
+              </p>
+            )}
           {error &&
             !error.startsWith("Choose today") &&
             error !== "Choose an active supplier." && (
@@ -305,7 +352,7 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
               Cancel
             </button>
             <button
-              disabled={!lineItems.length || !activeSuppliers.length || saving}
+              disabled={!lineItems.length || !supplier || saving}
               className="btn-primary"
             >
               {saving ? "Saving…" : "Create order"} <ArrowRight size={18} />

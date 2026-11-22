@@ -2,90 +2,102 @@ import { useState } from "react";
 import { BarChart3, Download } from "lucide-react";
 import { PageHeading } from "../../components/AppShell";
 import { Layout, Table, money } from "../../components/app/PageLayout";
-import { initializeInventory, inventoryStatus } from "../../services/inventory";
-import { inventoryExpiry } from "../../services/expiry";
-import { getSales } from "../../services/sales";
-import { initializeOrders } from "../../services/orders";
 import { exportCsv } from "../../services/export";
+import { useApiPage } from "../../hooks/useApiData";
+import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
+import {
+  fetchAllPages,
+  expiryView,
+  invoiceView,
+  medicineView,
+  orderView,
+} from "../../services/records";
+import { useWrite } from "../../hooks/useWrite";
 
-const choices = {
-  inventory: "Inventory",
-  expiry: "Expiry",
-  sales: "Local sales",
-  orders: "Purchase orders",
-};
-export function Reports() {
-  const [kind, setKind] = useState("inventory");
-  const [status, setStatus] = useState("");
-  const inventory = initializeInventory();
-  const datasets = {
-    inventory: {
-      headers: ["Medicine", "SKU", "Brand", "Stock", "Status", "Expiry"],
-      rows: inventory.map((x) => [
-        x.name,
-        x.sku,
-        x.brand,
-        x.stockQty,
-        inventoryStatus(x),
-        x.expiryDate || "",
-      ]),
+const reports = {
+  inventory: {
+    label: "Inventory",
+    headers: ["Medicine", "SKU", "Brand", "Stock", "Status", "Expiry"],
+    row: (record) => {
+      const x = medicineView(record);
+      return [x.name, x.sku, x.brand, x.stockQty, x.statusLabel, x.expiryDate];
     },
-    expiry: {
-      headers: [
-        "Medicine",
-        "Brand",
-        "Batch",
-        "Expiry date",
-        "Days left",
-        "State",
-      ],
-      rows: inventoryExpiry(inventory).map((x) => [
-        x.name,
-        x.brand,
-        x.batch,
-        x.date,
-        x.days,
-        x.state,
-      ]),
+  },
+  expiry: {
+    label: "Expiry",
+    headers: [
+      "Medicine",
+      "Brand",
+      "Batch",
+      "Expiry date",
+      "Days left",
+      "State",
+    ],
+    row: (record) => {
+      const x = expiryView(record);
+      return [x.name, x.brand, x.batch, x.date, x.days, x.state];
     },
-    sales: {
-      headers: ["Invoice", "Customer", "Items", "Payment", "Amount", "Status"],
-      rows: getSales().map((x) => [
-        x.id,
+  },
+  sales: {
+    label: "Sales",
+    headers: ["Invoice", "Customer", "Items", "Payment", "Amount", "Status"],
+    row: (record) => {
+      const x = invoiceView(record);
+      return [
+        x.invoiceNumber,
         x.customer,
         x.items,
         x.payment,
         x.total,
         x.status,
-      ]),
+      ];
     },
-    orders: {
-      headers: ["Order", "Supplier", "Items", "Expected", "Amount", "Status"],
-      rows: initializeOrders().map((x) => [
-        x.id,
+  },
+  orders: {
+    label: "Purchase orders",
+    headers: ["Order", "Supplier", "Items", "Expected", "Amount", "Status"],
+    row: (record) => {
+      const x = orderView(record);
+      return [
+        x.orderNumber,
         x.supplier,
         x.items,
-        x.expected,
+        x.expectedDeliveryDate,
         x.amount,
         x.status,
-      ]),
+      ];
     },
-  };
-  const selected = datasets[kind];
+  },
+};
+
+export function Reports() {
+  const [kind, setKind] = useState("inventory");
+  const [status, setStatus] = useState("");
+  const path = kind === "expiry" ? "/expiry" : `/reports/${kind}`;
+  const request = useApiPage(path);
+  const report = reports[kind];
+  const rows = request.items.map(report.row);
+  const { submit: downloadRequest, saving, error, setError } = useWrite();
   function download() {
-    try {
-      exportCsv(`pharma-sense-${kind}.csv`, selected.headers, selected.rows);
-      setStatus(`${choices[kind]} CSV download started.`);
-    } catch {
-      setStatus("The CSV could not be prepared. Please try again.");
-    }
+    setStatus("");
+    downloadRequest(
+      async () => {
+        const records = await fetchAllPages(path);
+        exportCsv(
+          `pharma-sense-${kind}.csv`,
+          report.headers,
+          records.map(report.row),
+        );
+      },
+      () => setStatus(`${report.label} CSV download started.`),
+    );
   }
   return (
     <Layout>
       <PageHeading
         icon={BarChart3}
         title="Reports"
-        description="Review the data available in this browser and export a CSV."
+        description="Review pharmacy records and export a CSV."
       />
       <section className="card p-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -94,12 +106,14 @@ export function Reports() {
             <select
               className="input mt-1"
               value={kind}
+              disabled={saving}
               onChange={(e) => {
                 setKind(e.target.value);
                 setStatus("");
+                setError("");
               }}
             >
-              {Object.entries(choices).map(([key, label]) => (
+              {Object.entries(reports).map(([key, { label }]) => (
                 <option key={key} value={key}>
                   {label}
                 </option>
@@ -109,27 +123,40 @@ export function Reports() {
           <button
             className="btn-primary"
             onClick={download}
-            disabled={!selected.rows.length}
+            disabled={
+              saving ||
+              request.loading ||
+              Boolean(request.error) ||
+              !request.total
+            }
           >
-            <Download size={18} /> Export CSV
+            <Download size={18} /> {saving ? "Preparing CSV…" : "Export CSV"}
           </button>
         </div>
-        <p className="mt-4 text-sm text-slate-500">
-          {selected.rows.length} records in this browser. Inventory, suppliers
-          and orders may include sample records. Sales exclude sample invoices;
-          expiry is calculated from inventory dates.
-        </p>
+        <ApiFeedback request={request} loadingText="Loading report…" />
+        {request.data && (
+          <p className="mt-4 text-sm text-slate-500">
+            {request.total} records
+            {request.data.summary?.totalAmount != null &&
+              ` · Total ${money(request.data.summary.totalAmount)}`}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="mt-3 text-sm text-rose-700">
+            {error}
+          </p>
+        )}
         {status && (
           <p role="status" className="mt-3 text-sm text-brand-700">
             {status}
           </p>
         )}
-        {selected.rows.length ? (
+        {rows.length ? (
           <div className="mt-5">
             <Table>
               <thead className="table-head">
                 <tr>
-                  {selected.headers.map((h) => (
+                  {report.headers.map((h) => (
                     <th scope="col" className="px-4 py-3" key={h}>
                       {h}
                     </th>
@@ -137,12 +164,12 @@ export function Reports() {
                 </tr>
               </thead>
               <tbody>
-                {selected.rows.map((row, i) => (
+                {rows.map((row, i) => (
                   <tr key={i}>
                     {row.map((cell, j) => (
                       <td className="table-cell" key={j}>
-                        {["Amount"].includes(selected.headers[j])
-                          ? money(Number(cell))
+                        {["Amount"].includes(report.headers[j])
+                          ? money(cell)
                           : String(cell ?? "")}
                       </td>
                     ))}
@@ -152,11 +179,14 @@ export function Reports() {
             </Table>
           </div>
         ) : (
-          <div className="mt-5 rounded-xl bg-slate-50 p-8 text-center text-slate-600">
-            No {choices[kind].toLowerCase()} records yet. Create a record in its
-            module to preview and export it here.
-          </div>
+          request.data && (
+            <div className="mt-5 rounded-xl bg-slate-50 p-8 text-center text-slate-600">
+              No {report.label.toLowerCase()} records yet. Create a record in
+              its module to preview and export it here.
+            </div>
+          )
         )}
+        <Pagination request={request} />
       </section>
     </Layout>
   );
