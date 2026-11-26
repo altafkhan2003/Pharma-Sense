@@ -20,18 +20,22 @@ const batchFields = [
   ["expiryDate", "Expiry date"],
   ["quantityOnHand", "Pack quantity", 1, 1],
   ["purchasePricePerPack", "Purchase cost per pack (₹)", 0, 0.01],
+  ["mrp", "MRP per pack (₹)", 0, 0.01],
 ];
 
 export function MedicineMaintenanceDialog({
   medicine,
   path,
   mode,
+  canAdjust,
   close,
   onSaved,
 }) {
   const editing = mode === "catalogue";
   const title = editing ? "Edit catalogue entry" : "Add batch";
-  const fields = editing ? catalogueFields : batchFields;
+  const fields = editing
+    ? catalogueFields
+    : batchFields.filter(([key]) => canAdjust || key !== "quantityOnHand");
   const [initial] = useState(() =>
     Object.fromEntries(
       fields.map(([key]) => [key, editing ? String(medicine[key] ?? "") : ""]),
@@ -51,17 +55,22 @@ export function MedicineMaintenanceDialog({
           description: medicine.description,
           looseSaleAllowed: Boolean(medicine.looseSaleAllowed),
           unitSellingPrice: medicine.unitSellingPrice,
-          packageQuantity: Number(values.packageQuantity),
+          packageQuantity:
+            values.packageQuantity === ""
+              ? null
+              : Number(values.packageQuantity),
           sellingPrice: Number(values.sellingPrice),
-          gstRate: Number(values.gstRate),
+          gstRate: values.gstRate === "" ? null : Number(values.gstRate),
           minimumStock: Number(values.minimumStock),
         }
       : {
           batchNumber: values.batchNumber,
           expiryDate: values.expiryDate,
-          quantityOnHand: Number(values.quantityOnHand),
+          quantityOnHand: Number(values.quantityOnHand || 0),
           stockInBaseUnits:
-            Number(values.quantityOnHand) * (medicine.packageQuantity || 1),
+            Number(values.quantityOnHand || 0) *
+            (medicine.packageQuantity || 1),
+          mrp: values.mrp === "" ? null : Number(values.mrp),
           purchasePricePerPack:
             values.purchasePricePerPack === ""
               ? null
@@ -117,7 +126,13 @@ export function MedicineMaintenanceDialog({
                   max={key === "gstRate" ? 100 : undefined}
                   step={step}
                   required={
-                    !["brand", "category", "purchasePricePerPack"].includes(key)
+                    ![
+                      "brand",
+                      "category",
+                      "purchasePricePerPack",
+                      "gstRate",
+                      "mrp",
+                    ].includes(key)
                   }
                   value={values[key]}
                   onChange={(event) =>

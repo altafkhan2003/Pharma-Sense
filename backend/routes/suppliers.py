@@ -1,7 +1,7 @@
 """Supplier CRUD endpoints."""
-from flask import Blueprint, request
+from flask import Blueprint, g
 from functions import supplier_functions
-from .common import api_endpoint, auth_required, get_json_object, optional_bool, optional_string, pagination_args, required_string, success
+from .common import api_endpoint, require_permissions, get_json_object, optional_bool, optional_string, pagination_args, query_bool, query_choice, query_text, required_string, success
 
 bp = Blueprint("suppliers", __name__, url_prefix="/api/suppliers")
 
@@ -27,38 +27,43 @@ def _supplier_payload(data):
 
 @bp.get("")
 @api_endpoint
-@auth_required
+@require_permissions("suppliers.manage")
 def list_suppliers():
     page, page_size = pagination_args()
-    filters = {"q": (request.args.get("q") or "").strip(), "status": request.args.get("status", "all"), "hasPendingOrder": request.args.get("hasPendingOrder")}
-    return success(supplier_functions.list_suppliers(filters, page, page_size))
+    can_view_orders = "orders.view" in g.permissions
+    filters = {"q": query_text(), "status": query_choice("status", ("all", "active", "inactive"), "all"),
+               "hasPendingOrder": query_bool("hasPendingOrder")}
+    if filters["hasPendingOrder"] is not None and not can_view_orders:
+        from .common import failure
+        return failure("FORBIDDEN", "Purchase order access is required to filter by pending orders.", 403)
+    return success(supplier_functions.list_suppliers(filters, page, page_size, can_view_orders))
 
 
 @bp.post("")
 @api_endpoint
-@auth_required
+@require_permissions("suppliers.manage")
 def create_supplier():
     result = supplier_functions.create_supplier(_supplier_payload(get_json_object()))
-    return success(result, 201, "Supplier created.")
+    return success(supplier_functions.supplier_fields(result, "orders.view" in g.permissions), 201, "Supplier created.")
 
 
 @bp.get("/<int:supplier_id>")
 @api_endpoint
-@auth_required
+@require_permissions("suppliers.manage")
 def get_supplier(supplier_id):
     result = supplier_functions.get_supplier(supplier_id)
     if result is None:
         from functions.errors import RecordNotFound
         raise RecordNotFound("Supplier not found.")
-    return success(result)
+    return success(supplier_functions.supplier_fields(result, "orders.view" in g.permissions))
 
 
 @bp.put("/<int:supplier_id>")
 @api_endpoint
-@auth_required
+@require_permissions("suppliers.manage")
 def update_supplier(supplier_id):
     result = supplier_functions.update_supplier(supplier_id, _supplier_payload(get_json_object()))
     if result is None:
         from functions.errors import RecordNotFound
         raise RecordNotFound("Supplier not found.")
-    return success(result, message="Supplier updated.")
+    return success(supplier_functions.supplier_fields(result, "orders.view" in g.permissions), message="Supplier updated.")

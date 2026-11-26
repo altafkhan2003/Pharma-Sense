@@ -1,5 +1,6 @@
 """Initialize a persistent catalogue database and provision accounts from the terminal."""
 import argparse
+from contextlib import closing
 import getpass
 from pathlib import Path
 import re
@@ -9,6 +10,9 @@ from werkzeug.security import generate_password_hash
 
 from app import create_app
 from functions.auth_functions import create_user
+from functions.errors import ConflictError
+from database.db import DatabaseUnavailable, transaction
+from database.migrations import migrate, open_existing
 
 SCHEMA = Path(__file__).resolve().parent / "database" / "schema.sql"
 
@@ -20,7 +24,7 @@ def initialize(destination, source):
     with destination.open("xb"):
         destination.chmod(0o600)
     try:
-        with sqlite3.connect(destination) as conn:
+        with closing(open_existing(destination)) as conn, conn:
             conn.executescript(SCHEMA.read_text())
             if source:
                 conn.execute("ATTACH DATABASE ? AS catalogue", (source.as_uri() + "?mode=ro",))
@@ -42,9 +46,27 @@ def initialize(destination, source):
                     FROM catalogue.medicines
                     WHERE NULLIF(trim(package_unit), '') IS NOT NULL
                 """)
+        migrate(destination)
     except Exception:
         destination.unlink()
         raise
+
+
+
+def seed_demo_users(database):
+    application = create_app({"DATABASE": str(database)})
+    with application.app_context():
+        with transaction() as connection:
+            count = 0
+            for name in ("Altaf", "Nancy", "Meera", "Rohan"):
+                email = f"{name.lower()}@example.test"
+                if connection.execute("SELECT 1 FROM users WHERE lower(email) = ?", (email,)).fetchone():
+                    continue
+                connection.execute("""
+                    INSERT INTO users (full_name, email, password_hash, role) VALUES (?, ?, ?, 'staff')
+                """, (name, email, generate_password_hash("123456")))
+                count += 1
+    return count
 
 
 def main():
@@ -58,13 +80,29 @@ def main():
     account.add_argument("--name", required=True)
     account.add_argument("--email", required=True)
     account.add_argument("--role", choices=("owner", "staff"), default="staff")
+    for command in ("migrate", "seed-demo-users"):
+        sub.add_parser(command).add_argument("--database", type=Path, required=True)
     args = parser.parse_args()
     if args.action == "initialize":
         initialize(args.database.resolve(), args.catalogue.resolve() if args.catalogue else None)
         print(f"Initialized {args.database}.")
         return
     if not args.database.is_file():
-        parser.error("Initialize the database before provisioning users.")
+        parser.error("Initialize the database first.")
+    if args.action == "migrate":
+        try:
+            migrate(args.database)
+        except sqlite3.Error as error:
+            parser.error(str(error))
+        print(f"Database schema is current in {args.database}.")
+        return
+    if args.action == "seed-demo-users":
+        try:
+            count = seed_demo_users(args.database)
+        except (DatabaseUnavailable, sqlite3.Error) as error:
+            parser.error(str(error))
+        print(f"Created {count} demo staff account(s). Existing accounts were preserved.")
+        return
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", args.email) or len(args.email) > 254:
         parser.error("Enter a valid email address.")
     if not 1 <= len(args.name.strip()) <= 120:
@@ -76,7 +114,10 @@ def main():
         parser.error("Passwords do not match.")
     application = create_app({"DATABASE": str(args.database)})
     with application.app_context():
-        user = create_user(args.name.strip(), args.email, generate_password_hash(password), None, args.role)
+        try:
+            user = create_user(args.name.strip(), args.email, generate_password_hash(password), None, args.role)
+        except (ConflictError, DatabaseUnavailable, sqlite3.Error) as error:
+            parser.error(str(error))
     print(f"Provisioned {user['email']} as {user['role']}.")
 
 

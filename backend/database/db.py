@@ -2,15 +2,27 @@
 from contextlib import contextmanager
 import sqlite3
 from flask import current_app, g
+from .migrations import check_schema, open_existing
+
+
+class DatabaseUnavailable(RuntimeError):
+    """The configured file cannot serve the application schema."""
 
 
 def get_db_connection() -> sqlite3.Connection:
     """Return one request-scoped SQLite connection with foreign keys enabled."""
     if "pharmasense_db" not in g:
-        connection = sqlite3.connect(current_app.config["DATABASE"])
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("PRAGMA busy_timeout = 5000")
+        connection = None
+        try:
+            connection = open_existing(current_app.config["DATABASE"])
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute("PRAGMA busy_timeout = 5000")
+            check_schema(connection)
+        except (OSError, sqlite3.Error) as error:
+            if connection is not None:
+                connection.close()
+            raise DatabaseUnavailable("Check the configured store database and run migrations.") from error
         g.pharmasense_db = connection
     return g.pharmasense_db
 

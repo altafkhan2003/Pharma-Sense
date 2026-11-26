@@ -1,10 +1,11 @@
 """Invoice reads and atomic, first-expiry-first-out pack sales."""
 from decimal import Decimal
 
+from .write_operations import replayable_write
 from database.db import get_db_connection, transaction
 from .errors import ConflictError, InsufficientStockError, InvalidDataError
 from .inventory_functions import pack_size, require_medicine, stock_movement
-from .records import amount, date_bounds, day, dto, next_number, page, rows
+from .records import amount, bounded_total, date_bounds, day, dto, next_number, page, rows
 
 INVOICES = """
     SELECT s.*, COALESCE((SELECT SUM(quantity) FROM sale_items WHERE sale_id = s.id),0) AS item_count
@@ -63,51 +64,60 @@ def allocate(connection, line):
     if remaining:
         raise InsufficientStockError(f"Not enough unexpired stock for {medicine['name']}.")
     tax_rate = medicine["gst_rate"]
-    if tax_rate is None or not 0 <= tax_rate <= 100:
+    if not isinstance(tax_rate, (int, float)) or not 0 <= tax_rate <= 100:
         raise InvalidDataError(f"Set a valid GST rate for {medicine['name']} before selling it.")
-    price = amount(medicine["selling_price"])
+    price = medicine["selling_price"]
+    if not isinstance(price, (int, float)) or not 0 <= price <= 9_999_999_999.99:
+        raise InvalidDataError(f"Set a valid selling price for {medicine['name']} before selling it.")
+    price = amount(price)
     total = price * line["quantity"]
     tax = amount(total * Decimal(str(tax_rate)) / (100 + Decimal(str(tax_rate))))
     return medicine, allocation, price, tax_rate, total, tax
 
 
-def create_sale(payload, user_id):
+def create_sale(payload, user_id, operation_key):
     with transaction() as conn:
-        prepared = [allocate(conn, line) for line in payload["items"]]
-        total = sum(line[4] for line in prepared)
-        tax = sum(line[5] for line in prepared)
-        method = payload["paymentMethod"]
-        paid = method != "Credit"
-        prefix = conn.execute("SELECT invoice_prefix FROM store_settings ORDER BY id LIMIT 1").fetchone()
-        number = next_number(conn, "sales", prefix[0] if prefix else "INV")
-        cursor = conn.execute("""
-            INSERT INTO sales (invoice_number, sale_date, customer_name, customer_phone, payment_method,
-                payment_status, subtotal, tax_amount, total_amount, amount_paid, created_by_user_id, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (number, day(), payload["customerName"], payload["customerPhone"], method,
-              "paid" if paid else "pending", str(total - tax), str(tax), str(total),
-              str(total if paid else 0), user_id, payload["notes"]))
-        sale_id = cursor.lastrowid
-        for medicine, batches, price, tax_rate, line_total, line_tax in prepared:
-            cumulative = 0
-            previous_tax = 0
-            for batch, packs in batches:
-                gross = packs * price
-                cumulative += gross
-                cumulative_tax = amount(line_tax * cumulative / line_total) if line_total else 0
-                batch_tax = cumulative_tax - previous_tax
-                previous_tax = cumulative_tax
-                conn.execute("""
-                    INSERT INTO sale_items (sale_id, medicine_id, medicine_batch_id, medicine_name_snapshot,
-                        sku_snapshot, batch_number_snapshot, quantity, unit_price, tax_rate, tax_amount, line_total)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (sale_id, medicine["id"], batch["id"], medicine["name"], medicine["sku"],
-                      batch["batch_number"], packs, str(price), tax_rate, str(batch_tax), str(gross)))
-                units = packs * pack_size(medicine)
-                conn.execute("""
-                    UPDATE medicine_batches SET quantity_on_hand = quantity_on_hand - ?,
-                        stock_in_base_units = stock_in_base_units - ?, updated_at = datetime('now')
-                    WHERE id = ?
-                """, (packs, units, batch["id"]))
-                stock_movement(conn, batch["id"], "sale", -units, user_id, "sale", sale_id)
-        return get_sale(sale_id)
+        return replayable_write(conn, user_id, operation_key, "sale", payload,
+                                lambda: _create_sale(conn, payload, user_id))
+
+
+def _create_sale(conn, payload, user_id):
+    prepared = [allocate(conn, line) for line in payload["items"]]
+    total = sum(line[4] for line in prepared)
+    bounded_total(total, "Invoice total")
+    tax = sum(line[5] for line in prepared)
+    method = payload["paymentMethod"]
+    paid = method != "Credit"
+    prefix = conn.execute("SELECT invoice_prefix FROM store_settings ORDER BY id LIMIT 1").fetchone()
+    number = next_number(conn, "sales", prefix[0] if prefix else "INV")
+    cursor = conn.execute("""
+        INSERT INTO sales (invoice_number, sale_date, customer_name, customer_phone, payment_method,
+            payment_status, subtotal, tax_amount, total_amount, amount_paid, created_by_user_id, notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (number, day(), payload["customerName"], payload["customerPhone"], method,
+          "paid" if paid else "pending", str(total - tax), str(tax), str(total),
+          str(total if paid else 0), user_id, payload["notes"]))
+    sale_id = cursor.lastrowid
+    for medicine, batches, price, tax_rate, line_total, line_tax in prepared:
+        cumulative = 0
+        previous_tax = 0
+        for batch, packs in batches:
+            gross = packs * price
+            cumulative += gross
+            cumulative_tax = amount(line_tax * cumulative / line_total) if line_total else 0
+            batch_tax = cumulative_tax - previous_tax
+            previous_tax = cumulative_tax
+            conn.execute("""
+                INSERT INTO sale_items (sale_id, medicine_id, medicine_batch_id, medicine_name_snapshot,
+                    sku_snapshot, batch_number_snapshot, quantity, unit_price, tax_rate, tax_amount, line_total)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (sale_id, medicine["id"], batch["id"], medicine["name"], medicine["sku"],
+                  batch["batch_number"], packs, str(price), tax_rate, str(batch_tax), str(gross)))
+            units = packs * pack_size(medicine)
+            conn.execute("""
+                UPDATE medicine_batches SET quantity_on_hand = quantity_on_hand - ?,
+                    stock_in_base_units = stock_in_base_units - ?, updated_at = datetime('now')
+                WHERE id = ?
+            """, (packs, units, batch["id"]))
+            stock_movement(conn, batch["id"], "sale", -units, user_id, "sale", sale_id)
+    return get_sale(sale_id)

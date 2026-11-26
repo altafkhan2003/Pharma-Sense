@@ -52,9 +52,6 @@ export function Landing() {
               <LogIn size={18} />
               Login to Dashboard
             </Link>
-            <Link className="btn-secondary" to="/register">
-              Register
-            </Link>
           </div>
           <h3 className="mt-12 text-sm font-bold uppercase tracking-wider text-slate-500">
             Core Modules

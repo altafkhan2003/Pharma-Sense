@@ -1,3 +1,4 @@
+import { localDate } from "../../services/records";
 import { Dialog } from "./Dialog";
 import { useState } from "react";
 import { ArrowRight, Search } from "lucide-react";
@@ -6,10 +7,6 @@ import { apiRequest } from "../../services/api";
 import { queryPath, useApiData } from "../../hooks/useApiData";
 import { useWrite } from "../../hooks/useWrite";
 import { ApiFeedback } from "./ApiFeedback";
-const today = () => {
-  const date = new Date();
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-};
 
 export function OrderModal({ close, onSaved, initialSupplier }) {
   const [supplier, setSupplier] = useState(
@@ -21,9 +18,8 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
   const [lineItems, setLineItems] = useState([]);
   const { submit: write, saving, error, setError } = useWrite();
   const supplierRequest = useApiData(
-    queryPath("/suppliers", {
+    queryPath("/orders/suppliers", {
       q: supplierQuery.trim(),
-      status: "active",
       pageSize: 50,
     }),
   );
@@ -34,7 +30,7 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
   );
   const medicines = useApiData(
     query.trim()
-      ? queryPath("/medicines", { q: query.trim(), pageSize: 5 })
+      ? queryPath("/orders/catalogue", { q: query.trim(), pageSize: 5 })
       : null,
   );
   const matches = medicines.data?.items || [];
@@ -60,7 +56,7 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
     if (saving) return;
     if (!supplier) return setError("Choose an active supplier.");
     if (!lineItems.length) return setError("Add at least one medicine.");
-    if (!expected || expected < today())
+    if (!expected || expected < localDate())
       return setError("Choose today or a future delivery date.");
     if (
       lineItems.some(
@@ -157,7 +153,7 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
               <input
                 className="input mt-1"
                 type="date"
-                min={today()}
+                min={localDate()}
                 required
                 value={expected}
                 onChange={(event) => {
@@ -181,6 +177,15 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
             request={supplierRequest}
             loadingText="Loading suppliers…"
           />
+          {supplierRequest.data && (
+            <p className="mt-1 text-xs text-slate-500">
+              {supplierRequest.data.total === 0
+                ? "No active suppliers match."
+                : supplierRequest.data.total > activeSuppliers.length
+                  ? "Filter suppliers by name or code to find more matches."
+                  : null}
+            </p>
+          )}
           <label className="mt-3 block text-sm font-medium">
             Filter suppliers
             <input

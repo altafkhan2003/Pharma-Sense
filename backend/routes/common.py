@@ -1,9 +1,12 @@
 """Shared request validation, JSON responses and authentication helpers."""
 from functools import wraps
+import re
+import sqlite3
 from datetime import date
 from flask import current_app, g, jsonify, request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
-from werkzeug.security import generate_password_hash
+from functions.permissions import effective_permissions
+from database.db import DatabaseUnavailable
 
 from functions import auth_functions
 from functions.errors import (
@@ -56,34 +59,38 @@ def optional_string(data, key, max_length=1000):
     return value or None
 
 
-def positive_int(value, label, allow_zero=False):
-    if isinstance(value, bool):
+def whole_number(value, label, minimum, maximum):
+    if isinstance(value, bool) or (isinstance(value, str) and not re.fullmatch(r"[+-]?[0-9]+", value.strip())):
         raise InvalidDataError(f"{label} must be a whole number.")
     try:
         converted = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise InvalidDataError(f"{label} must be a whole number.")
-    minimum = 0 if allow_zero else 1
     if isinstance(value, float) and not value.is_integer():
         raise InvalidDataError(f"{label} must be a whole number.")
-    if converted < minimum:
-        raise InvalidDataError(f"{label} must be {('zero or more' if allow_zero else 'at least 1')}.")
+    if not minimum <= converted <= maximum:
+        raise InvalidDataError(f"{label} must be between {minimum} and {maximum}.")
     return converted
 
 
-def positive_number(value, label, allow_zero=False):
+def positive_int(value, label, allow_zero=False, maximum=2_147_483_647):
+    return whole_number(value, label, 0 if allow_zero else 1, maximum)
+
+
+def positive_number(value, label, allow_zero=False, maximum=9_999_999_999.99):
     if isinstance(value, bool):
         raise InvalidDataError(f"{label} must be a number.")
     try:
         converted = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise InvalidDataError(f"{label} must be a number.")
     if converted != converted or converted in (float("inf"), float("-inf")):
         raise InvalidDataError(f"{label} must be a finite number.")
     if converted < (0 if allow_zero else 0.0000001):
         raise InvalidDataError(f"{label} must be {('zero or more' if allow_zero else 'greater than zero')}.")
+    if converted > maximum:
+        raise InvalidDataError(f"{label} must be {maximum} or less.")
     return converted
-
 
 
 def optional_bool(data, key, default=False):
@@ -95,32 +102,59 @@ def optional_bool(data, key, default=False):
 
 def iso_date(value, label):
     if not isinstance(value, str):
-        raise InvalidDataError(f"{label} must use YYYY-MM-DD format.")
+        raise InvalidDataError(f"{label} must be a valid YYYY-MM-DD date from 1900 through 9998.")
     try:
         parsed = date.fromisoformat(value)
-        if parsed.isoformat() != value:
+        if parsed.isoformat() != value or not 1900 <= parsed.year <= 9998:
             raise ValueError
     except ValueError:
-        raise InvalidDataError(f"{label} must use YYYY-MM-DD format.")
+        raise InvalidDataError(f"{label} must be a valid YYYY-MM-DD date from 1900 through 9998.")
     return value
 
 
 def pagination_args():
-    try:
-        page = int(request.args.get("page", "1"))
-        page_size = int(request.args.get("pageSize", request.args.get("limit", "50")))
-    except ValueError:
-        raise InvalidDataError("page and pageSize must be whole numbers.")
-    if page < 1:
-        raise InvalidDataError("page must be at least 1.")
-    if not 1 <= page_size <= 200:
-        raise InvalidDataError("pageSize must be between 1 and 200.")
+    page = positive_int(request.args.get("page", "1"), "page", maximum=1_000_001)
+    page_size = positive_int(request.args.get("pageSize", request.args.get("limit", "50")), "pageSize", maximum=200)
+    if (page - 1) * page_size > 1_000_000:
+        raise InvalidDataError("The requested page offset exceeds 1,000,000 records.")
     return page, page_size
 
 
-def make_access_token(user_id):
+def query_text(key="q", maximum=200):
+    return optional_string(request.args, key, maximum) or ""
+
+
+def query_choice(key, options, default=None):
+    value = request.args.get(key, default)
+    if value is not None and value not in options:
+        raise InvalidDataError(f"{key} must be one of: {', '.join(options)}.")
+    return value
+
+
+def query_id(key):
+    value = request.args.get(key)
+    return positive_int(value, key) if value is not None else None
+
+
+def query_bool(key, default=None):
+    value = query_choice(key, ("true", "false"))
+    return default if value is None else value == "true"
+
+
+def query_dates():
+    return {key: iso_date(request.args[key], key) for key in ("from", "to") if key in request.args}
+
+
+def operation_key():
+    key = request.headers.get("Idempotency-Key", "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", key):
+        raise InvalidDataError("Supply an Idempotency-Key of 8–128 letters, digits, hyphens or underscores.")
+    return key
+
+
+def make_access_token(user_id, session_version):
     serializer = URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="pharmasense-access-v1")
-    return serializer.dumps({"user_id": int(user_id), "purpose": "access"})
+    return serializer.dumps({"user_id": int(user_id), "purpose": "access", "version": session_version})
 
 
 def read_access_token(token):
@@ -141,12 +175,37 @@ def auth_required(view):
             return failure("TOKEN_EXPIRED", "Your session has expired. Please log in again.", 401)
         except BadSignature:
             return failure("INVALID_TOKEN", "The access token is invalid.", 401)
-        if payload.get("purpose") != "access" or not isinstance(payload.get("user_id"), int):
+        if not isinstance(payload, dict) or payload.get("purpose") != "access" or not isinstance(payload.get("user_id"), int):
             return failure("INVALID_TOKEN", "The access token is invalid.", 401)
         user = auth_functions.get_user_by_id(payload["user_id"])
         if not user:
             return failure("USER_UNAVAILABLE", "This account is unavailable. Please log in again.", 401)
+        if user["session_version"] != payload.get("version", 0):
+            return failure("SESSION_REVOKED", "Please sign in again to continue.", 401)
         g.current_user = user
+        g.permissions = effective_permissions(user)
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def require_permissions(*permissions):
+    def decorate(view):
+        @auth_required
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            if not all(permission in g.permissions for permission in permissions):
+                return failure("FORBIDDEN", "Your account does not have permission for this action.", 403)
+            return view(*args, **kwargs)
+        return wrapped
+    return decorate
+
+
+def owner_required(view):
+    @auth_required
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if g.current_user["role"] != "owner":
+            return failure("FORBIDDEN", "Only an owner can perform this action.", 403)
         return view(*args, **kwargs)
     return wrapped
 
@@ -174,12 +233,20 @@ def api_endpoint(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
         try:
+            for key, value in kwargs.items():
+                if isinstance(value, int):
+                    positive_int(value, key)
             return fn(*args, **kwargs)
         except Exception as error:
-            from flask import current_app
             if isinstance(error, (DataLayerNotImplemented, RecordNotFound, ConflictError,
                                   InsufficientStockError, InvalidDataError)):
                 return handle_data_error(error)
+            if isinstance(error, DatabaseUnavailable):
+                return failure("DATABASE_UNAVAILABLE", str(error), 503)
+            if isinstance(error, sqlite3.OperationalError) and (getattr(error, "sqlite_errorcode", 0) & 255) in (
+                sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_READONLY
+            ):
+                return failure("DATABASE_UNAVAILABLE", "The store database is unavailable. Try again shortly.", 503)
             if isinstance(error, ValueError):
                 return failure("VALIDATION_ERROR", str(error), 422)
             current_app.logger.exception("Unhandled API error")

@@ -15,15 +15,19 @@ import { exportCsv } from "../../services/export";
 import { useApiPage } from "../../hooks/useApiData";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 import { expiryView, fetchAllPages } from "../../services/records";
+import { useCurrentUser } from "../../components/auth/Protected";
+import { can } from "../../services/permissions";
 import { useWrite } from "../../hooks/useWrite";
 
 const labels = {
   expired: "Expired",
   week: "Due in 7 days",
-  month: "Due in 30 days",
+  month: "Due in 8–30 days",
   safe: "Safe",
 };
 export function Expiry() {
+  const user = useCurrentUser();
+  const canChange = can(user, "inventory.change");
   const [query, setQuery] = useState("");
   const [state, setState] = useState("all");
   const [modal, setModal] = useState(false);
@@ -38,7 +42,7 @@ export function Expiry() {
     setFeedback("");
     csv.submit(
       async () => {
-        const records = await fetchAllPages("/expiry", {
+        const records = await fetchAllPages("/reports/expiry", {
           q: query.trim(),
           status: state,
         });
@@ -85,15 +89,15 @@ export function Expiry() {
         />
         <StatCard
           icon={Boxes}
-          title="Due in 30 Days"
+          title="Due in 8–30 Days"
           value={count("month")}
           note="8 to 30 days"
         />
         <StatCard
           icon={AlertTriangle}
-          title="Total At Risk"
-          value={counts ? counts.expired + counts.week + counts.month : "—"}
-          note="expired or due within 30 days"
+          title="Expiring Soon"
+          value={request.data?.expiringSoonMedicineCount ?? "—"}
+          note="medicines with a batch due within 30 days"
           tone="bg-orange-50 text-orange-600"
         />
       </div>
@@ -105,7 +109,8 @@ export function Expiry() {
                 ["all", "All"],
                 ["expired", "Expired"],
                 ["week", "7 Days"],
-                ["month", "30 Days"],
+                ["month", "8–30 Days"],
+                ["expiring_soon", "Expiring Soon"],
                 ["safe", "Safe"],
               ].map(([value, label]) => (
                 <button
@@ -189,31 +194,35 @@ export function Expiry() {
         <aside className="space-y-5">
           <section className="card space-y-3 p-5">
             <h2 className="font-bold">Quick Actions</h2>
-            <button
-              className="btn-secondary w-full"
-              onClick={() => setModal(true)}
-            >
-              <Plus size={17} /> Add Medicine
-            </button>
+            {canChange && (
+              <button
+                className="btn-secondary w-full"
+                onClick={() => setModal(true)}
+              >
+                <Plus size={17} /> Add Medicine
+              </button>
+            )}
             <button
               className="btn-secondary w-full"
               onClick={() => navigate("/stock")}
             >
-              Update Stock
+              View Stock
             </button>
-            <button
-              className="btn-primary w-full"
-              onClick={download}
-              disabled={
-                csv.saving ||
-                !request.total ||
-                Boolean(request.error) ||
-                request.loading
-              }
-            >
-              <FileText size={17} />{" "}
-              {csv.saving ? "Preparing CSV…" : "Generate Expiry Report (CSV)"}
-            </button>
+            {can(user, "reports.view") && (
+              <button
+                className="btn-primary w-full"
+                onClick={download}
+                disabled={
+                  csv.saving ||
+                  !request.total ||
+                  Boolean(request.error) ||
+                  request.loading
+                }
+              >
+                <FileText size={17} />{" "}
+                {csv.saving ? "Preparing CSV…" : "Generate Expiry Report (CSV)"}
+              </button>
+            )}
             {csv.error && (
               <p role="alert" className="text-sm text-rose-700">
                 {csv.error}
@@ -227,8 +236,9 @@ export function Expiry() {
           </section>
         </aside>
       </div>
-      {modal && (
+      {modal && canChange && (
         <MedicineModal
+          canAdjust={can(user, "stock.adjust")}
           close={() => setModal(false)}
           onSaved={() => {
             request.refresh();

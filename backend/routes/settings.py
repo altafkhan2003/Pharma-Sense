@@ -1,7 +1,7 @@
 """Store profile settings. Display preferences remain browser-local in the current UI."""
-from flask import Blueprint, g
+from flask import Blueprint
 from functions import settings_functions
-from .common import api_endpoint, auth_required, failure, get_json_object, optional_string, required_string, success
+from .common import api_endpoint, auth_required, failure, get_json_object, optional_string, owner_required, required_string, success
 
 bp = Blueprint("settings", __name__, url_prefix="/api/settings")
 ALLOWED_FIELDS = {
@@ -18,10 +18,8 @@ def get_settings():
 
 @bp.put("")
 @api_endpoint
-@auth_required
+@owner_required
 def update_settings():
-    if g.current_user["role"] != "owner":
-        return failure("FORBIDDEN", "Only the owner can edit the store profile.", 403)
     data = get_json_object()
     unknown = set(data) - ALLOWED_FIELDS
     if unknown:

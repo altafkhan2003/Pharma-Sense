@@ -4,6 +4,12 @@ export function recordPath(collection, id) {
   return /^[1-9]\d*$/.test(String(id)) ? `/${collection}/${id}` : null;
 }
 
+export function localDate(date = new Date()) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join("-");
+}
+
 export function displayDate(
   value,
   options = { day: "numeric", month: "short", year: "numeric" },
@@ -22,11 +28,16 @@ export function statusLabel(status) {
 }
 
 export function medicineView(medicine) {
+  const labels = [medicine.status];
+  if (medicine.isOutOfStock) labels.push("out_of_stock");
+  if (medicine.isLowStock) labels.push("low_stock");
+  if (medicine.isExpiringSoon) labels.push("expiring_soon");
   return {
     ...medicine,
     stockQty: medicine.quantityOnHand,
     price: medicine.sellingPrice,
     statusLabel: statusLabel(medicine.status),
+    statusLabels: [...new Set(labels)].map(statusLabel),
   };
 }
 
@@ -53,7 +64,8 @@ export function supplierView(supplier) {
 export function orderView(order) {
   return {
     ...order,
-    status: statusLabel(order.status),
+    status: statusLabel(order.workflowStatus ?? order.status),
+    deliveryStatus: statusLabel(order.displayStatus),
     supplier: order.supplierName,
     items: order.itemCount,
     expected: displayDate(order.expectedDeliveryDate),

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { identity, logout } from "../services/auth";
 import { useCurrentUser } from "./auth/Protected";
+import { can, canOpen } from "../services/permissions";
 import { GlobalSearch } from "./app/GlobalSearch";
 const links = [
   ["/dashboard", LayoutDashboard, "Dashboard"],
@@ -28,6 +29,7 @@ const links = [
   ["/reports", BarChart3, "Reports"],
   ["/suppliers", Truck, "Suppliers"],
   ["/settings", Settings, "Settings"],
+  ["/users", Users, "Users"],
 ];
 export function PageHeading({
   icon: Icon = Boxes,
@@ -113,11 +115,13 @@ export function AppShell({ children }) {
   const navigate = useNavigate();
   const currentUser = useCurrentUser();
   const user = identity(currentUser);
+  const searchMedicines = can(currentUser, "inventory.view");
+  const searchInvoices = can(currentUser, "sales.view");
   return (
     <div className="min-h-screen lg:flex">
       <aside
         aria-label="Main navigation"
-        className={`${open ? "visible translate-x-0" : "invisible -translate-x-full"} fixed inset-y-0 left-0 z-30 flex w-72 flex-col bg-white p-5 shadow-xl transition-transform lg:sticky lg:top-0 lg:visible lg:h-screen lg:translate-x-0 lg:shadow-none`}
+        className={`${open ? "visible translate-x-0" : "invisible -translate-x-full"} fixed inset-y-0 left-0 z-30 flex w-72 flex-col overflow-y-auto bg-white p-5 shadow-xl transition-transform lg:sticky lg:top-0 lg:visible lg:h-screen lg:translate-x-0 lg:shadow-none`}
       >
         <div className="flex items-center gap-3 px-2">
           <img src={logo} alt="Pharma Sense" className="h-10 w-10" />
@@ -130,23 +134,25 @@ export function AppShell({ children }) {
           MAIN MENU
         </p>
         <nav className="mt-3 space-y-1">
-          {links.map(([to, Icon, label], i) => (
-            <div key={to}>
-              {i === 5 && <div className="my-4 border-t border-slate-100" />}
-              <NavLink
-                ref={i === 0 ? firstNav : undefined}
-                to={to}
-                onClick={() => setOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium ${isActive ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-50"}`
-                }
-              >
-                <Icon size={19} />
-                {label}
-                <ChevronRight className="ml-auto opacity-40" size={15} />
-              </NavLink>
-            </div>
-          ))}
+          {links
+            .filter(([to]) => canOpen(currentUser, to.slice(1)))
+            .map(([to, Icon, label], i) => (
+              <div key={to}>
+                {i === 5 && <div className="my-4 border-t border-slate-100" />}
+                <NavLink
+                  ref={i === 0 ? firstNav : undefined}
+                  to={to}
+                  onClick={() => setOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium ${isActive ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-50"}`
+                  }
+                >
+                  <Icon size={19} />
+                  {label}
+                  <ChevronRight className="ml-auto opacity-40" size={15} />
+                </NavLink>
+              </div>
+            ))}
         </nav>
         <button
           onClick={() => {
@@ -177,7 +183,12 @@ export function AppShell({ children }) {
           >
             <Menu />
           </button>
-          <GlobalSearch />
+          {(searchMedicines || searchInvoices) && (
+            <GlobalSearch
+              medicines={searchMedicines}
+              invoices={searchInvoices}
+            />
+          )}
           <div className="ml-auto flex shrink-0 items-center gap-3">
             <div className="grid h-9 w-9 place-items-center rounded-full bg-brand-600 text-sm font-bold text-white">
               {user.initials}

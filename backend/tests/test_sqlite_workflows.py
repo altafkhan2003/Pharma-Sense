@@ -1,9 +1,11 @@
 """Exercise Flask against a fresh SQLite database, without production data."""
+from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
+from uuid import uuid4
 
 from werkzeug.security import generate_password_hash
 
@@ -19,7 +21,7 @@ class CatalogueImportTests(unittest.TestCase):
             target = Path(temp) / "target.sqlite3"
             copied = Path(temp) / "copied.sqlite3"
             initialize(source, None)
-            with sqlite3.connect(source) as conn:
+            with closing(sqlite3.connect(source)) as conn, conn:
                 conn.executemany("""
                     INSERT INTO medicines (
                         sku, name, package_quantity, package_unit, base_unit, unit, selling_price, gst_rate
@@ -36,7 +38,7 @@ class CatalogueImportTests(unittest.TestCase):
             initialize(target, source)
             initialize(copied, target)
             for database in (target, copied):
-                with sqlite3.connect(database) as conn:
+                with closing(sqlite3.connect(database)) as conn:
                     self.assertEqual(conn.execute("""
                         SELECT sku, package_quantity, package_unit, base_unit, unit, description, gst_rate
                         FROM medicines
@@ -56,7 +58,8 @@ class SqliteWorkflowTests(unittest.TestCase):
             create_user("Fixture Owner", "owner@example.test", generate_password_hash("fixture-only-password"), None)
 
     def call(self, method, path, payload=None, status=200):
-        response = self.client.open("/api" + path, method=method, json=payload, headers=getattr(self, "headers", {}))
+        headers = {**getattr(self, "headers", {}), "Idempotency-Key": uuid4().hex}
+        response = self.client.open("/api" + path, method=method, json=payload, headers=headers)
         self.assertEqual(response.status_code, status, response.get_json())
         body = response.get_json()
         return body["data"] if status < 400 else body["error"]

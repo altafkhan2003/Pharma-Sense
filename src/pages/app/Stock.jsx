@@ -12,9 +12,13 @@ import { Layout, Table, inventoryTone } from "../../components/app/PageLayout";
 import { MedicineModal } from "../../components/app/MedicineModal";
 import { useApiPage } from "../../hooks/useApiData";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
+import { useCurrentUser } from "../../components/auth/Protected";
+import { can } from "../../services/permissions";
 import { displayDate, medicineView } from "../../services/records";
 
 export function Stock() {
+  const user = useCurrentUser();
+  const canChange = can(user, "inventory.change");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [modal, setModal] = useState(false);
@@ -29,10 +33,12 @@ export function Stock() {
         title="Stock Management"
         description="Track your pharmacy inventory."
         action={
-          <button className="btn-primary" onClick={() => setModal(true)}>
-            <Plus size={18} />
-            Add Medicine
-          </button>
+          canChange && (
+            <button className="btn-primary" onClick={() => setModal(true)}>
+              <Plus size={18} />
+              Add Medicine
+            </button>
+          )
         }
       />
       {feedback && (
@@ -164,11 +170,16 @@ export function Stock() {
                   })}
                 </td>
                 <td className="table-cell">
-                  <span
-                    className={`status ${inventoryTone[x.statusLabel] || ""}`}
-                  >
-                    ● {x.statusLabel}
-                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {x.statusLabels.map((label) => (
+                      <span
+                        key={label}
+                        className={`status ${inventoryTone[label] || ""}`}
+                      >
+                        ● {label}
+                      </span>
+                    ))}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -185,8 +196,9 @@ export function Stock() {
         </Table>
         <Pagination request={request} />
       </section>
-      {modal && (
+      {modal && canChange && (
         <MedicineModal
+          canAdjust={can(user, "stock.adjust")}
           close={() => setModal(false)}
           onSaved={() => {
             request.refresh();

@@ -9,7 +9,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { accessToken, apiRequest, setAccessToken } from "../services/api";
-import { currentUser, login, register } from "../services/auth";
+import { currentUser, login } from "../services/auth";
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status });
@@ -29,36 +29,21 @@ afterEach(() => {
 });
 
 describe("Flask authentication", () => {
-  it("registers and logs in with the API, then validates the Bearer session", async () => {
+  it("logs in with the API, then validates the Bearer session", async () => {
     const legacyAccounts =
       '[{"email":"legacy@example.test","password":"legacy-password"}]';
     localStorage.setItem("pharmaSenseUsers", legacyAccounts);
     localStorage.setItem("pharmaSenseSession", '{"fullName":"Legacy User"}');
     const fetch = vi
       .fn()
-      .mockResolvedValueOnce(success(user))
       .mockResolvedValueOnce(success({ accessToken: "server-token", user }))
       .mockResolvedValueOnce(success(user));
     vi.stubGlobal("fetch", fetch);
 
     const password = "example-password";
-    await expect(
-      register({
-        fullName: "Asha Patel",
-        email: "ASHA@example.test",
-        password,
-        confirmPassword: password,
-      }),
-    ).resolves.toEqual(user);
     await expect(login(user.email, password)).resolves.toEqual(user);
     await expect(currentUser()).resolves.toEqual(user);
-    const [registration, loginRequest, validation] = fetch.mock.calls;
-    expect(registration[0]).toMatch(/\/api\/auth\/register$/);
-    expect(JSON.parse(registration[1].body)).toEqual({
-      fullName: user.fullName,
-      email: user.email,
-      password,
-    });
+    const [loginRequest, validation] = fetch.mock.calls;
     expect(loginRequest[0]).toMatch(/\/api\/auth\/login$/);
     expect(validation[0]).toMatch(/\/api\/auth\/me$/);
     expect(validation[1].headers.Authorization).toBe("Bearer server-token");
@@ -92,46 +77,28 @@ describe("Flask authentication", () => {
     expect(accessToken()).toBeNull();
   });
 
-  it("keeps registration fields on 501 and guards against duplicate requests", async () => {
-    let finish;
-    const fetch = vi.fn(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
+  it("exposes sign-in without links or forms for public registration", () => {
+    const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     render(
       <MemoryRouter initialEntries={["/register"]}>
         <App />
       </MemoryRouter>,
     );
-    fireEvent.change(screen.getByPlaceholderText("Owner Full Name"), {
-      target: { value: user.fullName },
-    });
-    fireEvent.change(screen.getByPlaceholderText("Email"), {
-      target: { value: user.email },
-    });
-    fireEvent.change(screen.getByPlaceholderText("Password"), {
-      target: { value: "example-password" },
-    });
-    fireEvent.change(screen.getByPlaceholderText("Confirm Password"), {
-      target: { value: "example-password" },
-    });
-    const submit = screen.getByRole("button", { name: "Create account" });
-    fireEvent.click(submit);
-    fireEvent.submit(submit.closest("form"));
-    expect(fetch).toHaveBeenCalledTimes(1);
-    finish(failure("DATA_LAYER_PENDING", "SQLite pending.", 501));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "DATA_LAYER_PENDING · SQLite pending.",
-    );
-    expect(screen.getByPlaceholderText("Owner Full Name")).toHaveValue(
-      user.fullName,
-    );
-    expect(screen.getByPlaceholderText("Password")).toHaveValue(
-      "example-password",
-    );
+    expect(
+      screen.queryByRole("link", { name: /register/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /create account/i }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Login to Dashboard" }));
+    expect(
+      screen.getByRole("button", { name: "Login to Dashboard" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /register/i }),
+    ).not.toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("resumes the same account's draft after a protected write expires", async () => {

@@ -42,9 +42,21 @@ export function subscribeToSession(listener) {
   };
 }
 
+export function subscribeToPermissions(listener) {
+  sessionEvents.addEventListener("permissions", listener);
+  return () => sessionEvents.removeEventListener("permissions", listener);
+}
+
 export async function apiRequest(
   path,
-  { method = "GET", query, body, signal, protectedRequest = true } = {},
+  {
+    method = "GET",
+    query,
+    body,
+    signal,
+    protectedRequest = true,
+    idempotencyKey,
+  } = {},
 ) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query || {})) {
@@ -53,6 +65,7 @@ export async function apiRequest(
   const token = protectedRequest ? accessToken() : null;
   const headers = { Accept: "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let response;
   try {
@@ -92,6 +105,9 @@ export async function apiRequest(
   );
   if (response.status === 401 && token && token === accessToken()) {
     setAccessToken(null, error);
+  }
+  if (response.status === 403 && token && token === accessToken()) {
+    sessionEvents.dispatchEvent(new Event("permissions"));
   }
   throw error;
 }

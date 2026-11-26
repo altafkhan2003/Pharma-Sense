@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Dialog } from "../../components/app/Dialog";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Lock, Mail, User } from "lucide-react";
 import { AuthBrand } from "../../components/auth/AuthBrand";
 import { Field } from "../../components/auth/Field";
@@ -102,11 +102,6 @@ export function Login({ embedded = false, embeddedError } = {}) {
               Forgot Password?
             </button>
           </div>
-          {loc.state?.registered && !error && (
-            <p role="status" className="text-sm text-brand-700">
-              Account created. Log in to continue.
-            </p>
-          )}
           {error && (
             <p role="alert" className="text-sm text-rose-600">
               {error}
@@ -117,12 +112,6 @@ export function Login({ embedded = false, embeddedError } = {}) {
             <ArrowRight size={18} />
           </button>
         </form>
-        <p className="mt-7 text-center text-sm text-slate-500">
-          Don't have an account?{" "}
-          <Link to="/register" className="font-semibold text-brand-600">
-            Register
-          </Link>
-        </p>
       </div>
       {recovery && <Recovery close={() => setRecovery(false)} />}
     </div>

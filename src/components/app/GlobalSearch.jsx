@@ -3,7 +3,7 @@ import { Boxes, FileText, Search, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useGlobalSearch } from "../../services/globalSearch";
 import { errorText } from "../../services/api";
-export function GlobalSearch() {
+export function GlobalSearch({ medicines = true, invoices = true }) {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [open, setOpen] = useState(false);
@@ -21,8 +21,17 @@ export function GlobalSearch() {
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, []);
-  const search = useGlobalSearch(open && debounced === query ? debounced : "");
+  const search = useGlobalSearch(
+    open && debounced === query ? debounced : "",
+    `${medicines}:${invoices}`,
+  );
   const results = search.data?.items || [];
+  const searchLabel =
+    medicines && invoices
+      ? "Search medicines and invoices"
+      : medicines
+        ? "Search medicines"
+        : "Search invoices";
   function choose(result) {
     setQuery("");
     setDebounced("");
@@ -59,7 +68,7 @@ export function GlobalSearch() {
       <input
         type="search"
         role="combobox"
-        aria-label="Search medicines and invoices"
+        aria-label={searchLabel}
         aria-expanded={open && Boolean(debounced)}
         aria-controls="global-search-results"
         aria-activedescendant={
@@ -75,7 +84,7 @@ export function GlobalSearch() {
           setOpen(true);
         }}
         onKeyDown={keyDown}
-        placeholder="Search medicines, invoices..."
+        placeholder={`${searchLabel}…`}
       />
       {query && (
         <button

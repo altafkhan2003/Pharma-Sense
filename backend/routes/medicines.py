@@ -1,9 +1,10 @@
 """Medicine catalogue, batches and expiry endpoints."""
-from flask import Blueprint, request
+from flask import Blueprint, g
 from functions import inventory_functions
+from .filters import expiry_filters, inventory_filters
 from .common import (
-    api_endpoint, auth_required, get_json_object, optional_bool, optional_string, pagination_args,
-    positive_int, positive_number, required_string, success, iso_date,
+    api_endpoint, require_permissions, get_json_object, optional_bool, optional_string, pagination_args,
+    positive_int, positive_number, query_text, required_string, success, iso_date,
 )
 
 bp = Blueprint("medicines", __name__, url_prefix="/api")
@@ -21,7 +22,7 @@ def _medicine_payload(data, creating=False):
         "baseUnit": optional_string(data, "baseUnit", 40),
         "unit": required_string(data, "unit", "Unit", 40),
         "hsnCode": optional_string(data, "hsnCode", 20),
-        "gstRate": positive_number(data["gstRate"], "gstRate", allow_zero=True) if data.get("gstRate") is not None else None,
+        "gstRate": positive_number(data["gstRate"], "gstRate", allow_zero=True, maximum=100) if data.get("gstRate") is not None else None,
         "sellingPrice": positive_number(data.get("sellingPrice"), "sellingPrice", allow_zero=True),
         "minimumStock": positive_int(data.get("minimumStock", 0), "minimumStock", allow_zero=True),
         "description": optional_string(data, "description", 1000),
@@ -30,6 +31,8 @@ def _medicine_payload(data, creating=False):
     }
     if creating:
         batch = data.get("initialBatch")
+        if batch is None:
+            return payload
         if not isinstance(batch, dict):
             raise ValueError("initialBatch must be an object when creating a medicine.")
         payload["initialBatch"] = {
@@ -47,33 +50,30 @@ def _medicine_payload(data, creating=False):
 
 @bp.get("/medicines")
 @api_endpoint
-@auth_required
+@require_permissions("inventory.view")
 def list_medicines():
     page, page_size = pagination_args()
-    filters = {
-        "q": (request.args.get("q") or "").strip(),
-        "category": request.args.get("category"),
-        "status": request.args.get("status", "all"),
-        "includeInactive": request.args.get("includeInactive", "false").lower() == "true",
-    }
-    result = inventory_functions.list_medicines(filters, page, page_size)
+    result = inventory_functions.list_medicines(inventory_filters(), page, page_size)
     return success(result)
 
 
 @bp.post("/medicines")
 @api_endpoint
-@auth_required
+@require_permissions("inventory.view", "inventory.change")
 def create_medicine():
     from .common import current_user_id
     data = get_json_object()
     payload = _medicine_payload(data, creating=True)
+    if payload.get("initialBatch", {}).get("quantityOnHand") and "stock.adjust" not in g.permissions:
+        from .common import failure
+        return failure("FORBIDDEN", "Stock adjustment permission is required to enter opening quantities.", 403)
     result = inventory_functions.create_medicine(payload, current_user_id())
     return success(result, 201, "Medicine created.")
 
 
 @bp.get("/medicines/<int:medicine_id>")
 @api_endpoint
-@auth_required
+@require_permissions("inventory.view")
 def get_medicine(medicine_id):
     result = inventory_functions.get_medicine(medicine_id)
     if result is None:
@@ -84,7 +84,7 @@ def get_medicine(medicine_id):
 
 @bp.put("/medicines/<int:medicine_id>")
 @api_endpoint
-@auth_required
+@require_permissions("inventory.view", "inventory.change")
 def update_medicine(medicine_id):
     from .common import current_user_id
     result = inventory_functions.update_medicine(medicine_id, _medicine_payload(get_json_object()), current_user_id())
@@ -96,7 +96,7 @@ def update_medicine(medicine_id):
 
 @bp.delete("/medicines/<int:medicine_id>")
 @api_endpoint
-@auth_required
+@require_permissions("inventory.view", "inventory.change")
 def deactivate_medicine(medicine_id):
     from .common import current_user_id
     if not inventory_functions.deactivate_medicine(medicine_id, current_user_id()):
@@ -107,7 +107,7 @@ def deactivate_medicine(medicine_id):
 
 @bp.get("/medicines/<int:medicine_id>/batches")
 @api_endpoint
-@auth_required
+@require_permissions("inventory.view")
 def list_batches(medicine_id):
     result = inventory_functions.list_medicine_batches(medicine_id)
     return success({"items": result})
@@ -115,7 +115,7 @@ def list_batches(medicine_id):
 
 @bp.post("/medicines/<int:medicine_id>/batches")
 @api_endpoint
-@auth_required
+@require_permissions("inventory.view", "inventory.change")
 def create_batch(medicine_id):
     from .common import current_user_id
     data = get_json_object()
@@ -129,18 +129,31 @@ def create_batch(medicine_id):
         "mrp": positive_number(data["mrp"], "mrp", allow_zero=True) if data.get("mrp") is not None else None,
         "supplierId": positive_int(data["supplierId"], "supplierId") if data.get("supplierId") is not None else None,
     }
+    if payload["quantityOnHand"] and "stock.adjust" not in g.permissions:
+        from .common import failure
+        return failure("FORBIDDEN", "Stock adjustment permission is required to enter opening quantities.", 403)
     result = inventory_functions.create_medicine_batch(medicine_id, payload, current_user_id())
     return success(result, 201, "Batch created.")
 
 
 @bp.get("/expiry")
 @api_endpoint
-@auth_required
+@require_permissions("inventory.view")
 def expiry_alerts():
     page, page_size = pagination_args()
-    filters = {
-        "q": (request.args.get("q") or "").strip(),
-        "status": request.args.get("status", "all"),
-        "days": request.args.get("days"),
-    }
-    return success(inventory_functions.list_expiry_alerts(filters, page, page_size))
+    return success(inventory_functions.list_expiry_alerts(expiry_filters(), page, page_size))
+
+
+@bp.get("/sales/catalogue")
+@api_endpoint
+@require_permissions("sales.create")
+def sale_catalogue():
+    result = inventory_functions.list_sale_catalogue(query_text(), *pagination_args())
+    return success(result)
+
+
+@bp.get("/orders/catalogue")
+@api_endpoint
+@require_permissions("orders.create")
+def order_catalogue():
+    return success(inventory_functions.list_order_catalogue(query_text(), *pagination_args()))

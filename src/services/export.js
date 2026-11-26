@@ -1,7 +1,10 @@
 export function toCsv(headers, rows) {
   const escape = (value) => {
     const string = String(value ?? "");
-    const safe = /^[=+@\t\r]/.test(string) ? `'${string}` : string;
+    const safe =
+      typeof value === "string" && /^(?:[\t\r\n]|\s*[=+@-])/.test(string)
+        ? `'${string}`
+        : string;
     return `"${safe.replaceAll('"', '""')}"`;
   };
   return [headers, ...rows]

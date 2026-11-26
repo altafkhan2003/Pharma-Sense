@@ -43,6 +43,11 @@ def amount(value):
     return Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def bounded_total(value, label):
+    if not 0 <= value <= Decimal("9999999999.99"):
+        raise InvalidDataError(f"{label} exceeds the supported monetary range.")
+
+
 def next_number(connection, table, prefix):
     sequence = connection.execute("SELECT seq FROM sqlite_sequence WHERE name = ?", (table,)).fetchone()
     return f"{prefix}-{(sequence[0] if sequence else 0) + 1:06d}"
