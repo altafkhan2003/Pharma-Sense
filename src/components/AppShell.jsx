@@ -16,7 +16,8 @@ import {
   Truck,
   Users,
 } from "lucide-react";
-import { identity, logout, session } from "../services/auth";
+import { identity, logout } from "../services/auth";
+import { useCurrentUser } from "./auth/Protected";
 import { GlobalSearch } from "./app/GlobalSearch";
 const links = [
   ["/dashboard", LayoutDashboard, "Dashboard"],
@@ -110,7 +111,8 @@ export function AppShell({ children }) {
     }
   }, []);
   const navigate = useNavigate();
-  const user = identity(session());
+  const currentUser = useCurrentUser();
+  const user = identity(currentUser);
   return (
     <div className="min-h-screen lg:flex">
       <aside
@@ -182,7 +184,9 @@ export function AppShell({ children }) {
             </div>
             <div className="hidden sm:block">
               <strong className="block text-sm">{user.fullName}</strong>
-              <small className="text-slate-400">Administrator</small>
+              <small className="capitalize text-slate-400">
+                {currentUser?.role}
+              </small>
             </div>
           </div>
         </header>

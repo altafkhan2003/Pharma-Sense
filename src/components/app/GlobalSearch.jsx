@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Boxes, FileText, Search, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { searchRecords } from "../../services/globalSearch";
+import { useGlobalSearch } from "../../services/globalSearch";
+import { errorText } from "../../services/api";
 export function GlobalSearch() {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -20,7 +21,8 @@ export function GlobalSearch() {
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, []);
-  const results = debounced ? searchRecords(debounced).slice(0, 8) : [];
+  const search = useGlobalSearch(open && debounced === query ? debounced : "");
+  const results = search.data?.items || [];
   function choose(result) {
     setQuery("");
     setDebounced("");
@@ -94,7 +96,15 @@ export function GlobalSearch() {
           role="listbox"
           className="absolute z-40 mt-2 max-h-80 w-full overflow-auto rounded-xl border border-slate-100 bg-white py-1 shadow-xl"
         >
-          {results.length ? (
+          {search.loading || debounced !== query ? (
+            <p role="status" className="p-4 text-sm text-slate-500">
+              Searching…
+            </p>
+          ) : search.error ? (
+            <p role="alert" className="p-4 text-sm text-rose-700">
+              {errorText(search.error)}
+            </p>
+          ) : results.length ? (
             results.map((result, i) => {
               const Icon = result.type === "medicine" ? Boxes : FileText;
               return (

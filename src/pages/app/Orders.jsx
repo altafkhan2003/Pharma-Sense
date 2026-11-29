@@ -11,35 +11,34 @@ import {
 import { PageHeading, StatCard } from "../../components/AppShell";
 import { Layout, Table, money } from "../../components/app/PageLayout";
 import { OrderModal } from "../../components/app/OrderModal";
-import {
-  filterOrders,
-  getOrders,
-  initializeOrders,
-} from "../../services/orders";
+import { useApiPage } from "../../hooks/useApiData";
+import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
+import { orderView } from "../../services/records";
 const orderTone = {
   Processing: "bg-sky-50 text-sky-700",
-  "In transit": "bg-violet-50 text-violet-700",
+  "In Transit": "bg-violet-50 text-violet-700",
   Received: "bg-emerald-50 text-emerald-700",
   Delayed: "bg-rose-50 text-rose-700",
 };
 
 export function Orders() {
   const location = useLocation();
-  const [orders, setOrders] = useState(() => initializeOrders());
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("All");
-  const [modal, setModal] = useState(() =>
-    Boolean(location.state?.supplierName),
-  );
+  const [modal, setModal] = useState(() => Boolean(location.state?.supplierId));
   const [feedback, setFeedback] = useState("");
-  const shown = filterOrders(orders, query, status);
-  const active = orders.filter((order) => order.status !== "Received");
+  const request = useApiPage("/orders", {
+    q: query.trim(),
+    status: status.toLowerCase().replaceAll(" ", "_"),
+  });
+  const shown = request.items.map(orderView);
+  const summary = request.data?.summary;
   return (
     <Layout>
       <PageHeading
         icon={PackagePlus}
         title="Order Management"
-        description="Create purchase orders and review local records, including samples."
+        description="Create purchase orders and track deliveries."
         action={
           <button className="btn-primary" onClick={() => setModal(true)}>
             <Plus size={18} />
@@ -59,27 +58,27 @@ export function Orders() {
         <StatCard
           icon={PackagePlus}
           title="Active Orders"
-          value={active.length}
+          value={summary?.activeCount ?? "—"}
           note="Open purchase orders"
         />
         <StatCard
           icon={Truck}
           title="Awaiting Delivery"
-          value={orders.filter((order) => order.status === "In transit").length}
+          value={summary?.inTransitCount ?? "—"}
           note="In transit"
           tone="bg-violet-50 text-violet-600"
         />
         <StatCard
           icon={Boxes}
           title="Received Orders"
-          value={orders.filter((order) => order.status === "Received").length}
-          note="In local records"
+          value={summary?.receivedCount ?? "—"}
+          note="Completed deliveries"
           tone="bg-emerald-50 text-emerald-600"
         />
         <StatCard
           icon={CircleDollarSign}
           title="Outstanding Value"
-          value={money(active.reduce((sum, order) => sum + order.amount, 0))}
+          value={money(summary?.outstandingValue)}
           note="Across open purchase orders"
           tone="bg-amber-50 text-amber-600"
         />
@@ -95,7 +94,7 @@ export function Orders() {
                 </p>
               </div>
               <span className="text-sm font-medium text-slate-400">
-                {shown.length} orders
+                {request.total ?? "—"} orders
               </span>
             </div>
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -139,6 +138,10 @@ export function Orders() {
               )}
             </div>
           </div>
+          <ApiFeedback
+            request={request}
+            loadingText="Loading purchase orders…"
+          />
           <Table>
             <thead className="table-head">
               <tr>
@@ -160,7 +163,7 @@ export function Orders() {
               {shown.map((order) => (
                 <tr key={order.id}>
                   <td className="table-cell font-semibold text-brand-700">
-                    {order.id}
+                    {order.orderNumber}
                   </td>
                   <td className="table-cell">{order.supplier}</td>
                   <td className="table-cell">{order.items} items</td>
@@ -175,10 +178,10 @@ export function Orders() {
                   </td>
                 </tr>
               ))}
-              {!shown.length && (
+              {!request.loading && !request.error && !shown.length && (
                 <tr>
                   <td className="p-10 text-center text-slate-400" colSpan="6">
-                    {orders.length
+                    {query || status !== "All"
                       ? "No orders match. Clear filters to see all orders."
                       : "No orders yet. Create a purchase order to start."}
                   </td>
@@ -186,6 +189,7 @@ export function Orders() {
               )}
             </tbody>
           </Table>
+          <Pagination request={request} />
         </section>
         <aside className="space-y-5">
           <section className="card p-5">
@@ -194,17 +198,17 @@ export function Orders() {
               {[
                 [
                   "Processing",
-                  orders.filter((x) => x.status === "Processing").length,
+                  summary?.processingCount ?? "—",
                   "text-sky-600 bg-sky-50",
                 ],
                 [
                   "In transit",
-                  orders.filter((x) => x.status === "In transit").length,
+                  summary?.inTransitCount ?? "—",
                   "text-violet-600 bg-violet-50",
                 ],
                 [
                   "Delayed",
-                  orders.filter((x) => x.status === "Delayed").length,
+                  summary?.delayedCount ?? "—",
                   "text-rose-600 bg-rose-50",
                 ],
               ].map(([label, count, style]) => (
@@ -240,11 +244,11 @@ export function Orders() {
       {modal && (
         <OrderModal
           close={() => setModal(false)}
-          onSaved={() => {
-            setOrders(getOrders());
-            setFeedback("Purchase order saved in this browser.");
+          onSaved={(order) => {
+            request.refresh();
+            setFeedback(`Purchase order ${order.orderNumber} saved.`);
           }}
-          initialSupplier={location.state?.supplierName}
+          initialSupplier={location.state}
         />
       )}
     </Layout>

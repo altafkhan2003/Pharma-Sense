@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Settings as SettingsIcon } from "lucide-react";
 import { PageHeading } from "../../components/AppShell";
+import { StoreProfile } from "../../components/app/StoreProfile";
 import { Layout } from "../../components/app/PageLayout";
-import { session } from "../../services/auth";
+import { useCurrentUser } from "../../components/auth/Protected";
 const KEY = "pharmaSensePreferences";
 const defaults = { compact: false, confirmDiscard: true };
 export function Settings() {
@@ -27,7 +28,7 @@ export function Settings() {
       setMessage("Browser storage is unavailable. Preference was not saved.");
     }
   }
-  const user = session();
+  const user = useCurrentUser();
   return (
     <Layout>
       <PageHeading
@@ -90,11 +91,8 @@ export function Settings() {
               <dd className="font-semibold">{user?.email}</dd>
             </div>
           </dl>
-          <p className="mt-6 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-            Profile updates, password reset, and notification delivery require
-            an account API. No changes can be saved here yet.
-          </p>
         </section>
+        <StoreProfile canEdit={user?.role === "owner"} />
       </div>
     </Layout>
   );

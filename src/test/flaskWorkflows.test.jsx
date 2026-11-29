@@ -1,0 +1,192 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, expect, it, vi } from "vitest";
+import { MedicineModal } from "../components/app/MedicineModal";
+import { OrderModal } from "../components/app/OrderModal";
+import { Sales } from "../pages/app/Sales";
+
+const medicine = {
+  id: 72,
+  sku: "TEST-MED",
+  name: "Test medicine",
+  brand: "Test brand",
+  sellingPrice: 11.25,
+  quantityOnHand: 3,
+  status: "in_stock",
+};
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), { status });
+const success = (data) => json({ success: true, data });
+const failure = (code, message, status) =>
+  json({ success: false, error: { code, message } }, status);
+const change = (field, value) => fireEvent.change(field, { target: { value } });
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it("sends strip and sealed-container stock in the approved units, retaining inputs on 501", async () => {
+  const fetch = vi.fn(async () =>
+    failure("DATA_LAYER_PENDING", "Medicine writes pending.", 501),
+  );
+  vi.stubGlobal("fetch", fetch);
+  render(<MedicineModal close={vi.fn()} />);
+  change(screen.getByLabelText("Medicine Name"), medicine.name);
+  change(screen.getByLabelText("Opening stock (strips)"), "4");
+  change(screen.getByLabelText("Tablets per strip"), "10");
+  change(screen.getByLabelText("Expiry Date"), "2099-01-01");
+  change(
+    screen.getByLabelText("Selling price per pack (₹, GST inclusive)"),
+    "11.25",
+  );
+  change(screen.getByLabelText("Batch Number"), "B1");
+  fireEvent.submit(screen.getByLabelText("Medicine Name").closest("form"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "DATA_LAYER_PENDING · Medicine writes pending.",
+  );
+  expect(screen.getByLabelText("Medicine Name")).toHaveValue(medicine.name);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+    packageQuantity: 10,
+    packageUnit: "strip",
+    baseUnit: "tablet",
+    looseSaleAllowed: false,
+    initialBatch: {
+      batchNumber: "B1",
+      expiryDate: "2099-01-01",
+      quantityOnHand: 4,
+      stockInBaseUnits: 40,
+    },
+  });
+  change(screen.getByLabelText("Type"), "syrup");
+  change(screen.getByLabelText("Quantity (in ml)"), "60");
+  fireEvent.submit(screen.getByLabelText("Medicine Name").closest("form"));
+  await screen.findByRole("alert");
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
+    packageQuantity: 1,
+    packageUnit: "bottle",
+    baseUnit: "bottle",
+    description: "60 mL per bottle",
+    initialBatch: { quantityOnHand: 4, stockInBaseUnits: 4 },
+  });
+});
+
+it("submits numeric IDs, an ISO date and explicit purchase cost without updating stock", async () => {
+  const fetch = vi.fn(async (url, options) => {
+    if (options.method === "POST")
+      return failure("CONFLICT", "Order already exists.", 409);
+    return success({
+      items: [
+        url.includes("/suppliers")
+          ? { id: 19, name: "Test supplier" }
+          : medicine,
+      ],
+      total: 1,
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<OrderModal close={vi.fn()} onSaved={vi.fn()} />);
+  await screen.findByRole("option", { name: "Test supplier" });
+  change(screen.getByLabelText("Supplier"), "19");
+  change(screen.getByLabelText("Expected delivery"), "2099-01-01");
+  change(
+    screen.getByRole("textbox", {
+      name: "Search medicines for purchase order",
+    }),
+    "Test",
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Add Test medicine" }),
+  );
+  change(
+    screen.getByRole("spinbutton", {
+      name: "Purchase cost per pack for Test medicine",
+    }),
+    "7.45",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Create order" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "CONFLICT · Order already exists.",
+  );
+  expect(
+    screen.getByRole("spinbutton", {
+      name: "Purchase cost per pack for Test medicine",
+    }),
+  ).toHaveValue(7.45);
+  const writes = fetch.mock.calls.filter(
+    ([, options]) => options.method !== "GET",
+  );
+  expect(writes).toHaveLength(1);
+  expect(writes[0][0]).toMatch(/\/api\/orders$/);
+  expect(JSON.parse(writes[0][1].body)).toEqual({
+    supplierId: 19,
+    expectedDeliveryDate: "2099-01-01",
+    items: [{ medicineId: 72, quantity: 1, unitCost: 7.45 }],
+  });
+});
+
+it("preserves a rejected sale and shows the server's saved invoice after a successful retry", async () => {
+  const invoice = {
+    id: 43,
+    invoiceNumber: "INV-900",
+    customerName: "Test customer",
+    itemCount: 1,
+    totalAmount: 10.45,
+    paymentStatus: "paid",
+    paymentMethod: "Cash",
+  };
+  let postCount = 0;
+  const fetch = vi.fn(async (url, options) => {
+    if (options.method === "POST") {
+      postCount++;
+      return postCount === 1
+        ? failure(
+            "INSUFFICIENT_STOCK",
+            "The batch has insufficient stock.",
+            409,
+          )
+        : success(invoice);
+    }
+    if (url.includes("/medicines"))
+      return success({ items: [medicine], total: 1 });
+    return success({
+      items: postCount > 1 ? [invoice] : [],
+      total: postCount > 1 ? 1 : 0,
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <MemoryRouter>
+      <Sales />
+    </MemoryRouter>,
+  );
+  change(screen.getByLabelText("Customer name"), invoice.customerName);
+  change(
+    screen.getByRole("textbox", { name: "Search medicines for sale" }),
+    "Test",
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /Test medicine/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Complete Sale" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "INSUFFICIENT_STOCK · The batch has insufficient stock.",
+  );
+  expect(screen.getByLabelText("Customer name")).toHaveValue(
+    invoice.customerName,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Complete Sale" }));
+  const link = await screen.findAllByRole("link", { name: "INV-900" });
+  expect(link[0]).toHaveAttribute("href", "/sales/43");
+  expect(link[0].parentElement).toHaveTextContent("₹10.45 · Paid");
+  expect(screen.getByLabelText("Customer name")).toHaveValue("");
+  const writes = fetch.mock.calls.filter(
+    ([, options]) => options.method !== "GET",
+  );
+  expect(writes).toHaveLength(2);
+  expect(writes.every(([url]) => url.endsWith("/api/sales"))).toBe(true);
+  expect(JSON.parse(writes[0][1].body)).toEqual({
+    customerName: invoice.customerName,
+    customerPhone: "",
+    paymentMethod: "Cash",
+    items: [{ medicineId: 72, quantity: 1 }],
+  });
+});

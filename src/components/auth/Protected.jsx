@@ -1,0 +1,106 @@
+import { createContext, useContext, useEffect, useState } from "react";
+import { Navigate, Outlet } from "react-router-dom";
+import { accessToken, errorText, subscribeToSession } from "../../services/api";
+import { currentUser, logout } from "../../services/auth";
+import { Login } from "../../pages/auth/Login";
+
+const UserContext = createContext(null);
+
+export function useCurrentUser() {
+  return useContext(UserContext);
+}
+
+export function Protected() {
+  const [token, setToken] = useState(accessToken);
+  const [sessionError, setSessionError] = useState(null);
+  const [validation, setValidation] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(
+    () =>
+      subscribeToSession((error) => {
+        setSessionError(error ? errorText(error) : null);
+        setToken(accessToken());
+        // Keep an expired session's form state in memory for the same account.
+        // Explicit logout and logouts in another tab discard the protected view.
+        if (!error && !accessToken()) setValidation(null);
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+    currentUser(controller.signal)
+      .then((user) => {
+        if (!controller.signal.aborted) {
+          setValidation({ token, attempt, user, authenticated: true });
+        }
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted && accessToken() === token) {
+          setValidation((previous) => ({
+            token,
+            attempt,
+            error,
+            user: previous?.user,
+            authenticated: false,
+          }));
+        }
+      });
+    return () => controller.abort();
+  }, [token, attempt]);
+
+  const user = validation?.user;
+  if (!token && !user) {
+    return <Navigate to="/login" state={{ sessionError }} replace />;
+  }
+  const current = Boolean(
+    token && validation?.token === token && validation.attempt === attempt,
+  );
+  const authenticated = current && validation.authenticated;
+  return (
+    <>
+      {user && (
+        <div
+          key={user.id}
+          hidden={!authenticated}
+          inert={!authenticated || undefined}
+        >
+          <UserContext.Provider value={user}>
+            <Outlet />
+          </UserContext.Provider>
+        </div>
+      )}
+      {!token && <Login embeddedError={sessionError} embedded />}
+      {token && !authenticated && (
+        <div className="grid min-h-screen place-items-center bg-brand-50 p-5">
+          <section className="card w-full max-w-md space-y-4 p-6">
+            {current && validation.error ? (
+              <>
+                <p role="alert" className="text-sm text-rose-600">
+                  {errorText(validation.error)}
+                </p>
+                <div className="flex gap-3">
+                  <button
+                    className="btn-primary"
+                    onClick={() => setAttempt(attempt + 1)}
+                  >
+                    Retry
+                  </button>
+                  <button className="btn-secondary" onClick={logout}>
+                    Back to login
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p role="status" className="text-sm text-slate-500">
+                Checking your session…
+              </p>
+            )}
+          </section>
+        </div>
+      )}
+    </>
+  );
+}

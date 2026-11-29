@@ -1,16 +1,34 @@
 import { Dialog } from "./Dialog";
 import { useState } from "react";
-import {
-  generateSku,
-  getInventory,
-  saveInventory,
-} from "../../services/inventory";
+import { generateSku } from "../../services/inventory";
+import { apiRequest } from "../../services/api";
+import { useWrite } from "../../hooks/useWrite";
 
 const typeDetails = {
-  tablets: { label: "Tablets per strip", unit: "Tablet" },
-  syrup: { label: "Quantity (in ml)", unit: "Syrup" },
-  capsule: { label: "Capsules per strip", unit: "Capsule" },
-  injection: { label: "Volume (in ml)", unit: "Injection" },
+  tablets: {
+    label: "Tablets per strip",
+    dosageForm: "tablet",
+    pack: "strip",
+    base: "tablet",
+  },
+  capsule: {
+    label: "Capsules per strip",
+    dosageForm: "capsule",
+    pack: "strip",
+    base: "capsule",
+  },
+  syrup: {
+    label: "Quantity (in ml)",
+    dosageForm: "syrup",
+    pack: "bottle",
+    base: "bottle",
+  },
+  injection: {
+    label: "Volume (in ml)",
+    dosageForm: "injection",
+    pack: "vial",
+    base: "vial",
+  },
 };
 
 const today = () => {
@@ -39,14 +57,15 @@ export function MedicineModal({ close, onSaved }) {
     type: "tablets",
     typeQuantity: "",
     expiryDate: "",
-    status: "In Stock",
+    minimumStock: "0",
+    gstRate: "",
     price: "",
     batchNumber: "",
   });
   const [skuEdited, setSkuEdited] = useState(false);
-  const [err, setErr] = useState("");
   const [errors, setErrors] = useState({});
-  const [saving, setSaving] = useState(false);
+  const { submit: write, saving, error: err } = useWrite();
+  const packaging = typeDetails[data.type];
   const totalPrice = Number(data.price || 0) * Number(data.stockQty || 0);
   function update(key, value) {
     const next = { ...data, [key]: value };
@@ -58,14 +77,26 @@ export function MedicineModal({ close, onSaved }) {
   }
   function submit(e) {
     e.preventDefault();
-    setErr("");
     if (saving) return;
     const issues = {};
-    for (const key of ["name", "brand", "sku", "batchNumber"])
+    for (const key of ["name", "sku", "batchNumber"])
       if (!data[key].trim()) issues[key] = "Required field.";
-    for (const key of ["stockQty", "typeQuantity"])
-      if (!Number.isInteger(+data[key]) || +data[key] < 1)
-        issues[key] = "Enter a positive whole number.";
+    if (!Number.isSafeInteger(+data.typeQuantity) || +data.typeQuantity < 1)
+      issues.typeQuantity = "Enter a positive whole number.";
+    for (const key of ["stockQty", "minimumStock"])
+      if (
+        data[key] === "" ||
+        !Number.isSafeInteger(+data[key]) ||
+        +data[key] < 0
+      )
+        issues[key] = "Enter a whole number of zero or more.";
+    if (
+      data.gstRate !== "" &&
+      (!Number.isFinite(+data.gstRate) ||
+        +data.gstRate < 0 ||
+        +data.gstRate > 100)
+    )
+      issues.gstRate = "Enter a GST rate between 0 and 100.";
     if (data.price === "" || !Number.isFinite(+data.price) || +data.price < 0)
       issues.price = "Enter a price of zero or more.";
     if (!data.expiryDate) issues.expiryDate = "Choose an expiry date.";
@@ -73,46 +104,54 @@ export function MedicineModal({ close, onSaved }) {
       issues.expiryDate = "Expiry date cannot be earlier than today.";
     setErrors(issues);
     if (Object.keys(issues).length) return;
-    setSaving(true);
-    try {
-      const inventory = getInventory();
-      if (inventory.some((x) => x.sku === data.sku.trim().toUpperCase())) {
-        setErrors((current) => ({
-          ...current,
-          sku: "This SKU already exists.",
-        }));
-        return;
-      }
-      saveInventory([
-        ...inventory,
-        {
-          ...data,
-          id: `medicine-${Date.now()}`,
-          name: data.name.trim(),
-          brand: data.brand.trim(),
-          batchNumber: data.batchNumber.trim(),
-          sku: data.sku.trim().toUpperCase(),
-          stockQty: +data.stockQty,
-          unit: typeDetails[data.type].unit,
-          typeQuantity: +data.typeQuantity,
-          price: +data.price,
-          totalPrice,
-        },
-      ]);
-      onSaved?.();
-      close();
-    } catch {
-      setErr(
-        "Could not save the medicine in this browser. Your entries are still here.",
-      );
-    } finally {
-      setSaving(false);
+    const sealedContainer = packaging.pack === packaging.base;
+    const packageQuantity = sealedContainer ? 1 : Number(data.typeQuantity);
+    const quantityOnHand = Number(data.stockQty);
+    const stockInBaseUnits = quantityOnHand * packageQuantity;
+    if (!Number.isSafeInteger(stockInBaseUnits)) {
+      setErrors({ stockQty: "Opening stock is too large." });
+      return;
     }
+    write(
+      () =>
+        apiRequest("/medicines", {
+          method: "POST",
+          body: {
+            name: data.name,
+            sku: data.sku.toUpperCase(),
+            brand: data.brand,
+            category: data.category,
+            dosageForm: packaging.dosageForm,
+            packageQuantity,
+            packageUnit: packaging.pack,
+            baseUnit: packaging.base,
+            unit: packaging.pack,
+            sellingPrice: Number(data.price),
+            minimumStock: Number(data.minimumStock),
+            gstRate: data.gstRate === "" ? null : Number(data.gstRate),
+            description: sealedContainer
+              ? `${data.typeQuantity} mL per ${packaging.pack}`
+              : null,
+            looseSaleAllowed: false,
+            initialBatch: {
+              batchNumber: data.batchNumber,
+              expiryDate: data.expiryDate,
+              quantityOnHand,
+              stockInBaseUnits,
+            },
+          },
+        }),
+      (medicine) => {
+        onSaved?.(medicine);
+        close();
+      },
+    );
   }
   return (
     <Dialog
       title="Add Medicine"
       close={close}
+      busy={saving}
       dirty={Boolean(
         data.name || data.brand || data.stockQty || data.batchNumber,
       )}
@@ -188,14 +227,14 @@ export function MedicineModal({ close, onSaved }) {
             </label>
             {[
               ["brand", "Brand", "text"],
-              ["stockQty", "Stock", "number"],
+              ["stockQty", `Opening stock (${packaging.pack}s)`, "number"],
             ].map(([key, label, type]) => (
               <label className="text-sm font-medium" key={key}>
                 {label}
                 <input
-                  required
+                  required={key === "stockQty"}
                   type={type}
-                  min={key === "stockQty" ? "1" : undefined}
+                  min={key === "stockQty" ? "0" : undefined}
                   value={data[key]}
                   onChange={(e) => update(key, e.target.value)}
                   aria-invalid={Boolean(errors[key])}
@@ -256,7 +295,7 @@ export function MedicineModal({ close, onSaved }) {
               <FieldError name="expiryDate" errors={errors} />
             </label>
             <label className="text-sm font-medium">
-              Price per Unit (₹)
+              Selling price per pack (₹, GST inclusive)
               <input
                 required
                 type="number"
@@ -273,7 +312,7 @@ export function MedicineModal({ close, onSaved }) {
               <FieldError name="price" errors={errors} />
             </label>
             <label className="text-sm font-medium">
-              Total Price (₹)
+              Opening stock value at selling price (₹)
               <input
                 readOnly
                 value={totalPrice.toLocaleString("en-IN", {
@@ -297,23 +336,27 @@ export function MedicineModal({ close, onSaved }) {
               />
               <FieldError name="batchNumber" errors={errors} />
             </label>
-            <label className="text-sm font-medium">
-              Stock flag
-              <select
-                className="input mt-1"
-                value={data.status}
-                onChange={(e) => setData({ ...data, status: e.target.value })}
-              >
-                {["In Stock", "Low Stock"].map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-              <span className="mt-1 block text-xs font-normal text-slate-500">
-                Expiry and out-of-stock status are calculated from the date and
-                quantity.
-              </span>
-              <FieldError name="status" errors={errors} />
-            </label>
+            {[
+              ["minimumStock", "Minimum stock (packs)", "1"],
+              ["gstRate", "GST rate (%)", "0.01"],
+            ].map(([key, label, step]) => (
+              <label key={key} className="text-sm font-medium">
+                {label}
+                <input
+                  className="input mt-1"
+                  type="number"
+                  value={data[key]}
+                  min="0"
+                  step={step}
+                  onChange={(event) => update(key, event.target.value)}
+                  aria-invalid={Boolean(errors[key])}
+                  aria-describedby={
+                    errors[key] ? `medicine-${key}-error` : undefined
+                  }
+                />
+                <FieldError name={key} errors={errors} />
+              </label>
+            ))}
           </div>
           {err && (
             <p role="alert" className="mt-3 text-sm text-rose-600">

@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
-export function Dialog({ title, close, dirty = false, children }) {
+export function Dialog({
+  title,
+  close,
+  dirty = false,
+  busy = false,
+  children,
+}) {
   const panel = useRef(null);
   const confirmRef = useRef(null);
   const beforeConfirm = useRef(null);
@@ -22,6 +28,7 @@ export function Dialog({ title, close, dirty = false, children }) {
     if (confirm) confirmRef.current?.focus();
   }, [confirm]);
   function requestClose() {
+    if (busy) return;
     let confirmDiscard = true;
     try {
       confirmDiscard =
