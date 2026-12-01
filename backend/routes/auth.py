@@ -1,39 +1,35 @@
-"""Registration, login and current-user endpoints."""
+"""Registration, login, password recovery and current-user endpoints."""
+from datetime import datetime, timezone
+import hashlib
+import hmac
 import re
-from flask import Blueprint, g
+import secrets
+
+from flask import Blueprint, current_app, g
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from functions import auth_functions
+from functions.errors import InvalidDataError
+import email_service
 from .common import (
-    api_endpoint, failure, get_json_object, make_access_token, optional_string,
+    api_endpoint, auth_required, failure, get_json_object, make_access_token,
     required_string, success,
 )
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
-EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+
+def _otp_digest(email, otp):
+    """Create a keyed digest so the six-digit OTP is never stored in plain text."""
+    secret = str(current_app.config["SECRET_KEY"]).encode("utf-8")
+    message = f"password-reset:{email.lower()}:{otp}".encode("utf-8")
+    return hmac.new(secret, message, hashlib.sha256).hexdigest()
 
 
 @bp.post("/register")
 @api_endpoint
 def register():
-    data = get_json_object()
-    full_name = required_string(data, "fullName", "Full name", 120)
-    email = required_string(data, "email", "Email", 254).lower()
-    password = required_string(data, "password", "Password", 256)
-    phone = optional_string(data, "phone", 30)
-    if not EMAIL_RE.match(email):
-        return failure("VALIDATION_ERROR", "Enter a valid email address.", 422)
-    if len(password) < 6:
-        return failure("VALIDATION_ERROR", "Password must contain at least 6 characters.", 422)
-    # Public registration always creates an owner. Never accept role from the client.
-    user = auth_functions.create_user(
-        full_name=full_name,
-        email=email,
-        password_hash=generate_password_hash(password),
-        phone=phone,
-        role="owner",
-    )
-    return success(user, 201, "Account created. You can now log in.")
+    return failure("ACCOUNT_PROVISIONING_REQUIRED", "Ask the pharmacy administrator to create your account.", 403)
 
 
 @bp.post("/login")
@@ -41,7 +37,9 @@ def register():
 def login():
     data = get_json_object()
     email = required_string(data, "email", "Email", 254).lower()
-    password = required_string(data, "password", "Password", 256)
+    password = data.get("password")
+    if not isinstance(password, str) or not password or len(password) > 256:
+        raise InvalidDataError("Enter a password of up to 256 characters.")
     user = auth_functions.get_user_by_email(email)
     if not user or user.get("status", "active").lower() != "active":
         return failure("INVALID_CREDENTIALS", "Email or password is incorrect.", 401)
@@ -49,28 +47,72 @@ def login():
     if not stored_hash or not check_password_hash(stored_hash, password):
         return failure("INVALID_CREDENTIALS", "Email or password is incorrect.", 401)
     auth_functions.set_last_login(int(user["id"]))
-    public_user = {
-        "id": user["id"],
-        "fullName": user["full_name"],
-        "email": user["email"],
-        "phone": user.get("phone"),
-        "role": user.get("role", "owner"),
-    }
-    return success({"user": public_user, "accessToken": make_access_token(user["id"]), "tokenType": "Bearer"})
+    return success({
+        "user": auth_functions.public_user(user),
+        "accessToken": make_access_token(user["id"], user["session_version"]),
+        "tokenType": "Bearer",
+    })
+
+
+@bp.post("/password-reset/request")
+@api_endpoint
+def request_password_reset():
+    data = get_json_object()
+    email = required_string(data, "email", "Email", 254).lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise InvalidDataError("Enter a valid email address.")
+
+    # Always return the same response to avoid revealing which emails have accounts.
+    user = auth_functions.get_user_by_email(email)
+    if user and user.get("status", "active").lower() == "active":
+        otp = f"{secrets.randbelow(1_000_000):06d}"
+        otp_hash = _otp_digest(email, otp)
+        now = int(datetime.now(timezone.utc).timestamp())
+        saved = auth_functions.store_password_reset_otp(
+            email, otp_hash, now, now + 300, cooldown_seconds=60,
+        )
+        if saved:
+            try:
+                email_service.send_password_reset_otp(email, otp)
+            except Exception:
+                auth_functions.delete_password_reset_otp(email, otp_hash)
+                current_app.logger.exception("Gmail OTP delivery failed")
+
+    return success({
+        "message": "If this email belongs to an active PharmaSense account, check its inbox for a password reset code."
+    })
+
+
+@bp.post("/password-reset/confirm")
+@api_endpoint
+def confirm_password_reset():
+    data = get_json_object()
+    email = required_string(data, "email", "Email", 254).lower()
+    otp = required_string(data, "otp", "OTP", 6)
+    new_password = required_string(data, "newPassword", "New password", 256)
+    if not re.fullmatch(r"\d{6}", otp):
+        raise InvalidDataError("Enter the 6-digit code sent to your email.")
+    if len(new_password) < 8:
+        raise InvalidDataError("New password must contain at least 8 characters.")
+
+    result = auth_functions.complete_password_reset(
+        email,
+        _otp_digest(email, otp),
+        generate_password_hash(new_password),
+        int(datetime.now(timezone.utc).timestamp()),
+        max_attempts=5,
+    )
+    if result == "success":
+        return success({"message": "Password updated. You can now sign in with your new password."})
+    if result == "expired":
+        return failure("OTP_EXPIRED", "That code has expired. Request a new code.", 400)
+    if result == "locked":
+        return failure("OTP_ATTEMPTS_EXCEEDED", "Too many incorrect codes. Request a new code.", 429)
+    return failure("INVALID_OTP", "The code is incorrect or no longer valid.", 400)
 
 
 @bp.get("/me")
 @api_endpoint
+@auth_required
 def me():
-    from .common import auth_required
-    @auth_required
-    def current_user():
-        user = g.current_user
-        return success({
-            "id": user["id"],
-            "fullName": user.get("fullName") or user.get("full_name"),
-            "email": user["email"],
-            "phone": user.get("phone"),
-            "role": user.get("role"),
-        })
-    return current_user()
+    return success(auth_functions.public_user(g.current_user))
