@@ -1,22 +1,206 @@
-"""Authentication database-function contracts. Do not put Flask request logic here."""
-from .errors import DataLayerNotImplemented
+"""Store accounts, permissions and session revocation."""
+import hmac
+import json
+import sqlite3
+
+from database.db import get_db_connection, row_to_dict, transaction
+from .errors import ConflictError, RecordNotFound
+from .permissions import effective_permissions
+from .records import page
+
+PUBLIC_COLUMNS = "id, full_name, email, phone, role, status, permissions_json"
+SESSION_COLUMNS = f"{PUBLIC_COLUMNS}, session_version"
 
 
-def create_user(full_name: str, email: str, password_hash: str, phone: str | None, role: str = "owner"):
-    """Insert a user and return a public user dict (never return password_hash)."""
-    raise DataLayerNotImplemented("Implement create_user() using the users table.")
+def public_user(user):
+    return {
+        "id": user["id"], "fullName": user["full_name"], "email": user["email"],
+        "phone": user["phone"], "role": user["role"], "status": user["status"].lower(),
+        "permissions": effective_permissions(user),
+    }
 
 
-def get_user_by_email(email: str):
-    """Return a user row including password_hash for login verification, or None."""
-    raise DataLayerNotImplemented("Implement get_user_by_email() using the users table.")
+def create_user(full_name, email, password_hash, phone, role="owner", permissions=None, creator=None):
+    with transaction() as connection:
+        check_email(connection, email)
+        try:
+            cursor = connection.execute("""
+                INSERT INTO users (full_name, email, password_hash, phone, role, permissions_json, created_by_user_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (full_name, email.lower(), password_hash, phone, role,
+                  None if permissions is None else json.dumps(permissions), creator))
+        except sqlite3.IntegrityError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+                raise
+            raise ConflictError("An account already exists for this email.") from error
+        return public_user(get_user_by_id(cursor.lastrowid))
 
 
-def get_user_by_id(user_id: int):
-    """Return an active public user dict, or None."""
-    raise DataLayerNotImplemented("Implement get_user_by_id() using the users table.")
+def check_email(connection, email, user_id=None):
+    if connection.execute("""
+        SELECT 1 FROM users WHERE email = ? COLLATE NOCASE AND (? IS NULL OR id <> ?) LIMIT 1
+    """, (email, user_id, user_id)).fetchone():
+        raise ConflictError("An account already exists for this email.")
 
 
-def set_last_login(user_id: int) -> None:
-    """Update users.last_login_at for the supplied user."""
-    raise DataLayerNotImplemented("Implement set_last_login() using the users table.")
+def get_user_by_email(email):
+    return row_to_dict(get_db_connection().execute(
+        f"SELECT {SESSION_COLUMNS}, password_hash FROM users WHERE email = ? COLLATE NOCASE ORDER BY id LIMIT 1", (email.lower(),)
+    ).fetchone())
+
+
+def get_user_by_id(user_id):
+    return row_to_dict(get_db_connection().execute(
+        f"SELECT {SESSION_COLUMNS} FROM users WHERE id = ? AND lower(status) = 'active'", (user_id,)
+    ).fetchone())
+
+
+def set_last_login(user_id):
+    with transaction() as connection:
+        connection.execute("UPDATE users SET last_login_at = datetime('now','localtime') WHERE id = ?", (user_id,))
+
+
+def list_users(query, number, size):
+    text = f"%{query}%"
+    result = page(get_db_connection(), f"""
+        SELECT {PUBLIC_COLUMNS} FROM users
+        WHERE full_name LIKE ? OR email LIKE ? OR phone LIKE ?
+        ORDER BY full_name COLLATE NOCASE, id
+    """, (text, text, text), number, size)
+    result["items"] = [public_user({**user, "full_name": user["fullName"], "permissions_json": user["permissionsJson"]})
+                       for user in result["items"]]
+    return result
+
+
+def update_user(user_id, changes):
+    with transaction() as connection:
+        user = connection.execute(f"SELECT {SESSION_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
+        if user is None:
+            raise RecordNotFound("Account not found.")
+        if "email" in changes:
+            check_email(connection, changes["email"], user_id)
+        if "permissions_json" in changes and user["role"] == "owner":
+            raise ConflictError("Owners always have all permissions.")
+        disabling = changes.get("status") == "inactive" and user["status"].lower() == "active"
+        if disabling and user["role"] == "owner" and not connection.execute("""
+            SELECT 1 FROM users WHERE role = 'owner' AND lower(status) = 'active' AND id <> ? LIMIT 1
+        """, (user_id,)).fetchone():
+            raise ConflictError("Keep at least one active owner for the store.")
+        status_changed = "status" in changes and changes["status"] != user["status"].lower()
+        if status_changed or "password_hash" in changes:
+            changes = {**changes, "session_version": user["session_version"] + 1}
+        try:
+            connection.execute(f"""
+                UPDATE users SET {', '.join(f'{key} = ?' for key in changes)}, updated_at = datetime('now','localtime')
+                WHERE id = ?
+            """, (*changes.values(), user_id))
+        except sqlite3.IntegrityError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+                raise
+            raise ConflictError("An account already exists for this email.") from error
+        return public_user(connection.execute(f"SELECT {PUBLIC_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone())
+
+
+# Password-reset OTP helpers. These functions own all SQL for this feature.
+def store_password_reset_otp(email, otp_hash, now, expires_at, cooldown_seconds=60):
+    """Store a new OTP unless the same address requested one too recently."""
+    normalized_email = email.strip().lower()
+    with transaction() as connection:
+        user = connection.execute(
+            "SELECT 1 FROM users WHERE email = ? COLLATE NOCASE AND lower(status) = 'active' LIMIT 1",
+            (normalized_email,),
+        ).fetchone()
+        if user is None:
+            return False
+
+        previous = connection.execute(
+            "SELECT created_at FROM password_reset_otps WHERE email = ? COLLATE NOCASE",
+            (normalized_email,),
+        ).fetchone()
+        if previous and int(previous["created_at"]) > now - cooldown_seconds:
+            return False
+
+        connection.execute("""
+            INSERT INTO password_reset_otps (email, otp_hash, expires_at, attempts, created_at)
+            VALUES (?, ?, ?, 0, ?)
+            ON CONFLICT(email) DO UPDATE SET
+                otp_hash = excluded.otp_hash,
+                expires_at = excluded.expires_at,
+                attempts = 0,
+                created_at = excluded.created_at
+        """, (normalized_email, otp_hash, expires_at, now))
+    return True
+
+
+def delete_password_reset_otp(email, otp_hash):
+    """Remove a just-created code if Gmail delivery failed."""
+    with transaction() as connection:
+        connection.execute(
+            "DELETE FROM password_reset_otps WHERE email = ? COLLATE NOCASE AND otp_hash = ?",
+            (email.strip().lower(), otp_hash),
+        )
+
+
+def complete_password_reset(email, otp_hash, password_hash, now, max_attempts=5):
+    """Validate and consume an OTP, then change the password atomically."""
+    normalized_email = email.strip().lower()
+    with transaction() as connection:
+        otp_row = connection.execute("""
+            SELECT otp_hash, expires_at, attempts
+            FROM password_reset_otps
+            WHERE email = ? COLLATE NOCASE
+        """, (normalized_email,)).fetchone()
+        if otp_row is None:
+            return "invalid"
+
+        if int(otp_row["expires_at"]) <= now:
+            connection.execute(
+                "DELETE FROM password_reset_otps WHERE email = ? COLLATE NOCASE",
+                (normalized_email,),
+            )
+            return "expired"
+
+        attempts = int(otp_row["attempts"])
+        if attempts >= max_attempts:
+            connection.execute(
+                "DELETE FROM password_reset_otps WHERE email = ? COLLATE NOCASE",
+                (normalized_email,),
+            )
+            return "locked"
+
+        if not hmac.compare_digest(str(otp_row["otp_hash"]), str(otp_hash)):
+            attempts += 1
+            if attempts >= max_attempts:
+                connection.execute(
+                    "DELETE FROM password_reset_otps WHERE email = ? COLLATE NOCASE",
+                    (normalized_email,),
+                )
+                return "locked"
+            connection.execute(
+                "UPDATE password_reset_otps SET attempts = ? WHERE email = ? COLLATE NOCASE",
+                (attempts, normalized_email),
+            )
+            return "invalid"
+
+        user = connection.execute(
+            "SELECT id FROM users WHERE email = ? COLLATE NOCASE AND lower(status) = 'active' LIMIT 1",
+            (normalized_email,),
+        ).fetchone()
+        if user is None:
+            connection.execute(
+                "DELETE FROM password_reset_otps WHERE email = ? COLLATE NOCASE",
+                (normalized_email,),
+            )
+            return "invalid"
+
+        connection.execute("""
+            UPDATE users
+            SET password_hash = ?, session_version = session_version + 1,
+                updated_at = datetime('now', 'localtime')
+            WHERE id = ?
+        """, (password_hash, user["id"]))
+        connection.execute(
+            "DELETE FROM password_reset_otps WHERE email = ? COLLATE NOCASE",
+            (normalized_email,),
+        )
+    return "success"
