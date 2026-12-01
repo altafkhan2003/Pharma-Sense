@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Lock, Mail, User } from "lucide-react";
 import { AuthBrand } from "../../components/auth/AuthBrand";
 import { Field } from "../../components/auth/Field";
 import { register } from "../../services/auth";
+import { errorText } from "../../services/api";
 
 export function Register() {
   const nav = useNavigate();
@@ -21,20 +22,21 @@ export function Register() {
     setError("");
     setData((current) => ({ ...current, [name]: value }));
   };
-  function submit(e) {
+  const requestInFlight = useRef(false);
+  async function submit(e) {
     e.preventDefault();
-    if (saving) return;
+    if (requestInFlight.current) return;
     if (!data.fullName.trim()) return setError("Enter your full name.");
+    requestInFlight.current = true;
     setSaving(true);
+    setError("");
     try {
-      const result = register(data);
-      if (result) setError(result);
-      else nav("/login", { state: { registered: true } });
-    } catch {
-      setError(
-        "Could not save the account in this browser. Your entries are still here.",
-      );
+      await register(data);
+      nav("/login", { state: { registered: true } });
+    } catch (error) {
+      setError(errorText(error));
     } finally {
+      requestInFlight.current = false;
       setSaving(false);
     }
   }
@@ -45,7 +47,7 @@ export function Register() {
         <div className="mt-9">
           <h2 className="text-2xl font-bold">Create Your Account</h2>
           <p className="mt-2 text-sm text-slate-500">
-            Enter your details to create a browser-local account.
+            Enter your details to create your PharmaSense account.
           </p>
         </div>
         <form onSubmit={submit} className="mt-7 space-y-4">

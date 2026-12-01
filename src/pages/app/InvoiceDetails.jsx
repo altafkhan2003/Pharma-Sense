@@ -1,44 +1,43 @@
 import { ArrowLeft, FileText } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
-import { EmptyState, PageHeading } from "../../components/AppShell";
+import { PageHeading } from "../../components/AppShell";
 import { Layout, money } from "../../components/app/PageLayout";
-import { getInvoiceHistory } from "../../services/sales";
+import { useApiData } from "../../hooks/useApiData";
+import { ApiFeedback } from "../../components/app/ApiFeedback";
+import { invoiceView, recordPath } from "../../services/records";
 
 export function InvoiceDetails() {
   const { invoiceId } = useParams();
   const navigate = useNavigate();
-  const invoice = getInvoiceHistory().find((item) => item.id === invoiceId);
-  if (!invoice)
+  const path = recordPath("sales", invoiceId);
+  const request = useApiData(path);
+  const invoice = request.data ? invoiceView(request.data) : null;
+  const back = (
+    <button className="btn-secondary" onClick={() => navigate("/sales")}>
+      <ArrowLeft size={18} /> Back to sales
+    </button>
+  );
+  if (!invoice) {
     return (
       <Layout>
-        <PageHeading
-          icon={FileText}
-          title="Invoice details"
-          description="Review local invoice information."
-        />
-        <EmptyState
-          icon={FileText}
-          title="Invoice not found"
-          message="This invoice is no longer available in local sales records."
-        />
+        <PageHeading icon={FileText} title="Invoice details" action={back} />
+        {path ? (
+          <ApiFeedback request={request} loadingText="Loading invoice…" />
+        ) : (
+          <p role="alert" className="p-3 text-sm text-rose-700">
+            Open a saved invoice from the sales page.
+          </p>
+        )}
       </Layout>
     );
+  }
   return (
     <Layout>
       <PageHeading
         icon={FileText}
-        title={invoice.id}
-        description={
-          invoice.lines
-            ? "Browser-local invoice details; payment is not externally verified"
-            : "Sample invoice summary; line items are unavailable"
-        }
-        action={
-          <button className="btn-secondary" onClick={() => navigate("/sales")}>
-            <ArrowLeft size={18} />
-            Back to sales
-          </button>
-        }
+        title={invoice.invoiceNumber}
+        description="Review the saved invoice and payment status."
+        action={back}
       />
       <section className="card max-w-3xl p-6">
         <div className="flex items-center justify-between gap-4 border-b pb-5">
@@ -58,7 +57,7 @@ export function InvoiceDetails() {
         </div>
         <dl className="mt-6 grid gap-5 sm:grid-cols-2">
           {[
-            ["Invoice number", invoice.id],
+            ["Invoice number", invoice.invoiceNumber],
             ["Customer name", invoice.customer],
             ["Items", invoice.items],
             ["Payment method", invoice.payment],
@@ -71,19 +70,19 @@ export function InvoiceDetails() {
             </div>
           ))}
         </dl>
-        {invoice.lines?.length ? (
+        {Array.isArray(invoice.lines) && invoice.lines.length ? (
           <div className="mt-7 border-t pt-5">
             <h3 className="font-bold">Line items</h3>
             <ul className="mt-3 space-y-2">
-              {invoice.lines.map((line, index) => (
+              {invoice.lines.map((line) => (
                 <li
                   className="flex justify-between gap-3 text-sm"
-                  key={`${line.sku}-${index}`}
+                  key={line.id}
                 >
                   <span>
-                    {line.name} · {line.sku} × {line.quantity}
+                    {line.medicineName} · {line.sku} × {line.quantity}
                   </span>
-                  <span>{money(line.price * line.quantity)}</span>
+                  <span>{money(line.lineTotal)}</span>
                 </li>
               ))}
             </ul>

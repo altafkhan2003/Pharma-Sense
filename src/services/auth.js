@@ -1,58 +1,52 @@
-const USERS = "pharmaSenseUsers";
-const SESSION = "pharmaSenseSession";
-const demos = [
-  { fullName: "Altaf Khan", email: "altaf@user.com", password: "123456" },
-  { fullName: "Priya Sharma", email: "priya@user.com", password: "123456" },
-  { fullName: "Rahul Verma", email: "rahul@user.com", password: "123456" },
-];
-const read = (key) => JSON.parse(localStorage.getItem(key) || "[]");
-export function users() {
-  const saved = read(USERS);
-  const all = [
-    ...saved,
-    ...demos.filter((d) => !saved.some((u) => u.email === d.email)),
-  ];
-  if (all.length !== saved.length)
-    localStorage.setItem(USERS, JSON.stringify(all));
-  return all;
+import { ApiError, apiRequest, setAccessToken } from "./api";
+
+export async function login(email, password) {
+  const result = await apiRequest("/auth/login", {
+    method: "POST",
+    body: { email: email.trim().toLowerCase(), password },
+    protectedRequest: false,
+  });
+  if (typeof result?.accessToken !== "string" || !result.accessToken) {
+    throw new ApiError(
+      "INVALID_RESPONSE",
+      "PharmaSense did not return an access token.",
+    );
+  }
+  setAccessToken(result.accessToken);
+  return result.user;
 }
-export function session() {
-  return JSON.parse(localStorage.getItem(SESSION) || "null");
+
+export async function register({
+  fullName,
+  email,
+  phone,
+  password,
+  confirmPassword,
+}) {
+  if (password !== confirmPassword) {
+    throw new ApiError("VALIDATION_ERROR", "Passwords do not match.");
+  }
+  return apiRequest("/auth/register", {
+    method: "POST",
+    body: {
+      fullName: fullName.trim(),
+      email: email.trim().toLowerCase(),
+      phone,
+      password,
+    },
+    protectedRequest: false,
+  });
 }
-export function login(email, password) {
-  const user = users().find(
-    (u) => u.email === email.trim().toLowerCase() && u.password === password,
-  );
-  if (!user) return null;
-  const value = { fullName: user.fullName, email: user.email };
-  localStorage.setItem(SESSION, JSON.stringify(value));
-  return value;
+
+export function currentUser(signal) {
+  return apiRequest("/auth/me", { signal });
 }
-export function register(data) {
-  const email = data.email.trim().toLowerCase();
-  if (data.password.length < 6)
-    return "Use a password with at least 6 characters.";
-  if (data.password !== data.confirmPassword) return "Passwords do not match.";
-  if (users().some((u) => u.email === email))
-    return "An account already exists for this email.";
-  localStorage.setItem(
-    USERS,
-    JSON.stringify([
-      ...users(),
-      {
-        fullName: data.fullName.trim(),
-        email,
-        password: data.password,
-        phone: data.phone,
-      },
-    ]),
-  );
-  return null;
-}
+
 export function logout() {
-  localStorage.removeItem(SESSION);
+  setAccessToken(null);
 }
-export function identity(user = session()) {
+
+export function identity(user) {
   const fullName = user?.fullName || "User";
   return {
     fullName,

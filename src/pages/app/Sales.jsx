@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
@@ -13,49 +13,46 @@ import {
 } from "lucide-react";
 import { PageHeading, StatCard } from "../../components/AppShell";
 import { Layout, Table, money } from "../../components/app/PageLayout";
-import {
-  initializeInventory,
-  getInventory,
-  saveInventory,
-  inventoryStatus,
-} from "../../services/inventory";
-import {
-  getSales,
-  getInvoiceHistory,
-  nextInvoice,
-  saleTotals,
-  saveSale,
-} from "../../services/sales";
+import { apiRequest } from "../../services/api";
+import { queryPath, useApiData, useApiPage } from "../../hooks/useApiData";
+import { useWrite } from "../../hooks/useWrite";
+import { invoiceView, medicineView } from "../../services/records";
+import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 
 export function Sales() {
-  const [inventory, setInventory] = useState(() => initializeInventory());
   const [cart, setCart] = useState([]);
   const [query, setQuery] = useState("");
   const [customer, setCustomer] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
   const [payment, setPayment] = useState("Cash");
-  const [invoice, setInvoice] = useState(nextInvoice());
-  const [sales, setSales] = useState(getSales());
+  const [savedInvoice, setSavedInvoice] = useState(null);
   const [feedback, setFeedback] = useState("");
-  const [saving, setSaving] = useState(false);
-  const matches = useMemo(
-    () =>
-      query
-        ? inventory
-            .filter(
-              (x) =>
-                x.stockQty >
-                  (cart.find((line) => line.id === x.id)?.quantity || 0) &&
-                inventoryStatus(x) !== "Expired" &&
-                [x.name, x.brand, x.sku].some((v) =>
-                  v.toLowerCase().includes(query.toLowerCase()),
-                ),
-            )
-            .slice(0, 6)
-        : [],
-    [query, inventory, cart],
+  const { submit: write, saving, error, setError } = useWrite();
+  const sales = useApiPage("/sales", {}, 6);
+  const recents = sales.items.map(invoiceView);
+  const summary = sales.data?.summary;
+  const medicines = useApiData(
+    query.trim()
+      ? queryPath("/medicines", { q: query.trim(), pageSize: 12 })
+      : null,
   );
-  const total = saleTotals(cart);
+  const matches = (medicines.data?.items || [])
+    .map(medicineView)
+    .filter(
+      (medicine) =>
+        medicine.stockQty >
+          (cart.find((line) => line.id === medicine.id)?.quantity || 0) &&
+        medicine.statusLabel !== "Expired" &&
+        medicine.price != null,
+    )
+    .slice(0, 6);
+  const estimate = cart.reduce(
+    (sum, item) => sum + item.price * item.quantity,
+    0,
+  );
   function add(item) {
+    setSavedInvoice(null);
+    setError("");
     const current = cart.find((x) => x.id === item.id)?.quantity || 0;
     if (current >= item.stockQty)
       return setFeedback(`Only ${item.stockQty} ${item.name} are available.`);
@@ -83,75 +80,32 @@ export function Sales() {
   }
   function complete() {
     if (!cart.length || saving) return;
-    try {
-      localStorage.getItem("pharmaSenseInventory");
-    } catch {
-      return setFeedback(
-        "Browser storage is unavailable. Your sale is still here; enable storage before saving.",
-      );
-    }
-    const latest = getInventory();
-    if (
-      cart.some(
-        (x) => (latest.find((y) => y.id === x.id)?.stockQty || 0) < x.quantity,
-      )
-    )
-      return setFeedback(
-        "Stock changed. Adjust the cart before saving this sale.",
-      );
-    const sale = {
-      id: invoice,
-      customer: customer.trim() || "Walk-in customer",
-      items: cart.reduce((s, x) => s + x.quantity, 0),
-      lines: cart.map((x) => ({
-        name: x.name,
-        sku: x.sku,
-        quantity: x.quantity,
-        price: x.price,
-      })),
-      subtotal: total.subtotal,
-      tax: total.tax,
-      payment,
-      total: total.total,
-      status: payment === "Credit" ? "Pending" : "Paid",
-    };
-    setSaving(true);
-    try {
-      saveSale(sale);
-      try {
-        const next = latest.map((item) => {
-          const line = cart.find((x) => x.id === item.id);
-          return line
-            ? {
-                ...item,
-                stockQty: item.stockQty - line.quantity,
-                totalPrice: item.price * (item.stockQty - line.quantity),
-              }
-            : item;
-        });
-        saveInventory(next);
-        setInventory(next);
-        setFeedback(
-          `${sale.id} saved in this browser${sale.status === "Paid" ? " and marked paid locally" : " with payment due"}; stock quantities updated.`,
-        );
-      } catch {
-        setFeedback(
-          `${sale.id} was saved, but stock could not be updated. Check inventory before another sale.`,
-        );
-      }
-      setSales(getSales());
-      setCart([]);
-      setCustomer("");
-      setInvoice(nextInvoice());
-    } catch {
-      setFeedback(
-        "Could not save the invoice in this browser. Your sale is still here.",
-      );
-    } finally {
-      setSaving(false);
-    }
+    setFeedback("");
+    write(
+      () =>
+        apiRequest("/sales", {
+          method: "POST",
+          body: {
+            customerName: customer,
+            customerPhone,
+            paymentMethod: payment,
+            items: cart.map(({ id, quantity }) => ({
+              medicineId: id,
+              quantity,
+            })),
+          },
+        }),
+      (sale) => {
+        setSavedInvoice(invoiceView(sale));
+        setCart([]);
+        setCustomer("");
+        setCustomerPhone("");
+        setQuery("");
+        sales.refresh();
+        medicines.refresh();
+      },
+    );
   }
-  const recents = getInvoiceHistory().slice(0, 6);
   return (
     <Layout>
       <PageHeading
@@ -161,6 +115,7 @@ export function Sales() {
         action={
           <button
             className="btn-primary"
+            disabled={saving}
             onClick={() => {
               if (
                 cart.length &&
@@ -169,6 +124,9 @@ export function Sales() {
                 return;
               setCart([]);
               setCustomer("");
+              setCustomerPhone("");
+              setSavedInvoice(null);
+              setError("");
               setQuery("");
               setFeedback("");
             }}
@@ -181,42 +139,34 @@ export function Sales() {
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           icon={CircleDollarSign}
-          title="Local Sales Total"
-          value={money(sales.reduce((sum, sale) => sum + sale.total, 0))}
-          note="Recorded browser-local sales"
+          title="Sales Total"
+          value={money(summary?.totalAmount)}
+          note="Recorded sales"
         />
         <StatCard
           icon={FileText}
           title="Invoices Created"
-          value={sales.length}
-          note="Created in this browser"
+          value={sales.total ?? "—"}
+          note="Saved invoices"
           tone="bg-sky-50 text-sky-600"
         />
         <StatCard
           icon={TrendingUp}
           title="Average Invoice"
-          value={money(
-            sales.length
-              ? sales.reduce((sum, sale) => sum + sale.total, 0) / sales.length
-              : 0,
-          )}
-          note="Across browser-local invoices"
+          value={money(summary?.averageInvoice)}
+          note="Across recorded invoices"
           tone="bg-violet-50 text-violet-600"
         />
         <StatCard
           icon={CalendarClock}
           title="Amount Due"
-          value={money(
-            sales
-              .filter((sale) => sale.status === "Pending")
-              .reduce((sum, sale) => sum + sale.total, 0),
-          )}
-          note="Browser-local invoices pending payment"
+          value={money(summary?.amountDue)}
+          note="Outstanding invoice balances"
           tone="bg-amber-50 text-amber-600"
         />
       </div>
       <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
-        <section className="card min-w-0 p-5">
+        <fieldset disabled={saving} className="card min-w-0 p-5">
           <div className="flex justify-between">
             <div>
               <span className="text-xs font-bold tracking-wider text-brand-600">
@@ -228,7 +178,7 @@ export function Sales() {
               </p>
             </div>
             <span className="shrink-0 rounded-lg bg-brand-50 px-3 py-2 text-sm font-bold text-brand-700">
-              {invoice}
+              {savedInvoice?.invoiceNumber || "Draft"}
             </span>
           </div>
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -239,6 +189,15 @@ export function Sales() {
                 value={customer}
                 onChange={(e) => setCustomer(e.target.value)}
                 placeholder="Walk-in customer"
+              />
+            </label>
+            <label className="text-sm font-medium">
+              Customer phone (optional)
+              <input
+                className="input mt-1"
+                type="tel"
+                value={customerPhone}
+                onChange={(event) => setCustomerPhone(event.target.value)}
               />
             </label>
             <label className="text-sm font-medium">
@@ -288,27 +247,36 @@ export function Sales() {
                       <b>{x.name}</b> · {x.brand}
                     </span>
                     <small>
-                      {x.stockQty} in stock · {money(x.price)}
+                      {x.stockQty} packs in stock · {money(x.price)} per pack
                     </small>
                   </button>
                 ))}
               </div>
             )}
-            {query.trim() && !matches.length && (
-              <p className="mt-2 text-sm text-slate-500">
-                No available medicines match “{query}”. Clear the search to try
-                again.
-              </p>
-            )}
+            <ApiFeedback
+              request={medicines}
+              loadingText="Searching medicines…"
+            />
+            {query.trim() &&
+              !medicines.loading &&
+              !medicines.error &&
+              !matches.length && (
+                <p className="mt-2 text-sm text-slate-500">
+                  No available medicines match “{query}”. Clear the search to
+                  try again.
+                </p>
+              )}
           </div>
           <Table>
             <thead className="table-head">
               <tr>
-                {["Medicine", "Price", "Qty", "Total", ""].map((x) => (
-                  <th className="px-3 py-3" key={x}>
-                    {x}
-                  </th>
-                ))}
+                {["Medicine", "Price per pack", "Packs", "Total", ""].map(
+                  (x) => (
+                    <th className="px-3 py-3" key={x}>
+                      {x}
+                    </th>
+                  ),
+                )}
               </tr>
             </thead>
             <tbody>
@@ -381,25 +349,19 @@ export function Sales() {
               Clear sale
             </button>
           </div>
-        </section>
+        </fieldset>
         <aside className="card h-fit p-5">
           <h2 className="font-bold">Invoice summary</h2>
           <dl className="mt-5 space-y-3 text-sm">
-            <div className="flex justify-between">
-              <dt>Subtotal</dt>
-              <dd>{money(total.subtotal)}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt>
-                GST <small>5%</small>
-              </dt>
-              <dd>{money(total.tax)}</dd>
-            </div>
             <div className="flex justify-between border-t pt-4 text-lg font-bold">
-              <dt>Total amount</dt>
-              <dd>{money(total.total)}</dd>
+              <dt>Estimated total</dt>
+              <dd>{money(estimate)}</dd>
             </div>
           </dl>
+          <p className="mt-2 text-xs text-slate-500">
+            Selling prices include GST. The saved invoice shows the GST
+            breakdown.
+          </p>
           <button
             disabled={!cart.length || saving}
             onClick={complete}
@@ -408,9 +370,29 @@ export function Sales() {
             {saving ? "Saving…" : "Complete Sale"} <ArrowRight size={18} />
           </button>
           <p className="mt-3 text-xs leading-5 text-slate-400">
-            Completing this sale saves the invoice locally and updates stock.
-            Payment status is a local entry; no payment is verified.
+            Completing this sale records the invoice and updates stock.
           </p>
+          {error && (
+            <p role="alert" className="mt-3 text-sm text-rose-700">
+              {error}
+            </p>
+          )}
+          {savedInvoice && (
+            <div
+              role="status"
+              className="mt-3 rounded-lg bg-brand-50 p-3 text-sm text-brand-700"
+            >
+              <Link
+                className="font-semibold underline"
+                to={`/sales/${savedInvoice.id}`}
+              >
+                {savedInvoice.invoiceNumber}
+              </Link>
+              <p>
+                {money(savedInvoice.total)} · {savedInvoice.status}
+              </p>
+            </div>
+          )}
           {feedback && (
             <p
               role="status"
@@ -425,9 +407,10 @@ export function Sales() {
         <div className="p-5">
           <h2 className="font-bold">Recent invoices</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Latest local and sample invoices. Sample invoices are for preview.
+            Review saved invoices and payment status.
           </p>
         </div>
+        <ApiFeedback request={sales} loadingText="Loading invoices…" />
         <Table>
           <thead className="table-head">
             <tr>
@@ -453,12 +436,8 @@ export function Sales() {
                     className="text-brand-700 underline"
                     to={`/sales/${x.id}`}
                   >
-                    {x.id}
+                    {x.invoiceNumber}
                   </Link>
-                  {x.id.startsWith("INV-2026-04") &&
-                  !sales.some((s) => s.id === x.id) ? (
-                    <span className="ml-2 text-xs text-slate-400">Sample</span>
-                  ) : null}
                 </td>
                 <td className="table-cell">{x.customer}</td>
                 <td className="table-cell">
@@ -475,8 +454,16 @@ export function Sales() {
                 </td>
               </tr>
             ))}
+            {!sales.loading && !sales.error && !recents.length && (
+              <tr>
+                <td colSpan={6} className="p-8 text-center text-slate-500">
+                  No invoices yet.
+                </td>
+              </tr>
+            )}
           </tbody>
         </Table>
+        <Pagination request={sales} />
       </section>
     </Layout>
   );

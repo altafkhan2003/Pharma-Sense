@@ -18,11 +18,13 @@ export function Table({ children }) {
 }
 
 export const money = (value) =>
-  new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(value);
+  value == null
+    ? "—"
+    : new Intl.NumberFormat("en-IN", {
+        style: "currency",
+        currency: "INR",
+        maximumFractionDigits: 2,
+      }).format(value);
 
 export const inventoryTone = {
   "In Stock": "bg-emerald-50 text-emerald-700",

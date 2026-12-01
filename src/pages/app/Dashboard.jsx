@@ -15,29 +15,25 @@ import { PageHeading, StatCard } from "../../components/AppShell";
 import { Layout } from "../../components/app/PageLayout";
 import { MedicineModal } from "../../components/app/MedicineModal";
 import { SalesOverviewChart } from "../../components/app/SalesOverviewChart";
-import { getWeeklySales, getSales } from "../../services/sales";
-import { initializeInventory, inventoryStatus } from "../../services/inventory";
-import { inventoryExpiry } from "../../services/expiry";
+import { useApiData } from "../../hooks/useApiData";
+import { ApiFeedback } from "../../components/app/ApiFeedback";
 import { money } from "../../components/app/PageLayout";
+import { useCurrentUser } from "../../components/auth/Protected";
+import { identity } from "../../services/auth";
 
 export function Dashboard() {
   const [show, setShow] = useState(false);
   const [feedback, setFeedback] = useState("");
   const navigate = useNavigate();
-  const salesData = getWeeklySales();
-  const inventory = initializeInventory();
-  const expiry = inventoryExpiry(inventory);
-  const sales = getSales();
-  const name =
-    JSON.parse(
-      localStorage.getItem("pharmaSenseSession") || "{}",
-    ).fullName?.split(" ")[0] || "User";
+  const request = useApiData("/dashboard/summary");
+  const summary = request.data;
+  const { firstName: name } = identity(useCurrentUser());
   return (
     <Layout>
       <PageHeading
         icon={Boxes}
         title="Dashboard"
-        description="Review browser-local inventory and sales at a glance."
+        description="Review your inventory and sales at a glance."
         action={
           <button className="btn-primary" onClick={() => setShow(true)}>
             <Plus size={18} />
@@ -59,50 +55,51 @@ export function Dashboard() {
         </p>
         <h2 className="mt-2 text-2xl font-bold">Welcome, {name} 👋</h2>
         <p className="mt-1 text-brand-100">
-          Here's the overview of records in this browser.
+          Here's the overview for your pharmacy.
         </p>
       </div>
+      <ApiFeedback request={request} loadingText="Loading dashboard…" />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           icon={Boxes}
           title="Total Medicines"
-          value={inventory.length}
+          value={summary?.totalMedicines ?? "—"}
           note="Medicine records"
         />
         <StatCard
           icon={CircleDollarSign}
-          title="Local Sales"
-          value={money(sales.reduce((sum, sale) => sum + sale.total, 0))}
-          note="Recorded in this browser"
+          title="Sales"
+          value={money(summary?.salesTotal)}
+          note="Recorded sales"
           tone="bg-sky-50 text-sky-600"
         />
         <StatCard
           icon={AlertTriangle}
           title="Low Stock Items"
-          value={
-            inventory.filter((x) => inventoryStatus(x) === "Low Stock").length
-          }
+          value={summary?.lowStockCount ?? "—"}
           note="Medicines below minimum stock"
           tone="bg-amber-50 text-amber-600"
         />
         <StatCard
           icon={CalendarClock}
           title="Expiring Soon"
-          value={
-            expiry.filter((x) => x.state === "week" || x.state === "month")
-              .length
-          }
+          value={summary?.expiringSoonCount ?? "—"}
           note="Within the next 30 days"
           tone="bg-rose-50 text-rose-600"
         />
       </div>
       <div className="mt-7 grid gap-6 xl:grid-cols-[1.5fr_1fr]">
         <section className="card p-6">
-          <h2 className="font-bold">Sample sales overview</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Demo weekly values for illustration; separate from local sales.
-          </p>
-          <SalesOverviewChart data={salesData} />
+          <h2 className="font-bold">Weekly sales overview</h2>
+          {summary?.weeklySales?.length ? (
+            <SalesOverviewChart data={summary.weeklySales} />
+          ) : (
+            summary && (
+              <p className="mt-2 text-sm text-slate-500">
+                No weekly sales recorded.
+              </p>
+            )
+          )}
         </section>
         <section className="card p-6">
           <h2 className="font-bold">Quick Actions</h2>
@@ -128,7 +125,10 @@ export function Dashboard() {
       {show && (
         <MedicineModal
           close={() => setShow(false)}
-          onSaved={() => setFeedback("Medicine saved in this browser.")}
+          onSaved={() => {
+            request.refresh();
+            setFeedback("Medicine saved.");
+          }}
         />
       )}
     </Layout>

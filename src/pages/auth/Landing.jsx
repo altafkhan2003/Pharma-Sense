@@ -12,7 +12,7 @@ export function Landing() {
     [
       stockImage,
       "Stock Management",
-      "Track and manage inventory in this browser.",
+      "Track and manage your pharmacy inventory.",
     ],
     [expiryImage, "Expiry Alerts", "Review medicines nearing expiry."],
     [
@@ -83,8 +83,7 @@ export function Landing() {
       </main>
       <footer className="mx-auto flex max-w-7xl gap-3 px-5 py-8 text-sm text-slate-400">
         <ShieldCheck size={18} />
-        v1.0 <span>•</span> Local Data Storage <span>•</span> © 2026 Pharma
-        Sense
+        v1.0 <span>•</span> © 2026 Pharma Sense
       </footer>
     </div>
   );

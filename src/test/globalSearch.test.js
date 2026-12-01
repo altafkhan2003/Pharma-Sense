@@ -1,27 +1,60 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { searchRecords } from "../services/globalSearch";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setAccessToken } from "../services/api";
+import { useGlobalSearch } from "../services/globalSearch";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("global search", () => {
-  beforeEach(() => localStorage.clear());
-  it("searches medicines and invoices in alphabetical order", () => {
-    const results = searchRecords("a");
-    expect(results.map((result) => result.title)).toEqual(
-      [...results.map((result) => result.title)].sort((a, b) =>
-        a.localeCompare(b),
+  it("uses the API's result order and database IDs", async () => {
+    setAccessToken("search-token");
+    const items = [
+      {
+        type: "invoice",
+        id: 41,
+        title: "Aarav Shah",
+        subtitle: "INV-2026-042",
+      },
+      { type: "medicine", id: 8, title: "Aspirin", subtitle: "ASP-PACK" },
+    ];
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ success: true, data: { items } })),
+      );
+    vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() => useGlobalSearch("a+b"));
+    await waitFor(() => expect(result.current.data).toEqual({ items }));
+    expect(fetch.mock.calls[0][0]).toMatch(/\/api\/search\?q=a%2Bb&limit=8$/);
+    expect(fetch.mock.calls[0][1].headers.Authorization).toBe(
+      "Bearer search-token",
+    );
+  });
+
+  it("ignores results from an older search and skips blank queries", async () => {
+    let finish;
+    const fetch = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const { result, rerender } = renderHook(({ q }) => useGlobalSearch(q), {
+      initialProps: { q: "Aarav" },
+    });
+    const signal = fetch.mock.calls[0][1].signal;
+    rerender({ q: " " });
+    expect(signal.aborted).toBe(true);
+    await act(async () =>
+      finish(
+        new Response(JSON.stringify({ success: true, data: { items: [1] } })),
       ),
     );
-    expect(results.some((result) => result.type === "medicine")).toBe(true);
-    expect(results.some((result) => result.type === "invoice")).toBe(true);
-  });
-  it("returns no results for a non-matching query", () => {
-    expect(searchRecords("not-a-record")).toEqual([]);
-  });
-  it("finds invoices by customer name and presents that name in the result", () => {
-    expect(searchRecords("aarav")).toContainEqual({
-      type: "invoice",
-      id: "INV-2026-042",
-      title: "Aarav Shah",
-      subtitle: "INV-2026-042 · Paid",
-    });
+    expect(result.current.data).toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

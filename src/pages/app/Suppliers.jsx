@@ -12,64 +12,63 @@ import {
 import { useNavigate } from "react-router-dom";
 import { PageHeading, StatCard } from "../../components/AppShell";
 import { Layout, Table, money } from "../../components/app/PageLayout";
+import { Dialog } from "../../components/app/Dialog";
+import { apiRequest } from "../../services/api";
 import { SupplierModal } from "../../components/app/SupplierModal";
+import { useApiData, useApiPage } from "../../hooks/useApiData";
+import { useWrite } from "../../hooks/useWrite";
+import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 import {
-  filterSuppliers,
-  getSuppliers,
-  initializeSuppliers,
-  saveSupplier,
-  supplierSummary,
-} from "../../services/suppliers";
-import { initializeOrders } from "../../services/orders";
+  displayDate,
+  orderView,
+  recordPath,
+  saveApiSupplier,
+  supplierView,
+} from "../../services/records";
 
 export function Suppliers() {
-  const [suppliers, setSuppliers] = useState(() => initializeSuppliers());
-  const [orders] = useState(() => initializeOrders());
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All");
   const [modalSupplier, setModalSupplier] = useState(undefined);
   const [feedback, setFeedback] = useState("");
   const navigate = useNavigate();
-  const shown = filterSuppliers(suppliers, query, filter, orders);
-  const summary = supplierSummary(suppliers, orders);
-  const pendingFor = (supplier) =>
-    orders.filter(
-      (order) =>
-        order.supplier === supplier.name &&
-        ["Processing", "In transit", "Delayed"].includes(order.status),
-    );
-  const followUps = suppliers.filter(
-    (supplier) =>
-      supplier.followUp ||
-      pendingFor(supplier).some((order) => order.status === "Delayed"),
-  );
-  const delayed = orders.filter((order) => order.status === "Delayed");
-  const topSuppliers = [...suppliers]
+  const request = useApiPage("/suppliers", {
+    q: query.trim(),
+    status: filter === "Has Pending Order" ? "all" : filter.toLowerCase(),
+    hasPendingOrder: filter === "Has Pending Order" ? true : undefined,
+  });
+  const delayedRequest = useApiPage("/orders", { status: "delayed" }, 5);
+  const shown = request.items.map(supplierView);
+  const summary = request.data?.summary;
+  const delayed = delayedRequest.items.map(orderView);
+  const followUps = shown.filter((supplier) => supplier.followUp);
+  const topSuppliers = [...shown]
     .sort((a, b) => b.monthlyOrderValue - a.monthlyOrderValue)
     .slice(0, 3);
-  function refresh() {
-    setSuppliers(getSuppliers());
-  }
+  const toggle = useWrite();
+  const detail = useApiData(
+    modalSupplier ? recordPath("suppliers", modalSupplier) : null,
+  );
   function toggleStatus(supplier) {
-    try {
-      const status = supplier.status === "Active" ? "Inactive" : "Active";
-      saveSupplier({ ...supplier, status });
-      refresh();
-      setFeedback(
-        `${supplier.name} marked ${status.toLowerCase()} in this browser.`,
-      );
-    } catch {
-      setFeedback(
-        `Could not update ${supplier.name}. Browser storage may be unavailable.`,
-      );
-    }
+    const status = supplier.status === "Active" ? "Inactive" : "Active";
+    setFeedback("");
+    toggle.submit(
+      async () => {
+        const stored = await apiRequest(recordPath("suppliers", supplier.id));
+        return saveApiSupplier({ ...supplierView(stored), status });
+      },
+      () => {
+        request.refresh();
+        setFeedback(`${supplier.name} marked ${status.toLowerCase()}.`);
+      },
+    );
   }
   return (
     <Layout>
       <PageHeading
         icon={Truck}
         title="Suppliers"
-        description="Manage browser-local suppliers and sample directory records."
+        description="Manage supplier contacts and purchasing relationships."
         action={
           <button
             className="btn-primary"
@@ -88,31 +87,40 @@ export function Suppliers() {
           {feedback}
         </p>
       )}
+      {toggle.error && (
+        <p role="alert" className="mb-4 text-sm text-rose-700">
+          {toggle.error}
+        </p>
+      )}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           icon={Truck}
           title="Total Suppliers"
-          value={summary.total}
+          value={
+            summary?.total ??
+            (filter === "All" && !query ? request.total : undefined) ??
+            "—"
+          }
           note="In your supplier directory"
         />
         <StatCard
           icon={UserCheck}
           title="Active Suppliers"
-          value={summary.active}
+          value={summary?.active ?? "—"}
           note="Available for purchase orders"
           tone="bg-emerald-50 text-emerald-600"
         />
         <StatCard
           icon={ClipboardList}
           title="Pending Deliveries"
-          value={summary.pending}
+          value={summary?.pending ?? "—"}
           note="Across open purchase orders"
           tone="bg-violet-50 text-violet-600"
         />
         <StatCard
           icon={CircleDollarSign}
           title="Amount Payable"
-          value={money(summary.payable)}
+          value={money(summary?.payable)}
           note="Current outstanding balances"
           tone="bg-amber-50 text-amber-600"
         />
@@ -129,7 +137,7 @@ export function Suppliers() {
                 </p>
               </div>
               <span className="text-sm font-medium text-slate-400">
-                {shown.length} suppliers
+                {request.total ?? "—"} suppliers
               </span>
             </div>
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -173,6 +181,7 @@ export function Suppliers() {
               )}
             </div>
           </div>
+          <ApiFeedback request={request} loadingText="Loading suppliers…" />
           <Table>
             <thead className="table-head">
               <tr>
@@ -208,7 +217,9 @@ export function Suppliers() {
                   <td className="table-cell max-w-44 text-sm">
                     {supplier.categories}
                   </td>
-                  <td className="table-cell">{supplier.lastOrderDate}</td>
+                  <td className="table-cell">
+                    {displayDate(supplier.lastOrderDate)}
+                  </td>
                   <td className="table-cell font-medium">
                     {money(supplier.outstandingAmount)}
                   </td>
@@ -224,7 +235,7 @@ export function Suppliers() {
                       <button
                         aria-label={`Edit ${supplier.name}`}
                         title="Edit supplier"
-                        onClick={() => setModalSupplier(supplier)}
+                        onClick={() => setModalSupplier(supplier.id)}
                         className="rounded-lg p-2 text-brand-700 hover:bg-brand-50"
                       >
                         <Pencil size={16} />
@@ -233,6 +244,7 @@ export function Suppliers() {
                         title={`Mark ${supplier.status === "Active" ? "inactive" : "active"}`}
                         aria-label={`Mark ${supplier.name} ${supplier.status === "Active" ? "inactive" : "active"}`}
                         onClick={() => toggleStatus(supplier)}
+                        disabled={toggle.saving}
                         className="rounded-lg p-2 text-slate-500 hover:bg-slate-50"
                       >
                         {supplier.status === "Active" ? (
@@ -247,7 +259,10 @@ export function Suppliers() {
                         disabled={supplier.status !== "Active"}
                         onClick={() =>
                           navigate("/orders", {
-                            state: { supplierName: supplier.name },
+                            state: {
+                              supplierId: supplier.id,
+                              supplierName: supplier.name,
+                            },
                           })
                         }
                         className="rounded-lg p-2 text-slate-500 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
@@ -258,10 +273,10 @@ export function Suppliers() {
                   </td>
                 </tr>
               ))}
-              {!shown.length && (
+              {!request.loading && !request.error && !shown.length && (
                 <tr>
                   <td className="p-10 text-center text-slate-400" colSpan="8">
-                    {suppliers.length
+                    {query || filter !== "All"
                       ? "No suppliers match. Clear filters to see all suppliers."
                       : "No suppliers yet. Add a supplier to start the directory."}
                   </td>
@@ -269,10 +284,11 @@ export function Suppliers() {
               )}
             </tbody>
           </Table>
+          <Pagination request={request} />
         </section>
         <aside className="space-y-5">
           <Panel
-            title="Suppliers needing follow-up"
+            title="Follow-ups on this page"
             empty="No supplier follow-ups right now."
           >
             {followUps.map((supplier) => (
@@ -290,12 +306,15 @@ export function Suppliers() {
             ))}
           </Panel>
           <Panel title="Delayed deliveries" empty="No delayed deliveries.">
+            {(delayedRequest.error || delayedRequest.loading) && (
+              <ApiFeedback request={delayedRequest} />
+            )}
             {delayed.map((order) => (
               <div className="flex justify-between gap-3" key={order.id}>
                 <div>
                   <p className="text-sm font-semibold">{order.supplier}</p>
                   <p className="text-xs text-slate-400">
-                    {order.id} · {order.expected}
+                    {order.orderNumber} · {order.expected}
                   </p>
                 </div>
                 <span className="text-xs font-medium text-rose-700">
@@ -305,7 +324,7 @@ export function Suppliers() {
             ))}
           </Panel>
           <Panel
-            title="Sample monthly order values"
+            title="Monthly order values on this page"
             empty="No monthly order value yet."
           >
             {topSuppliers
@@ -321,14 +340,37 @@ export function Suppliers() {
           </Panel>
         </aside>
       </div>
-      {modalSupplier !== undefined && (
+      {modalSupplier && !detail.data && (
+        <Dialog
+          title="Supplier details"
+          close={() => setModalSupplier(undefined)}
+        >
+          {({ requestClose }) => (
+            <section className="card w-full max-w-md p-6">
+              <h2 className="text-lg font-bold">Supplier details</h2>
+              <ApiFeedback
+                request={detail}
+                loadingText="Loading supplier details…"
+              />
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={requestClose}
+              >
+                Close
+              </button>
+            </section>
+          )}
+        </Dialog>
+      )}
+      {(modalSupplier === null || (modalSupplier && detail.data)) && (
         <SupplierModal
-          supplier={modalSupplier || undefined}
+          supplier={modalSupplier ? supplierView(detail.data) : undefined}
           close={() => setModalSupplier(undefined)}
           onSaved={() => {
-            refresh();
+            request.refresh();
             setFeedback(
-              `${modalSupplier ? "Supplier updated" : "Supplier added"} in this browser.`,
+              `${modalSupplier ? "Supplier updated" : "Supplier added"}.`,
             );
           }}
         />
@@ -337,7 +379,7 @@ export function Suppliers() {
   );
 }
 function Panel({ title, children, empty }) {
-  const items = Array.isArray(children) ? children : [children];
+  const items = Array.isArray(children) ? children.flat() : [children];
   return (
     <section className="card p-5">
       <h2 className="font-bold">{title}</h2>
