@@ -1,35 +1,180 @@
 import { useRef, useState } from "react";
 import { Dialog } from "../../components/app/Dialog";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Lock, Mail, User } from "lucide-react";
 import { AuthBrand } from "../../components/auth/AuthBrand";
 import { Field } from "../../components/auth/Field";
-import { login } from "../../services/auth";
+import {
+  confirmPasswordResetOTP,
+  login,
+  requestPasswordResetOTP,
+} from "../../services/auth";
 import { errorText } from "../../services/api";
 
 function Recovery({ close }) {
+  const [email, setEmail] = useState("");
+  const [otp, setOtp] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [stage, setStage] = useState("request");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  async function sendCode(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await requestPasswordResetOTP(email);
+      setStage("reset");
+      setMessage(result.message || "Check your email for the 6-digit code.");
+    } catch (requestError) {
+      setError(errorText(requestError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetPassword(e) {
+    e.preventDefault();
+    if (newPassword !== confirmPassword) {
+      setError("The passwords do not match.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await confirmPasswordResetOTP(email, otp, newPassword);
+      setStage("done");
+      setMessage(result.message || "Your password has been updated.");
+    } catch (requestError) {
+      setError(errorText(requestError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Dialog title="Password recovery" close={close}>
       {({ requestClose }) => (
         <section className="card w-full max-w-md p-6">
           <h2 className="text-xl font-bold">Password recovery</h2>
-          <p className="mt-3 text-sm leading-6 text-slate-600">
-            Contact your pharmacy administrator for help accessing your account.
-          </p>
-          <div className="mt-6 flex justify-end">
-            <button
-              type="button"
-              onClick={requestClose}
-              className="btn-primary"
-            >
-              Close
-            </button>
-          </div>
+          {stage === "done" ? (
+            <>
+              <p className="mt-3 text-sm leading-6 text-slate-600">
+                {message}
+              </p>
+              <div className="mt-6 flex justify-end">
+                <button type="button" onClick={requestClose} className="btn-primary">
+                  Back to Login
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                We will send a 6-digit password reset code to your email address.
+              </p>
+              <form
+                onSubmit={stage === "request" ? sendCode : resetPassword}
+                className="mt-5 space-y-3"
+              >
+                <label className="block text-sm font-medium text-slate-700">
+                  Email address
+                  <input
+                    type="email"
+                    required
+                    maxLength={254}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    disabled={stage === "reset"}
+                    placeholder="Enter your account email"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 outline-none focus:border-brand-500"
+                  />
+                </label>
+                {stage === "reset" && (
+                  <>
+                    <label className="block text-sm font-medium text-slate-700">
+                      6-digit OTP
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        pattern="[0-9]{6}"
+                        maxLength={6}
+                        required
+                        value={otp}
+                        onChange={(e) =>
+                          setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+                        }
+                        placeholder="Enter the code from Gmail"
+                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">
+                      New password
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        minLength={8}
+                        maxLength={256}
+                        required
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="At least 8 characters"
+                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">
+                      Confirm new password
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        minLength={8}
+                        maxLength={256}
+                        required
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Re-enter new password"
+                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                  </>
+                )}
+                {message && <p className="text-sm text-emerald-700">{message}</p>}
+                {error && (
+                  <p role="alert" className="text-sm text-rose-600">
+                    {error}
+                  </p>
+                )}
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={requestClose}
+                    className="btn-secondary"
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={busy} className="btn-primary">
+                    {busy
+                      ? "Please wait…"
+                      : stage === "request"
+                        ? "Send Gmail OTP"
+                        : "Reset Password"}
+                  </button>
+                </div>
+              </form>
+            </>
+          )}
         </section>
       )}
     </Dialog>
   );
 }
+
 export function Login({ embedded = false, embeddedError } = {}) {
   const nav = useNavigate();
   const loc = useLocation();
@@ -102,11 +247,6 @@ export function Login({ embedded = false, embeddedError } = {}) {
               Forgot Password?
             </button>
           </div>
-          {loc.state?.registered && !error && (
-            <p role="status" className="text-sm text-brand-700">
-              Account created. Log in to continue.
-            </p>
-          )}
           {error && (
             <p role="alert" className="text-sm text-rose-600">
               {error}
@@ -117,12 +257,6 @@ export function Login({ embedded = false, embeddedError } = {}) {
             <ArrowRight size={18} />
           </button>
         </form>
-        <p className="mt-7 text-center text-sm text-slate-500">
-          Don't have an account?{" "}
-          <Link to="/register" className="font-semibold text-brand-600">
-            Register
-          </Link>
-        </p>
       </div>
       {recovery && <Recovery close={() => setRecovery(false)} />}
     </div>
