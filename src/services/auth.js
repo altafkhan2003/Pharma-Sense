@@ -16,24 +16,19 @@ export async function login(email, password) {
   return result.user;
 }
 
-export async function register({
-  fullName,
-  email,
-  phone,
-  password,
-  confirmPassword,
-}) {
-  if (password !== confirmPassword) {
-    throw new ApiError("VALIDATION_ERROR", "Passwords do not match.");
-  }
-  return apiRequest("/auth/register", {
+
+export function requestPasswordResetOTP(email) {
+  return apiRequest("/auth/password-reset/request", {
     method: "POST",
-    body: {
-      fullName: fullName.trim(),
-      email: email.trim().toLowerCase(),
-      phone,
-      password,
-    },
+    body: { email: email.trim().toLowerCase() },
+    protectedRequest: false,
+  });
+}
+
+export function confirmPasswordResetOTP(email, otp, newPassword) {
+  return apiRequest("/auth/password-reset/confirm", {
+    method: "POST",
+    body: { email: email.trim().toLowerCase(), otp: otp.trim(), newPassword },
     protectedRequest: false,
   });
 }
