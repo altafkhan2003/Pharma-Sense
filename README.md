@@ -18,9 +18,17 @@ export PHARMASENSE_PYTHON="$PHARMASENSE_DIR/venv/bin/python"
 export PHARMASENSE_DATABASE="$PHARMASENSE_DIR/pharmasense.sqlite3"
 ```
 
-## Create a store database
+## First launch
 
-Run the initializer once for a new store. It refuses to overwrite an existing file.
+Share the project with `backend/database/pharmasense_updated.db` included. Each recipient installs the dependencies and starts the API and frontend as described below. When the API first opens a new store, it imports the bundled medicine catalogue into a local SQLite file. The store starts with zero stock and no accounts or transactions.
+
+On the computer running PharmaSense, open the app and choose a name, email and password of at least eight characters on **Create administrator account**. After creating the administrator, sign in with those credentials. Later launches show sign-in, and the server rejects further administrator creation for that store. In the app, the administrator is called the owner and can add staff from **Users**.
+
+The default store location is `%LOCALAPPDATA%\PharmaSense\pharmasense.sqlite3` on Windows and `$XDG_DATA_HOME/pharmasense/pharmasense.sqlite3` on Linux, with `~/.local/share` as the Linux data-directory fallback. An existing legacy store under `backend/database/` is used if no path is configured. Use `PHARMASENSE_DATABASE` for a different store. Share the bundled catalogue and keep the live store file private.
+
+### Optional manual initialization
+
+Use the initializer when preparing an empty or demo store. It refuses to overwrite an existing file.
 
 ```bash
 "$PHARMASENSE_PYTHON" backend/manage.py initialize \
@@ -29,6 +37,20 @@ Run the initializer once for a new store. It refuses to overwrite an existing fi
 ```
 
 The bundled catalogue imports medicines with a pack unit and sets opening stock to zero. It imports no accounts, batches, or transactions. To start with an empty catalogue, omit `--catalogue`. Review the imported pack sizes and selling prices before use. GST starts unverified. Set each verified rate in **Stock Management → Medicine Details → Edit catalogue entry**. A blank rate requires verification before a sale. Enter `0` for a verified zero rate.
+
+### Optional demo stock
+
+Use a separate database for demos. Run the stock seed after catalogue initialization and before provisioning accounts.
+
+```bash
+DEMO_DATABASE="$PHARMASENSE_DIR/pharmasense-demo.sqlite3"
+"$PHARMASENSE_PYTHON" backend/manage.py initialize \
+  --database "$DEMO_DATABASE" \
+  --catalogue backend/database/pharmasense_updated.db
+"$PHARMASENSE_PYTHON" backend/manage.py seed-demo-stock --database "$DEMO_DATABASE" --seed 42
+```
+
+Every active medicine gets one synthetic batch and an opening stock movement. The seed produces low and healthy pack quantities and dates across expired, expiring soon, and later batches. Running the seeder on the same date with the same seed reproduces the same stock. If the store already has batches, rerunning the command leaves them and their movement history intact. To use the demo in the app, start the API with `PHARMASENSE_DATABASE` set to that path and create the demo administrator on first launch.
 
 ## Upgrade an existing SQLite store
 
@@ -53,7 +75,9 @@ PYTHON
 
 The migration is repeatable and adds account permissions, session revisions, receipt history, a record of completed write operations, and password-reset code storage. Existing accounts, medicine and batch IDs, invoices, orders, and stock movements are preserved. Existing staff keep their default access until an owner changes it. Earlier receipts are shown through recorded stock movements where available. Fresh databases are initialized at the current schema version.
 
-## Provision the first owner
+## Optional terminal setup for the first owner
+
+For a hosted installation, initialize the store and provision its first owner from the server terminal before exposing the app.
 
 ```bash
 "$PHARMASENSE_PYTHON" backend/manage.py provision \
@@ -98,7 +122,22 @@ In a second terminal, start Vite.
 npm run dev -- --host 127.0.0.1 --port 5175 --strictPort
 ```
 
-Open [PharmaSense](http://127.0.0.1:5175/login) and sign in as the owner. The [API readiness endpoint](http://127.0.0.1:7000/api/health) returns HTTP 200 when the configured SQLite file has the required schema and is available for writes. A missing file, unusable file, or outdated schema returns HTTP 503. The API opens an existing database and requires explicit initialization or migration.
+Open [PharmaSense](http://127.0.0.1:5175) to create the administrator for a new store or sign in to an existing store. The [API readiness endpoint](http://127.0.0.1:7000/api/health) returns HTTP 200 when the SQLite store has the required schema and is available for writes. An unusable file or outdated schema returns HTTP 503. Set `PHARMASENSE_AUTO_INITIALIZE_DATABASE=false` if your deployment requires a pre-existing store file.
+
+### Run on Windows
+
+From PowerShell in the project directory, install the dependencies and start the API.
+
+```powershell
+npm ci
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe backend\app.py
+```
+
+In a second PowerShell window in the project directory, run `npm run dev -- --host 127.0.0.1 --port 5175 --strictPort` and open [PharmaSense](http://127.0.0.1:5175).
+
+### Frontend and API configuration
 
 The frontend defaults to `http://127.0.0.1:7000`. Set `VITE_API_BASE_URL` before starting Vite or building to use a different API origin. Configure `PHARMASENSE_CORS_ORIGINS` on the API as a comma-separated list of allowed frontend origins. For a production build, serve `dist/` with an `index.html` fallback for application routes. Run Flask with a WSGI server and supply the same database path and signing key.
 

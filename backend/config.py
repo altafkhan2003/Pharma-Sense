@@ -6,12 +6,24 @@ import secrets
 BASE_DIR = Path(__file__).resolve().parent
 
 
+def default_database():
+    legacy = BASE_DIR / "database" / "pharmasense.sqlite3"
+    if legacy.exists():
+        return legacy
+    if os.name == "nt":
+        data_home = Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        return data_home / "PharmaSense" / "pharmasense.sqlite3"
+    data_home = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return data_home / "pharmasense" / "pharmasense.sqlite3"
+
+
 class Config:
     SECRET_KEY = os.getenv("PHARMASENSE_SECRET_KEY") or secrets.token_hex(32)
     DATABASE = os.getenv(
         "PHARMASENSE_DATABASE",
-        str(BASE_DIR / "database" / "pharmasense.sqlite3"),
+        str(default_database()),
     )
+    AUTO_INITIALIZE_DATABASE = os.getenv("PHARMASENSE_AUTO_INITIALIZE_DATABASE", "true").lower() == "true"
     AUTH_TOKEN_MAX_AGE_SECONDS = int(os.getenv("PHARMASENSE_TOKEN_TTL", "43200"))
     CORS_ORIGINS = [
         value.strip()

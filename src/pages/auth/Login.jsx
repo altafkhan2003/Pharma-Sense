@@ -203,6 +203,7 @@ export function Login({ embedded = false, embeddedError } = {}) {
   const [error, setError] = useState(
     embeddedError || loc.state?.sessionError || "",
   );
+  const setupMessage = !embedded && loc.state?.setupMessage;
   const [recovery, setRecovery] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const requestInFlight = useRef(false);
@@ -245,6 +246,11 @@ export function Login({ embedded = false, embeddedError } = {}) {
           <p className="mt-2 text-sm text-slate-600">
             Sign in to manage your pharmacy.
           </p>
+          {setupMessage && (
+            <p role="status" className="mt-3 text-sm text-slate-700">
+              {setupMessage}
+            </p>
+          )}
           <form onSubmit={submit} className="mt-5 space-y-4">
             <Field
               icon={Mail}

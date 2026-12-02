@@ -1,32 +1,16 @@
 """Owner-only store account administration."""
 import json
-import re
 from flask import Blueprint
-from werkzeug.security import generate_password_hash
 
 from functions import auth_functions
 from functions.errors import InvalidDataError
 from functions.permissions import PERMISSIONS
 from .common import (
-    api_endpoint, current_user_id, get_json_object, optional_string, owner_required,
-    pagination_args, query_text, required_string, success,
+    account_email, api_endpoint, current_user_id, get_json_object, optional_string,
+    owner_required, pagination_args, password_hash, query_text, required_string, success,
 )
 
 bp = Blueprint("users", __name__, url_prefix="/api/users")
-
-
-def account_email(data):
-    email = required_string(data, "email", "Email", 254).lower()
-    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
-        raise InvalidDataError("Enter a valid email address.")
-    return email
-
-
-def password_hash(data):
-    password = data.get("password")
-    if not isinstance(password, str) or not password.strip() or not 6 <= len(password) <= 256:
-        raise InvalidDataError("Use a password of 6–256 characters.")
-    return generate_password_hash(password)
 
 
 def permissions(data):
@@ -50,7 +34,7 @@ def list_users():
 def create_user():
     data = get_json_object()
     if data.get("role", "staff") != "staff":
-        raise InvalidDataError("Create staff accounts here. Use the CLI to provision an owner.")
+        raise InvalidDataError("Only staff accounts can be added here.")
     result = auth_functions.create_user(
         required_string(data, "fullName", "Name", 120), account_email(data), password_hash(data),
         optional_string(data, "phone", 30), "staff",

@@ -5,6 +5,7 @@ import sqlite3
 from datetime import date
 from flask import current_app, g, jsonify, request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from werkzeug.security import generate_password_hash
 from functions.permissions import effective_permissions
 from database.db import DatabaseUnavailable
 
@@ -56,6 +57,20 @@ def optional_string(data, key, max_length=1000):
     if len(value) > max_length:
         raise InvalidDataError(f"{key} must be {max_length} characters or fewer.")
     return value or None
+
+
+def account_email(data):
+    email = required_string(data, "email", "Email", 254).lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise InvalidDataError("Enter a valid email address.")
+    return email
+
+
+def password_hash(data, minimum=6):
+    password = data.get("password")
+    if not isinstance(password, str) or not password.strip() or not minimum <= len(password) <= 256:
+        raise InvalidDataError(f"Use a password of {minimum}–256 characters.")
+    return generate_password_hash(password)
 
 
 def whole_number(value, label, minimum, maximum):

@@ -1,7 +1,9 @@
 """Shared SQLite connection helpers used by the database-function layer."""
 from contextlib import contextmanager
+from pathlib import Path
 import sqlite3
 from flask import current_app, g
+from .initialize import BUNDLED_CATALOGUE, initialize
 from .migrations import check_schema, open_existing
 
 
@@ -20,11 +22,20 @@ def get_db_connection() -> sqlite3.Connection:
     if "pharmasense_db" not in g:
         connection = None
         try:
-            connection = open_existing(current_app.config["DATABASE"])
+            config = current_app.config
+            path = Path(config["DATABASE"])
+            if config["AUTO_INITIALIZE_DATABASE"] and not path.exists():
+                try:
+                    initialize(path, BUNDLED_CATALOGUE)
+                except FileExistsError:
+                    # Another worker may have published the initialized store.
+                    pass
+            connection = open_existing(path)
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("PRAGMA busy_timeout = 5000")
             check_schema(connection)
+            config["AUTO_INITIALIZE_DATABASE"] = False
         except (OSError, sqlite3.Error) as error:
             if connection is not None:
                 connection.close()

@@ -77,8 +77,10 @@ describe("Flask authentication", () => {
     expect(accessToken()).toBeNull();
   });
 
-  it("exposes sign-in without links or forms for public registration", () => {
-    const fetch = vi.fn();
+  it("exposes sign-in without links or forms for public registration after setup", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(success({ setupRequired: false }));
     vi.stubGlobal("fetch", fetch);
     render(
       <MemoryRouter initialEntries={["/register"]}>
@@ -91,14 +93,74 @@ describe("Flask authentication", () => {
     expect(
       screen.queryByRole("button", { name: /create account/i }),
     ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("link", { name: "Login to Dashboard" }));
+    fireEvent.click(
+      await screen.findByRole("link", { name: "Login to Dashboard" }),
+    );
     expect(
       screen.getByRole("button", { name: "Login to Dashboard" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("link", { name: /register/i }),
     ).not.toBeInTheDocument();
-    expect(fetch).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][0]).toMatch(/\/api\/auth\/setup$/);
+  });
+
+  it("prompts for an administrator at first launch and switches to sign-in after creation", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        success({ setupRequired: true, setupAvailable: true }),
+      )
+      .mockResolvedValueOnce(success({ setupRequired: false }));
+    vi.stubGlobal("fetch", fetch);
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    const submit = await screen.findByRole("button", {
+      name: "Create administrator account",
+    });
+    const password = "setup-only-password";
+    const confirmation = screen.getByPlaceholderText("Confirm password", {
+      exact: true,
+    });
+    fireEvent.change(
+      screen.getByPlaceholderText("Full name", { exact: true }),
+      {
+        target: { value: user.fullName },
+      },
+    );
+    fireEvent.change(screen.getByPlaceholderText("Email", { exact: true }), {
+      target: { value: user.email },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Password", { exact: true }), {
+      target: { value: password },
+    });
+    fireEvent.change(confirmation, { target: { value: "wrong-password" } });
+    fireEvent.click(submit);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The passwords do not match.",
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(confirmation, { target: { value: password } });
+    fireEvent.click(submit);
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Administrator account created.",
+    );
+    const [url, options] = fetch.mock.calls[1];
+    expect(url).toMatch(/\/api\/auth\/setup$/);
+    expect(options.method).toBe("POST");
+    expect(JSON.parse(options.body)).toEqual({
+      fullName: user.fullName,
+      email: user.email,
+      password,
+    });
   });
 
   it("resumes the same account's draft after a protected write expires", async () => {

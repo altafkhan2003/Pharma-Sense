@@ -1,8 +1,9 @@
 """Initialize a persistent catalogue database and provision accounts from the terminal."""
 import argparse
-from contextlib import closing
+from datetime import date, timedelta
 import getpass
 from pathlib import Path
+from random import Random
 import re
 import sqlite3
 
@@ -10,51 +11,47 @@ from werkzeug.security import generate_password_hash
 
 from app import create_app
 from functions.auth_functions import create_user
-from functions.errors import ConflictError
+from functions.errors import ConflictError, InvalidDataError
+from functions.inventory_functions import insert_batch, pack_size
 from database.db import DatabaseUnavailable, transaction
-from database.migrations import migrate, open_existing
+from database.initialize import SCHEMA, initialize
+from database.migrations import migrate
 
-SCHEMA = Path(__file__).resolve().parent / "database" / "schema.sql"
 
-
-def initialize(destination, source):
-    if source and not source.is_file():
-        raise SystemExit("Catalogue source does not exist.")
-    destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with destination.open("xb"):
-        destination.chmod(0o600)
-    try:
-        with closing(open_existing(destination)) as conn, conn:
-            conn.executescript(SCHEMA.read_text())
-            if source:
-                conn.execute("ATTACH DATABASE ? AS catalogue", (source.as_uri() + "?mode=ro",))
-                conn.execute("""
-                    INSERT INTO medicines (id, sku, name, brand, category, dosage_form, package_quantity,
-                        package_unit, base_unit, unit, selling_price, minimum_stock, description,
-                        hsn_code, is_active)
-                    SELECT id, sku, name, brand, category, dosage_form,
-                        CASE WHEN package_unit = 'bottle' THEN 1 ELSE package_quantity END,
-                        package_unit,
-                        CASE WHEN package_unit = 'bottle' THEN 'bottle' ELSE base_unit END,
-                        COALESCE(package_unit, unit),
-                        selling_price, minimum_stock,
-                        CASE WHEN package_unit = 'bottle' AND package_quantity IS NOT NULL
-                                 AND base_unit IS NOT NULL AND lower(base_unit) <> 'bottle'
-                            THEN trim(COALESCE(description || ' ', '') || package_quantity || ' ' || base_unit || ' per bottle')
-                            ELSE description END,
-                        hsn_code, is_active
-                    FROM catalogue.medicines
-                    WHERE NULLIF(trim(package_unit), '') IS NOT NULL
-                """)
-        migrate(destination)
-    except Exception:
-        destination.unlink()
-        raise
-
+def seed_demo_stock(database, seed):
+    application = create_app({"DATABASE": str(database), "AUTO_INITIALIZE_DATABASE": False})
+    random = Random(seed)
+    today = date.today()
+    opened_on = today - timedelta(days=120)
+    expiry_ranges = ((-90, -1), (0, 30), (31, 365))
+    with application.app_context(), transaction() as connection:
+        if connection.execute("SELECT 1 FROM medicine_batches LIMIT 1").fetchone():
+            return 0
+        if connection.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+            raise InvalidDataError("Seed demo stock on a new demo store before provisioning accounts.")
+        medicines = connection.execute("SELECT * FROM medicines WHERE is_active = 1 ORDER BY id").fetchall()
+        if not medicines:
+            raise InvalidDataError("Initialize the demo store with a catalogue first.")
+        random.shuffle(medicines)
+        for index, medicine in enumerate(medicines):
+            minimum = medicine["minimum_stock"]
+            if index % 2 == 0 and minimum > 1:
+                quantity = random.randint(1, minimum - 1)
+            else:
+                healthy = max(1, minimum)
+                quantity = random.randint(healthy, healthy + 24)
+            days_to_expiry = random.randint(*expiry_ranges[index % len(expiry_ranges)])
+            insert_batch(connection, medicine, {
+                "batchNumber": f"DEMO-{medicine['id']}",
+                "expiryDate": (today + timedelta(days=days_to_expiry)).isoformat(),
+                "quantityOnHand": quantity,
+                "stockInBaseUnits": quantity * pack_size(medicine),
+            }, None, opened_on=opened_on)
+    return len(medicines)
 
 
 def seed_demo_users(database):
-    application = create_app({"DATABASE": str(database)})
+    application = create_app({"DATABASE": str(database), "AUTO_INITIALIZE_DATABASE": False})
     with application.app_context():
         with transaction() as connection:
             count = 0
@@ -80,11 +77,17 @@ def main():
     account.add_argument("--name", required=True)
     account.add_argument("--email", required=True)
     account.add_argument("--role", choices=("owner", "staff"), default="staff")
+    demo_stock = sub.add_parser("seed-demo-stock", help="Add synthetic opening stock to a fresh demo store.")
+    demo_stock.add_argument("--database", type=Path, required=True)
+    demo_stock.add_argument("--seed", type=int, default=42)
     for command in ("migrate", "seed-demo-users"):
         sub.add_parser(command).add_argument("--database", type=Path, required=True)
     args = parser.parse_args()
     if args.action == "initialize":
-        initialize(args.database.resolve(), args.catalogue.resolve() if args.catalogue else None)
+        try:
+            initialize(args.database.resolve(), args.catalogue.resolve() if args.catalogue else None)
+        except (OSError, sqlite3.Error) as error:
+            parser.error(str(error))
         print(f"Initialized {args.database}.")
         return
     if not args.database.is_file():
@@ -103,6 +106,13 @@ def main():
             parser.error(str(error))
         print(f"Created {count} demo staff account(s). Existing accounts were preserved.")
         return
+    if args.action == "seed-demo-stock":
+        try:
+            count = seed_demo_stock(args.database, args.seed)
+        except (ConflictError, DatabaseUnavailable, InvalidDataError, sqlite3.Error) as error:
+            parser.error(str(error))
+        print(f"Created {count} demo batches and opening movements." if count else "Stock batches already exist. Inventory was unchanged.")
+        return
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", args.email) or len(args.email) > 254:
         parser.error("Enter a valid email address.")
     if not 1 <= len(args.name.strip()) <= 120:
@@ -112,7 +122,7 @@ def main():
         parser.error("Use a password of 6–256 characters.")
     if password != getpass.getpass("Confirm password: "):
         parser.error("Passwords do not match.")
-    application = create_app({"DATABASE": str(args.database)})
+    application = create_app({"DATABASE": str(args.database), "AUTO_INITIALIZE_DATABASE": False})
     with application.app_context():
         try:
             user = create_user(args.name.strip(), args.email, generate_password_hash(password), None, args.role)

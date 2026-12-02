@@ -97,12 +97,12 @@ def pack_size(medicine):
     return medicine["package_quantity"] or 1
 
 
-def stock_movement(connection, batch_id, kind, delta, user_id, reference_type, reference_id, reason=None):
+def stock_movement(connection, batch_id, kind, delta, user_id, reference_type, reference_id, reason=None, *, created_at=None):
     connection.execute("""
         INSERT INTO stock_movements (medicine_batch_id, movement_type, quantity_change,
-            performed_by_user_id, reference_type, reference_id, reason)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    """, (batch_id, kind, delta, user_id, reference_type, reference_id, reason))
+            performed_by_user_id, reference_type, reference_id, reason, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now', 'localtime')))
+    """, (batch_id, kind, delta, user_id, reference_type, reference_id, reason, created_at))
 
 
 def require_medicine(connection, medicine_id, active=True):
@@ -112,11 +112,14 @@ def require_medicine(connection, medicine_id, active=True):
     return row
 
 
-def insert_batch(connection, medicine, payload, user_id):
+def insert_batch(connection, medicine, payload, user_id, *, opened_on=None):
+    # The demo seeder can simulate stock that was opened before it expired.
+    opening_day = opened_on.isoformat() if opened_on else day()
+    opened_at = f"{opening_day} 00:00:00" if opened_on else None
     packs, units = payload["quantityOnHand"], payload["stockInBaseUnits"]
     if packs and not medicine["package_unit"]:
         raise InvalidDataError("Set the package unit before adding stock.")
-    if packs and payload["expiryDate"] < day():
+    if packs and payload["expiryDate"] < opening_day:
         raise InvalidDataError("Opening stock cannot have an expired batch.")
     if not 0 <= units <= MAX_STOCK or packs * pack_size(medicine) != units:
         raise InvalidDataError("Opening stock must contain whole packs with matching base units.")
@@ -126,16 +129,19 @@ def insert_batch(connection, medicine, payload, user_id):
     try:
         cursor = connection.execute("""
             INSERT INTO medicine_batches (medicine_id, batch_number, expiry_date, quantity_on_hand,
-               stock_in_base_units, purchase_price, purchase_price_per_pack, mrp, supplier_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+               stock_in_base_units, purchase_price, purchase_price_per_pack, mrp, supplier_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now', 'localtime')))
         """, (medicine["id"], payload["batchNumber"], payload["expiryDate"], packs, units,
-              payload.get("purchasePrice"), payload.get("purchasePricePerPack"), payload.get("mrp"), supplier_id))
+              payload.get("purchasePrice"), payload.get("purchasePricePerPack"), payload.get("mrp"), supplier_id, opened_at))
     except sqlite3.IntegrityError as error:
         if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
             raise
         raise ConflictError("This batch number and expiry already exist for the medicine.") from error
     if units:
-        stock_movement(connection, cursor.lastrowid, "opening", units, user_id, "medicine", medicine["id"])
+        stock_movement(
+            connection, cursor.lastrowid, "opening", units, user_id, "medicine", medicine["id"],
+            "Demo opening stock" if opened_on else None, created_at=opened_at,
+        )
     return cursor.lastrowid
 
 

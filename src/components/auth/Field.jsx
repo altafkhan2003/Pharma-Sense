@@ -9,6 +9,9 @@ export function Field({
   placeholder,
   name,
   required = true,
+  autoComplete,
+  minLength,
+  maxLength,
 }) {
   const id = useId();
   const [shown, setShown] = useState(false);
@@ -29,8 +32,15 @@ export function Field({
         id={id}
         name={name}
         autoComplete={
-          pass ? "current-password" : name === "email" ? "username" : undefined
+          autoComplete ??
+          (pass
+            ? "current-password"
+            : name === "email"
+              ? "username"
+              : undefined)
         }
+        minLength={minLength}
+        maxLength={maxLength}
         type={pass ? (shown ? "text" : "password") : type}
         value={value}
         onChange={onChange}

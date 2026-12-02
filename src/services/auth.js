@@ -1,5 +1,17 @@
 import { ApiError, apiRequest, setAccessToken } from "./api";
 
+export function setupStatus(signal) {
+  return apiRequest("/auth/setup", { signal, protectedRequest: false });
+}
+
+export function createAdministrator(details) {
+  return apiRequest("/auth/setup", {
+    method: "POST",
+    body: details,
+    protectedRequest: false,
+  });
+}
+
 export async function login(email, password) {
   const result = await apiRequest("/auth/login", {
     method: "POST",

@@ -9,6 +9,10 @@ class ConflictError(ValueError):
     pass
 
 
+class OwnerAlreadyExists(ConflictError):
+    pass
+
+
 class InvalidDataError(ValueError):
     pass
 

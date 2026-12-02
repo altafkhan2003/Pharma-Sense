@@ -4,7 +4,7 @@ import json
 import sqlite3
 
 from database.db import get_db_connection, row_to_dict, transaction
-from .errors import ConflictError, RecordNotFound
+from .errors import ConflictError, OwnerAlreadyExists, RecordNotFound
 from .permissions import effective_permissions
 from .records import page
 
@@ -20,8 +20,15 @@ def public_user(user):
     }
 
 
+def owner_exists(connection=None):
+    connection = connection or get_db_connection()
+    return connection.execute("SELECT 1 FROM users WHERE role = 'owner' LIMIT 1").fetchone() is not None
+
+
 def create_user(full_name, email, password_hash, phone, role="owner", permissions=None, creator=None):
     with transaction() as connection:
+        if role == "owner" and owner_exists(connection):
+            raise OwnerAlreadyExists("An administrator account already exists. Sign in to continue.")
         check_email(connection, email)
         try:
             cursor = connection.execute("""

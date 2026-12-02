@@ -2,21 +2,67 @@
 from datetime import datetime, timezone
 import hashlib
 import hmac
+from ipaddress import ip_address
 import re
 import secrets
 
-from flask import Blueprint, current_app, g
+from flask import Blueprint, current_app, g, request
+from werkzeug.sansio.utils import host_is_trusted
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from functions import auth_functions
-from functions.errors import InvalidDataError
+from functions.errors import InvalidDataError, OwnerAlreadyExists
 import email_service
 from .common import (
-    api_endpoint, auth_required, failure, get_json_object, make_access_token,
-    required_string, success,
+    account_email, api_endpoint, auth_required, failure, get_json_object, make_access_token,
+    password_hash, required_string, success,
 )
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
+
+
+def local_setup_request():
+    try:
+        local_client = ip_address(request.remote_addr or "").is_loopback
+    except ValueError:
+        return False
+    origin = request.headers.get("Origin")
+    return (
+        local_client
+        and host_is_trusted(request.host, ("localhost", "127.0.0.1", "[::1]"))
+        and (origin is None or origin == request.host_url.rstrip("/")
+             or origin in current_app.config["CORS_ORIGINS"])
+    )
+
+
+@bp.get("/setup")
+@api_endpoint
+def setup_status():
+    response, status = success({
+        "setupRequired": not auth_functions.owner_exists(),
+        "setupAvailable": local_setup_request(),
+    })
+    response.cache_control.no_store = True
+    return response, status
+
+
+@bp.post("/setup")
+@api_endpoint
+def setup_owner():
+    if not local_setup_request():
+        return failure("LOCAL_SETUP_REQUIRED", "Open PharmaSense on the computer running it to create the administrator.", 403)
+    if auth_functions.owner_exists():
+        return failure("SETUP_COMPLETE", "An administrator account already exists. Sign in to continue.", 409)
+
+    data = get_json_object()
+    try:
+        auth_functions.create_user(
+            required_string(data, "fullName", "Name", 120),
+            account_email(data), password_hash(data, minimum=8), None, "owner",
+        )
+    except OwnerAlreadyExists as error:
+        return failure("SETUP_COMPLETE", str(error), 409)
+    return success({"setupRequired": False}, 201, "Administrator account created.")
 
 
 def _otp_digest(email, otp):
@@ -58,9 +104,7 @@ def login():
 @api_endpoint
 def request_password_reset():
     data = get_json_object()
-    email = required_string(data, "email", "Email", 254).lower()
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-        raise InvalidDataError("Enter a valid email address.")
+    email = account_email(data)
 
     # Always return the same response to avoid revealing which emails have accounts.
     user = auth_functions.get_user_by_email(email)

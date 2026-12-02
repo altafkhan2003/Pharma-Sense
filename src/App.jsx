@@ -4,6 +4,7 @@ import { Profile } from "./pages/app/Profile";
 import { Users } from "./pages/app/Users";
 import { OrderDetails } from "./pages/app/OrderDetails";
 import { Protected } from "./components/auth/Protected";
+import { FirstRun } from "./pages/auth/FirstRun";
 import { Landing, Login } from "./pages/AuthPages";
 import {
   Dashboard,
@@ -20,8 +21,10 @@ import {
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<Landing />} />
-      <Route path="/login" element={<Login />} />
+      <Route element={<FirstRun />}>
+        <Route path="/" element={<Landing />} />
+        <Route path="/login" element={<Login />} />
+      </Route>
       <Route element={<Protected />}>
         <Route path="/dashboard" element={<Dashboard />} />
         <Route

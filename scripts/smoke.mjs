@@ -19,13 +19,12 @@ const supplier = "Smoke Supplier";
 const serviceLogs = [];
 let browser;
 
-function manage(command, args = [], input) {
+function manage(command) {
   const result = spawnSync(
     python,
-    ["backend/manage.py", command, "--database", database, ...args],
+    ["backend/manage.py", command, "--database", database],
     {
       encoding: "utf8",
-      input,
     },
   );
   if (result.error) throw result.error;
@@ -110,25 +109,13 @@ async function csv(page, name) {
 }
 
 try {
-  manage("initialize", [
-    "--catalogue",
-    "backend/database/pharmasense_updated.db",
-  ]);
-  manage("migrate");
-  manage(
-    "provision",
-    ["--name", "Smoke Owner", "--email", ownerEmail, "--role", "owner"],
-    `${password}\n${password}\n`,
-  );
-  assert.match(manage("seed-demo-users"), /Created 4 demo/);
-  assert.match(manage("seed-demo-users"), /Created 0 demo/);
-
   const apiPort = await port();
   const webPort = await port();
   const api = `http://127.0.0.1:${apiPort}/api`;
   const web = `http://127.0.0.1:${webPort}`;
   start(python, ["backend/app.py"], {
     PHARMASENSE_DATABASE: database,
+    PHARMASENSE_AUTO_INITIALIZE_DATABASE: "true",
     PHARMASENSE_SECRET_KEY: "smoke-only-signing-key",
     PHARMASENSE_PORT: String(apiPort),
     PHARMASENSE_CORS_ORIGINS: web,
@@ -160,6 +147,32 @@ try {
     page.setDefaultTimeout(8_000);
     page.on("pageerror", (error) => clientErrors.push(error.message));
   }
+  await owner.goto(web);
+  await heading(owner, "Create administrator account").waitFor();
+  await staff.goto(`${web}/login`);
+  await heading(staff, "Create administrator account").waitFor();
+  for (const [page, email] of [
+    [owner, ownerEmail],
+    [staff, "second@example.test"],
+  ]) {
+    await page
+      .getByPlaceholder("Full name", { exact: true })
+      .fill("Smoke Owner");
+    await page.getByPlaceholder("Email", { exact: true }).fill(email);
+    await page.getByPlaceholder("Password", { exact: true }).fill(password);
+    await page
+      .getByPlaceholder("Confirm password", { exact: true })
+      .fill(password);
+  }
+  await button(owner, "Create administrator account").click();
+  await heading(owner, "Sign in").waitFor();
+  await button(staff, "Create administrator account").click();
+  await staff
+    .getByText("An administrator account already exists. Sign in to continue.")
+    .waitFor();
+  manage("migrate");
+  assert.match(manage("seed-demo-users"), /Created 4 demo/);
+  assert.match(manage("seed-demo-users"), /Created 0 demo/);
   await owner.goto(web);
   assert.equal(await link(owner, "Register").count(), 0);
   await link(owner, "Login to Dashboard").click();
