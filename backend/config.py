@@ -22,4 +22,7 @@ class Config:
         ).split(",")
         if value.strip()
     ]
+    GMAIL_USERNAME = os.getenv("PHARMASENSE_GMAIL_USERNAME", "").strip()
+    GMAIL_APP_PASSWORD = os.getenv("PHARMASENSE_GMAIL_APP_PASSWORD", "").replace(" ", "")
+    GMAIL_SENDER_NAME = os.getenv("PHARMASENSE_GMAIL_SENDER_NAME", "PharmaSense")
     JSON_SORT_KEYS = False

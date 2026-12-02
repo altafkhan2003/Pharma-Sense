@@ -1,15 +1,29 @@
-"""Registration, login and current-user endpoints."""
-from flask import Blueprint, g
-from werkzeug.security import check_password_hash
+"""Registration, login, password recovery and current-user endpoints."""
+from datetime import datetime, timezone
+import hashlib
+import hmac
+import re
+import secrets
+
+from flask import Blueprint, current_app, g
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from functions import auth_functions
 from functions.errors import InvalidDataError
+import email_service
 from .common import (
     api_endpoint, auth_required, failure, get_json_object, make_access_token,
     required_string, success,
 )
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
+
+
+def _otp_digest(email, otp):
+    """Create a keyed digest so the six-digit OTP is never stored in plain text."""
+    secret = str(current_app.config["SECRET_KEY"]).encode("utf-8")
+    message = f"password-reset:{email.lower()}:{otp}".encode("utf-8")
+    return hmac.new(secret, message, hashlib.sha256).hexdigest()
 
 
 @bp.post("/register")
@@ -38,6 +52,63 @@ def login():
         "accessToken": make_access_token(user["id"], user["session_version"]),
         "tokenType": "Bearer",
     })
+
+
+@bp.post("/password-reset/request")
+@api_endpoint
+def request_password_reset():
+    data = get_json_object()
+    email = required_string(data, "email", "Email", 254).lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise InvalidDataError("Enter a valid email address.")
+
+    # Always return the same response to avoid revealing which emails have accounts.
+    user = auth_functions.get_user_by_email(email)
+    if user and user.get("status", "active").lower() == "active":
+        otp = f"{secrets.randbelow(1_000_000):06d}"
+        otp_hash = _otp_digest(email, otp)
+        now = int(datetime.now(timezone.utc).timestamp())
+        saved = auth_functions.store_password_reset_otp(
+            email, otp_hash, now, now + 300, cooldown_seconds=60,
+        )
+        if saved:
+            try:
+                email_service.send_password_reset_otp(email, otp)
+            except Exception:
+                auth_functions.delete_password_reset_otp(email, otp_hash)
+                current_app.logger.exception("Gmail OTP delivery failed")
+
+    return success({
+        "message": "If this email belongs to an active PharmaSense account, check its inbox for a password reset code."
+    })
+
+
+@bp.post("/password-reset/confirm")
+@api_endpoint
+def confirm_password_reset():
+    data = get_json_object()
+    email = required_string(data, "email", "Email", 254).lower()
+    otp = required_string(data, "otp", "OTP", 6)
+    new_password = required_string(data, "newPassword", "New password", 256)
+    if not re.fullmatch(r"\d{6}", otp):
+        raise InvalidDataError("Enter the 6-digit code sent to your email.")
+    if len(new_password) < 8:
+        raise InvalidDataError("New password must contain at least 8 characters.")
+
+    result = auth_functions.complete_password_reset(
+        email,
+        _otp_digest(email, otp),
+        generate_password_hash(new_password),
+        int(datetime.now(timezone.utc).timestamp()),
+        max_attempts=5,
+    )
+    if result == "success":
+        return success({"message": "Password updated. You can now sign in with your new password."})
+    if result == "expired":
+        return failure("OTP_EXPIRED", "That code has expired. Request a new code.", 400)
+    if result == "locked":
+        return failure("OTP_ATTEMPTS_EXCEEDED", "Too many incorrect codes. Request a new code.", 429)
+    return failure("INVALID_OTP", "The code is incorrect or no longer valid.", 400)
 
 
 @bp.get("/me")

@@ -16,6 +16,22 @@ export async function login(email, password) {
   return result.user;
 }
 
+export function requestPasswordResetOTP(email) {
+  return apiRequest("/auth/password-reset/request", {
+    method: "POST",
+    body: { email: email.trim().toLowerCase() },
+    protectedRequest: false,
+  });
+}
+
+export function confirmPasswordResetOTP(email, otp, newPassword) {
+  return apiRequest("/auth/password-reset/confirm", {
+    method: "POST",
+    body: { email: email.trim().toLowerCase(), otp: otp.trim(), newPassword },
+    protectedRequest: false,
+  });
+}
+
 export function currentUser(signal) {
   return apiRequest("/auth/me", { signal });
 }

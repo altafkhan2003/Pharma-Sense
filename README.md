@@ -51,7 +51,7 @@ PYTHON
 "$PHARMASENSE_PYTHON" backend/manage.py migrate --database "$PHARMASENSE_DATABASE"
 ```
 
-The migration is repeatable and adds account permissions, session revisions, receipt history, and a record of completed write operations. Existing accounts, medicine and batch IDs, invoices, orders, and stock movements are preserved. Existing staff keep their default access until an owner changes it. Earlier receipts are shown through recorded stock movements where available. Fresh databases are initialized at the current schema version.
+The migration is repeatable and adds account permissions, session revisions, receipt history, a record of completed write operations, and password-reset code storage. Existing accounts, medicine and batch IDs, invoices, orders, and stock movements are preserved. Existing staff keep their default access until an owner changes it. Earlier receipts are shown through recorded stock movements where available. Fresh databases are initialized at the current schema version.
 
 ## Provision the first owner
 
@@ -64,6 +64,10 @@ The migration is repeatable and adds account permissions, session revisions, rec
 The CLI prompts for a password of 6–256 characters. After signing in, use **Users** to add staff, review the default permissions before saving, edit accounts, reset passwords, or deactivate accounts. Resetting a password or deactivating a user revokes existing sessions. Deactivation preserves attribution on invoices, purchase orders, and stock movements. The last active owner cannot be deactivated.
 
 Owners have full access and can edit the store profile. Reports and CSV downloads require the report permission and access to the corresponding area. Receiving requires purchase order viewing and receiving permissions. Catalogue changes and stock adjustments require inventory viewing and the corresponding action permission. Opening stock also requires stock adjustment permission. Staff who can create sales or orders can use the catalogue and supplier lookups needed for those operations.
+
+### Email password recovery
+
+To enable password reset codes, configure the API mail sender as described in [GMAIL_OTP_SETUP.txt](GMAIL_OTP_SETUP.txt). Store the mail credentials outside Git. The owner can still reset staff passwords in **Users**.
 
 ### Optional demo accounts
 

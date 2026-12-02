@@ -1,4 +1,5 @@
 """Store accounts, permissions and session revocation."""
+import hmac
 import json
 import sqlite3
 
@@ -97,4 +98,111 @@ def update_user(user_id, changes):
             if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
                 raise
             raise ConflictError("An account already exists for this email.") from error
+        if status_changed or {"email", "password_hash"} & changes.keys():
+            connection.execute("DELETE FROM password_reset_otps WHERE email = ?", (user["email"],))
         return public_user(connection.execute(f"SELECT {PUBLIC_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone())
+
+
+# Password-reset OTP helpers. These functions own all SQL for this feature.
+def store_password_reset_otp(email, otp_hash, now, expires_at, cooldown_seconds=60):
+    """Store a new OTP unless the same address requested one too recently."""
+    normalized_email = email.strip().lower()
+    with transaction() as connection:
+        user = connection.execute(
+            "SELECT 1 FROM users WHERE email = ? COLLATE NOCASE AND lower(status) = 'active' LIMIT 1",
+            (normalized_email,),
+        ).fetchone()
+        if user is None:
+            return False
+
+        previous = connection.execute(
+            "SELECT created_at FROM password_reset_otps WHERE email = ? COLLATE NOCASE",
+            (normalized_email,),
+        ).fetchone()
+        if previous and int(previous["created_at"]) > now - cooldown_seconds:
+            return False
+
+        connection.execute("""
+            INSERT INTO password_reset_otps (email, otp_hash, expires_at, attempts, created_at)
+            VALUES (?, ?, ?, 0, ?)
+            ON CONFLICT(email) DO UPDATE SET
+                otp_hash = excluded.otp_hash,
+                expires_at = excluded.expires_at,
+                attempts = 0,
+                created_at = excluded.created_at
+        """, (normalized_email, otp_hash, expires_at, now))
+    return True
+
+
+def delete_password_reset_otp(email, otp_hash):
+    """Remove a just-created code if Gmail delivery failed."""
+    with transaction() as connection:
+        connection.execute(
+            "DELETE FROM password_reset_otps WHERE email = ? COLLATE NOCASE AND otp_hash = ?",
+            (email.strip().lower(), otp_hash),
+        )
+
+
+def complete_password_reset(email, otp_hash, password_hash, now, max_attempts=5):
+    """Validate and consume an OTP, then change the password atomically."""
+    normalized_email = email.strip().lower()
+    with transaction() as connection:
+        otp_row = connection.execute("""
+            SELECT otp_hash, expires_at, attempts
+            FROM password_reset_otps
+            WHERE email = ? COLLATE NOCASE
+        """, (normalized_email,)).fetchone()
+        if otp_row is None:
+            return "invalid"
+
+        if int(otp_row["expires_at"]) <= now:
+            connection.execute(
+                "DELETE FROM password_reset_otps WHERE email = ? COLLATE NOCASE",
+                (normalized_email,),
+            )
+            return "expired"
+
+        attempts = int(otp_row["attempts"])
+        if attempts >= max_attempts:
+            connection.execute(
+                "DELETE FROM password_reset_otps WHERE email = ? COLLATE NOCASE",
+                (normalized_email,),
+            )
+            return "locked"
+
+        if not hmac.compare_digest(str(otp_row["otp_hash"]), str(otp_hash)):
+            attempts += 1
+            if attempts >= max_attempts:
+                connection.execute(
+                    "DELETE FROM password_reset_otps WHERE email = ? COLLATE NOCASE",
+                    (normalized_email,),
+                )
+                return "locked"
+            connection.execute(
+                "UPDATE password_reset_otps SET attempts = ? WHERE email = ? COLLATE NOCASE",
+                (attempts, normalized_email),
+            )
+            return "invalid"
+
+        user = connection.execute(
+            "SELECT id FROM users WHERE email = ? COLLATE NOCASE AND lower(status) = 'active' LIMIT 1",
+            (normalized_email,),
+        ).fetchone()
+        if user is None:
+            connection.execute(
+                "DELETE FROM password_reset_otps WHERE email = ? COLLATE NOCASE",
+                (normalized_email,),
+            )
+            return "invalid"
+
+        connection.execute("""
+            UPDATE users
+            SET password_hash = ?, session_version = session_version + 1,
+                updated_at = datetime('now', 'localtime')
+            WHERE id = ?
+        """, (password_hash, user["id"]))
+        connection.execute(
+            "DELETE FROM password_reset_otps WHERE email = ? COLLATE NOCASE",
+            (normalized_email,),
+        )
+    return "success"
