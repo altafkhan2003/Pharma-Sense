@@ -5,7 +5,7 @@ export function ApiFeedback({ request, loadingText = "Loading…" }) {
     return (
       <div
         role="alert"
-        className="my-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-700"
+        className="my-3 flex flex-wrap items-center justify-between gap-2 rounded border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
       >
         <span>{errorText(request.error)}</span>
         <button
@@ -19,7 +19,8 @@ export function ApiFeedback({ request, loadingText = "Loading…" }) {
     );
   }
   return request.loading ? (
-    <p role="status" className="p-3 text-sm text-slate-500">
+    <p role="status" className="loading-state">
+      <span className="loading-spinner" aria-hidden="true" />
       {loadingText}
     </p>
   ) : null;
@@ -39,7 +40,7 @@ export function Pagination({ request }) {
   return (
     <nav
       aria-label="Results pages"
-      className="flex flex-wrap items-center gap-3 border-t p-4 text-sm text-slate-500"
+      className="flex flex-wrap items-center gap-2 border-t px-3 py-2 text-sm text-slate-500"
     >
       <span>
         {items.length
@@ -55,6 +56,12 @@ export function Pagination({ request }) {
       >
         Previous
       </button>
+      <span
+        aria-current="page"
+        className="rounded border border-brand-100 bg-brand-50 px-2 py-1 text-brand-700"
+      >
+        {page}
+      </span>
       <button
         type="button"
         className="btn-secondary"

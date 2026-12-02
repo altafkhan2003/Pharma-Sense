@@ -1,6 +1,10 @@
 import { Navigate, Route, Routes } from "react-router-dom";
+import { RequirePage } from "./components/auth/RequirePage";
+import { Profile } from "./pages/app/Profile";
+import { Users } from "./pages/app/Users";
+import { OrderDetails } from "./pages/app/OrderDetails";
 import { Protected } from "./components/auth/Protected";
-import { Landing, Login, Register } from "./pages/AuthPages";
+import { Landing, Login } from "./pages/AuthPages";
 import {
   Dashboard,
   Stock,
@@ -18,17 +22,89 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
-      <Route path="/register" element={<Register />} />
       <Route element={<Protected />}>
         <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/stock" element={<Stock />} />
-        <Route path="/stock/:medicineId" element={<MedicineDetails />} />
-        <Route path="/expiry" element={<Expiry />} />
-        <Route path="/sales" element={<Sales />} />
-        <Route path="/sales/:invoiceId" element={<InvoiceDetails />} />
-        <Route path="/orders" element={<Orders />} />
-        <Route path="/suppliers" element={<Suppliers />} />
-        <Route path="/reports" element={<Reports />} />
+        <Route
+          path="/stock"
+          element={
+            <RequirePage page="stock">
+              <Stock />
+            </RequirePage>
+          }
+        />
+        <Route
+          path="/stock/:medicineId"
+          element={
+            <RequirePage page="stock">
+              <MedicineDetails />
+            </RequirePage>
+          }
+        />
+        <Route
+          path="/expiry"
+          element={
+            <RequirePage page="expiry">
+              <Expiry />
+            </RequirePage>
+          }
+        />
+        <Route
+          path="/sales"
+          element={
+            <RequirePage page="sales">
+              <Sales />
+            </RequirePage>
+          }
+        />
+        <Route
+          path="/sales/:invoiceId"
+          element={
+            <RequirePage page="invoice">
+              <InvoiceDetails />
+            </RequirePage>
+          }
+        />
+        <Route
+          path="/orders"
+          element={
+            <RequirePage page="orders">
+              <Orders />
+            </RequirePage>
+          }
+        />
+        <Route
+          path="/suppliers"
+          element={
+            <RequirePage page="suppliers">
+              <Suppliers />
+            </RequirePage>
+          }
+        />
+        <Route
+          path="/reports"
+          element={
+            <RequirePage page="reports">
+              <Reports />
+            </RequirePage>
+          }
+        />
+        <Route
+          path="/orders/:orderId"
+          element={
+            <RequirePage page="order">
+              <OrderDetails />
+            </RequirePage>
+          }
+        />
+        <Route
+          path="/users"
+          element={
+            <RequirePage page="users">
+              <Users />
+            </RequirePage>
+          }
+        />
+        <Route path="/profile" element={<Profile />} />
         <Route path="/settings" element={<Settings />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

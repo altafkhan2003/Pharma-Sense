@@ -1,9 +1,14 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { MedicineModal } from "../components/app/MedicineModal";
 import { OrderModal } from "../components/app/OrderModal";
 import { Sales } from "../pages/app/Sales";
+
+vi.mock("../components/auth/Protected", async (importOriginal) => ({
+  ...(await importOriginal()),
+  useCurrentUser: () => ({ id: 1, role: "owner" }),
+}));
 
 const medicine = {
   id: 72,
@@ -147,7 +152,7 @@ it("preserves a rejected sale and shows the server's saved invoice after a succe
           )
         : success(invoice);
     }
-    if (url.includes("/medicines"))
+    if (url.includes("/sales/catalogue"))
       return success({ items: [medicine], total: 1 });
     return success({
       items: postCount > 1 ? [invoice] : [],
@@ -156,9 +161,9 @@ it("preserves a rejected sale and shows the server's saved invoice after a succe
   });
   vi.stubGlobal("fetch", fetch);
   render(
-    <MemoryRouter>
-      <Sales />
-    </MemoryRouter>,
+    <RouterProvider
+      router={createMemoryRouter([{ path: "/", element: <Sales /> }])}
+    />,
   );
   change(screen.getByLabelText("Customer name"), invoice.customerName);
   change(
@@ -183,10 +188,46 @@ it("preserves a rejected sale and shows the server's saved invoice after a succe
   );
   expect(writes).toHaveLength(2);
   expect(writes.every(([url]) => url.endsWith("/api/sales"))).toBe(true);
+  expect(writes[0][1].headers["Idempotency-Key"]).toMatch(/^[a-f0-9]{32}$/);
+  expect(writes[1][1].headers["Idempotency-Key"]).toBe(
+    writes[0][1].headers["Idempotency-Key"],
+  );
   expect(JSON.parse(writes[0][1].body)).toEqual({
     customerName: invoice.customerName,
     customerPhone: "",
     paymentMethod: "Cash",
     items: [{ medicineId: 72, quantity: 1 }],
   });
+});
+
+it("removes the selected sale line even when it contains 100 packs", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url) =>
+      success(
+        url.includes("/sales/catalogue")
+          ? { items: [{ ...medicine, quantityOnHand: 105 }], total: 1 }
+          : { items: [], total: 0 },
+      ),
+    ),
+  );
+  render(
+    <RouterProvider
+      router={createMemoryRouter([{ path: "/", element: <Sales /> }])}
+    />,
+  );
+  change(
+    screen.getByRole("textbox", { name: "Search medicines for sale" }),
+    "Test",
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /Test medicine/ }));
+  const increase = screen.getByRole("button", {
+    name: "Increase Test medicine quantity",
+  });
+  for (let pack = 1; pack < 100; pack++) fireEvent.click(increase);
+  fireEvent.click(screen.getByRole("button", { name: "Remove Test medicine" }));
+  expect(
+    screen.queryByRole("button", { name: "Remove Test medicine" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Complete Sale" })).toBeDisabled();
 });

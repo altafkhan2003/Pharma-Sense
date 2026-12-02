@@ -1,12 +1,36 @@
-"""Store-profile settings database-function contracts."""
-from .errors import DataLayerNotImplemented
+"""Single-store profile configuration."""
+import re
+
+from database.db import get_db_connection, transaction
+from .errors import InvalidDataError
+from .records import dto
+
+FIELDS = {
+    "storeName": "store_name", "ownerName": "owner_name", "licenseNumber": "license_number",
+    "gstin": "gstin", "address": "address", "phone": "phone", "email": "email",
+    "invoicePrefix": "invoice_prefix", "logoPath": "logo_path",
+}
 
 
 def get_store_settings():
-    """Return the single store profile row; return safe defaults when the table is empty."""
-    raise DataLayerNotImplemented("Implement get_store_settings() using store_settings.")
+    saved = dto(get_db_connection().execute("SELECT * FROM store_settings ORDER BY id LIMIT 1").fetchone())
+    return saved or {"storeName": "PharmaSense", "invoicePrefix": "INV"}
 
 
-def update_store_settings(payload: dict):
-    """Update or insert the single store profile row; return the saved DTO."""
-    raise DataLayerNotImplemented("Implement update_store_settings() using store_settings.")
+def update_store_settings(payload):
+    with transaction() as conn:
+        current = get_store_settings()
+        prefix = payload.get("invoicePrefix") or current["invoicePrefix"]
+        if not re.fullmatch(r"[A-Za-z0-9-]{1,10}", prefix):
+            raise InvalidDataError("Invoice prefix must contain only letters, digits, and hyphens.")
+        values = {**payload, "invoicePrefix": prefix, "storeName": payload.get("storeName") or current["storeName"]}
+        fields = tuple(FIELDS[key] for key in values)
+        params = tuple(values.values())
+        if "id" in current:
+            conn.execute(
+                f"UPDATE store_settings SET {', '.join(f'{field}=?' for field in fields)}, updated_at=datetime('now') WHERE id=?",
+                (*params, current["id"]),
+            )
+        else:
+            conn.execute(f"INSERT INTO store_settings ({','.join(fields)}) VALUES ({','.join('?' for _ in fields)})", params)
+        return get_store_settings()

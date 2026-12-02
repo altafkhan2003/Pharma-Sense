@@ -2,13 +2,30 @@ import { useState } from "react";
 import { ArrowLeft, Boxes } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { PageHeading } from "../../components/AppShell";
-import { Layout, inventoryTone, money } from "../../components/app/PageLayout";
-import { useApiData } from "../../hooks/useApiData";
+import {
+  Layout,
+  Table,
+  InventoryStatuses,
+  money,
+} from "../../components/app/PageLayout";
+import { StockAdjustmentDialog } from "../../components/app/StockAdjustmentDialog";
+import { useCurrentUser } from "../../components/auth/Protected";
+import { can } from "../../services/permissions";
+import { useApiData, useApiPage } from "../../hooks/useApiData";
 import { MedicineMaintenanceDialog } from "../../components/app/MedicineMaintenanceDialog";
-import { ApiFeedback } from "../../components/app/ApiFeedback";
-import { displayDate, medicineView, recordPath } from "../../services/records";
+import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
+import {
+  displayDate,
+  medicineView,
+  recordPath,
+  statusLabel,
+} from "../../services/records";
 
 export function MedicineDetails() {
+  const user = useCurrentUser();
+  const canChange = can(user, "inventory.change");
+  const canAdjust = can(user, "stock.adjust");
+  const [adjusting, setAdjusting] = useState(null);
   const [mode, setMode] = useState(null);
   const [feedback, setFeedback] = useState("");
   const { medicineId } = useParams();
@@ -16,6 +33,16 @@ export function MedicineDetails() {
   const path = recordPath("medicines", medicineId);
   const request = useApiData(path);
   const batches = useApiData(request.data ? `${path}/batches` : null);
+  const movements = useApiPage(
+    request.data ? "/stock/movements" : null,
+    { medicineId },
+    10,
+  );
+  function refresh() {
+    request.refresh();
+    batches.refresh();
+    movements.refresh();
+  }
   const medicine = request.data ? medicineView(request.data) : null;
   const back = (
     <button className="btn-secondary" onClick={() => navigate("/stock")}>
@@ -49,14 +76,21 @@ export function MedicineDetails() {
           {feedback}
         </p>
       )}
-      <div className="mb-4 flex flex-wrap gap-2">
-        <button className="btn-secondary" onClick={() => setMode("catalogue")}>
-          Edit catalogue entry
-        </button>
-        <button className="btn-primary" onClick={() => setMode("batch")}>
-          Add batch
-        </button>
-      </div>
+      {canChange && (
+        <div className="mb-4 flex flex-wrap gap-2">
+          <button
+            className="btn-secondary"
+            onClick={() => setMode("catalogue")}
+          >
+            Edit catalogue entry
+          </button>
+          {Boolean(medicine.isActive) && (
+            <button className="btn-primary" onClick={() => setMode("batch")}>
+              Add batch
+            </button>
+          )}
+        </div>
+      )}
       <section className="card max-w-3xl p-6">
         <div className="flex items-center justify-between gap-4 border-b pb-5">
           <div>
@@ -65,11 +99,7 @@ export function MedicineDetails() {
             </p>
             <h2 className="mt-1 text-xl font-bold">{medicine.name}</h2>
           </div>
-          <span
-            className={`status ${inventoryTone[medicine.statusLabel] || ""}`}
-          >
-            ● {medicine.statusLabel}
-          </span>
+          <InventoryStatuses statuses={medicine.statuses} />
         </div>
         <dl className="mt-6 grid gap-5 sm:grid-cols-2">
           {[
@@ -121,8 +151,18 @@ export function MedicineDetails() {
                   <strong>{batch.batchNumber}</strong>
                   <span>Expires {displayDate(batch.expiryDate)}</span>
                   <span>
-                    {batch.quantityOnHand} {medicine.unit}
+                    {batch.quantityOnHand} packs · {batch.stockInBaseUnits}{" "}
+                    {medicine.baseUnit || medicine.unit}
                   </span>
+                  {canAdjust && Boolean(medicine.isActive) && (
+                    <button
+                      className="btn-secondary"
+                      onClick={() => setAdjusting(batch)}
+                      aria-label={`Adjust stock for batch ${batch.batchNumber}`}
+                    >
+                      Adjust stock
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -135,19 +175,95 @@ export function MedicineDetails() {
           )}
         </div>
       </section>
-      {mode && (
+      <section className="card mt-6 overflow-hidden">
+        <h2 className="p-5 font-bold">Stock movement history</h2>
+        <ApiFeedback
+          request={movements}
+          loadingText="Loading stock movements…"
+        />
+        {movements.data &&
+          (movements.items.length ? (
+            <Table>
+              <thead className="table-head">
+                <tr>
+                  {[
+                    "Batch",
+                    "Type",
+                    "Quantity change",
+                    "User",
+                    "Timestamp",
+                    "Reference",
+                    "Reason",
+                  ].map((label) => (
+                    <th key={label} scope="col" className="px-4 py-3">
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {movements.items.map((movement) => (
+                  <tr key={movement.id}>
+                    <td className="table-cell">{movement.batchNumber}</td>
+                    <td className="table-cell">
+                      {statusLabel(movement.movementType)}
+                    </td>
+                    <td className="table-cell">
+                      {movement.quantityChange > 0 ? "+" : ""}
+                      {movement.quantityChange} {movement.unit}
+                    </td>
+                    <td className="table-cell">
+                      {movement.performedBy || "—"}
+                    </td>
+                    <td className="table-cell whitespace-nowrap">
+                      {movement.createdAt}
+                    </td>
+                    <td className="table-cell">
+                      {movement.referenceNumber ||
+                        (movement.referenceType &&
+                          statusLabel(movement.referenceType)) ||
+                        "—"}
+                      {!movement.referenceNumber &&
+                        movement.referenceId != null &&
+                        ` #${movement.referenceId}`}
+                    </td>
+                    <td className="table-cell">{movement.reason || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          ) : (
+            <p className="px-5 pb-5 text-sm text-slate-500">
+              No stock movements recorded.
+            </p>
+          ))}
+        <Pagination request={movements} />
+      </section>
+      {adjusting && canAdjust && (
+        <StockAdjustmentDialog
+          batch={adjusting}
+          medicine={medicine}
+          close={() => setAdjusting(null)}
+          onSaved={() => {
+            setAdjusting(null);
+            setFeedback("Stock adjustment saved.");
+            refresh();
+          }}
+        />
+      )}
+      {mode && canChange && (
         <MedicineMaintenanceDialog
           medicine={medicine}
           path={path}
           mode={mode}
+          canAdjust={canAdjust}
           close={() => setMode(null)}
           onSaved={() => {
             setFeedback(
               mode === "catalogue" ? "Catalogue entry saved." : "Batch saved.",
             );
             setMode(null);
-            request.refresh();
-            batches.refresh();
+            refresh();
           }}
         />
       )}

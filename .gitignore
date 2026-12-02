@@ -5,3 +5,10 @@ dist
 
 # Local internal work
 /docs/
+
+# Python runtime and local store databases
+__pycache__/
+*.py[cod]
+.venv/
+backend/.env
+backend/database/pharmasense.sqlite3*

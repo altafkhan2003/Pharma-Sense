@@ -1,14 +1,15 @@
-import logo from "../../assets/images/core/logo_pharma_sense.png";
+import { AuthBrand } from "./auth/AuthBrand";
 import { useEffect, useRef, useState } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import {
   BarChart3,
   Boxes,
   CalendarClock,
-  ChevronRight,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
   FileText,
   LayoutDashboard,
-  LogOut,
   Menu,
   PackagePlus,
   Settings,
@@ -16,7 +17,8 @@ import {
   Truck,
   Users,
 } from "lucide-react";
-import { identity, logout } from "../services/auth";
+import { can, canOpen } from "../services/permissions";
+import { AccountMenu } from "./app/AccountMenu";
 import { useCurrentUser } from "./auth/Protected";
 import { GlobalSearch } from "./app/GlobalSearch";
 const links = [
@@ -27,6 +29,7 @@ const links = [
   ["/orders", PackagePlus, "Order Management"],
   ["/reports", BarChart3, "Reports"],
   ["/suppliers", Truck, "Suppliers"],
+  ["/users", Users, "Users"],
   ["/settings", Settings, "Settings"],
 ];
 export function PageHeading({
@@ -35,19 +38,52 @@ export function PageHeading({
   description,
   action,
 }) {
+  const { pathname } = useLocation();
+  const parent = links.find(([path]) => pathname.startsWith(`${path}/`));
   return (
-    <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-      <div className="flex items-center gap-3">
-        <span className="rounded-xl bg-brand-50 p-3 text-brand-600">
-          <Icon size={24} />
-        </span>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
-          <p className="mt-1 text-sm text-slate-500">{description}</p>
+    <>
+      {pathname !== "/dashboard" && (
+        <nav aria-label="Breadcrumb" className="mb-2 text-xs text-slate-600">
+          <ol className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <li>
+              <Link className="workspace-link" to="/dashboard">
+                Dashboard
+              </Link>
+            </li>
+            {parent && (
+              <li className="flex gap-2">
+                <span aria-hidden="true">/</span>
+                <Link className="workspace-link" to={parent[0]}>
+                  {parent[2]}
+                </Link>
+              </li>
+            )}
+            <li className="flex min-w-0 gap-2">
+              <span aria-hidden="true">/</span>
+              <span className="break-words" aria-current="page">
+                {title}
+              </span>
+            </li>
+          </ol>
+        </nav>
+      )}
+      <header className="page-heading">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Icon
+              size={17}
+              aria-hidden="true"
+              className="shrink-0 text-brand-600"
+            />
+            <h1 className="break-words">{title}</h1>
+          </div>
+          {description && (
+            <p className="mt-1 text-sm text-slate-600">{description}</p>
+          )}
         </div>
-      </div>
-      {action}
-    </div>
+        {action && <div className="page-actions">{action}</div>}
+      </header>
+    </>
   );
 }
 export function StatCard({
@@ -55,26 +91,35 @@ export function StatCard({
   title,
   value,
   note,
+  to,
   tone = "text-brand-600 bg-brand-50",
 }) {
+  const Card = to ? Link : "article";
   return (
-    <article className="card p-5">
-      <div className="mb-4 flex items-start justify-between">
-        <span className={`rounded-xl p-2.5 ${tone}`}>
-          <Icon size={20} />
-        </span>
+    <Card
+      to={to}
+      className={`card flex min-w-0 items-start gap-3 p-3 sm:p-4${to ? " hover:border-brand-500 hover:bg-brand-50 focus-visible:border-brand-500" : ""}`}
+    >
+      <span
+        className={`grid h-8 w-8 shrink-0 place-items-center rounded ${tone}`}
+      >
+        <Icon size={17} aria-hidden="true" />
+      </span>
+      <div className="min-w-0">
+        <p className="text-sm text-slate-600">{title}</p>
+        <strong className="block break-words text-xl tabular-nums">
+          {value}
+        </strong>
+        <small className="block text-xs text-slate-500">{note}</small>
       </div>
-      <p className="text-sm text-slate-500">{title}</p>
-      <strong className="mt-1 block text-2xl">{value}</strong>
-      <small className="mt-1 block text-slate-400">{note}</small>
-    </article>
+    </Card>
   );
 }
 export function EmptyState({ icon: Icon = FileText, title, message }) {
   return (
-    <section className="card flex min-h-80 flex-col items-center justify-center p-8 text-center">
-      <span className="mb-4 rounded-2xl bg-brand-50 p-5 text-brand-600">
-        <Icon size={34} />
+    <section className="card flex min-h-48 flex-col items-center justify-center p-8 text-center">
+      <span className="mb-4 rounded bg-brand-50 p-3 text-brand-600">
+        <Icon size={24} aria-hidden="true" />
       </span>
       <h2 className="text-xl font-bold">{title}</h2>
       <p className="mt-2 max-w-md text-slate-500">{message}</p>
@@ -83,15 +128,29 @@ export function EmptyState({ icon: Icon = FileText, title, message }) {
 }
 export function AppShell({ children }) {
   const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(
+    () => sessionStorage.getItem("pharmaSenseSidebar") === "collapsed",
+  );
   const menuButton = useRef(null);
+  function closeMenu() {
+    setOpen(false);
+    requestAnimationFrame(() => menuButton.current?.focus());
+  }
+  useEffect(() => {
+    const desktop = window.matchMedia?.("(min-width: 768px)");
+    const closeOnDesktop = (event) => {
+      if (event.matches) setOpen(false);
+    };
+    desktop?.addEventListener("change", closeOnDesktop);
+    return () => desktop?.removeEventListener("change", closeOnDesktop);
+  }, []);
   const firstNav = useRef(null);
   useEffect(() => {
     if (!open) return;
     firstNav.current?.focus();
     const escape = (event) => {
       if (event.key === "Escape") {
-        setOpen(false);
-        menuButton.current?.focus();
+        closeMenu();
       }
     };
     window.addEventListener("keydown", escape);
@@ -110,88 +169,106 @@ export function AppShell({ children }) {
       document.body.classList.remove("compact-tables");
     }
   }, []);
-  const navigate = useNavigate();
   const currentUser = useCurrentUser();
-  const user = identity(currentUser);
-  return (
-    <div className="min-h-screen lg:flex">
-      <aside
-        aria-label="Main navigation"
-        className={`${open ? "visible translate-x-0" : "invisible -translate-x-full"} fixed inset-y-0 left-0 z-30 flex w-72 flex-col bg-white p-5 shadow-xl transition-transform lg:sticky lg:top-0 lg:visible lg:h-screen lg:translate-x-0 lg:shadow-none`}
+  const searchMedicines = can(currentUser, "inventory.view");
+  const searchInvoices = can(currentUser, "sales.view");
+  function navigationLink([to, Icon, label], index) {
+    return (
+      <NavLink
+        key={to}
+        ref={index === 0 ? firstNav : undefined}
+        to={to}
+        onClick={() => setOpen(false)}
+        className="workspace-nav-item"
+        title={collapsed ? label : undefined}
       >
-        <div className="flex items-center gap-3 px-2">
-          <img src={logo} alt="Pharma Sense" className="h-10 w-10" />
-          <div>
-            <h2 className="font-bold text-brand-700">Pharma Sense</h2>
-            <p className="text-xs text-slate-400">Pharmacy Management System</p>
-          </div>
+        <Icon size={15} aria-hidden="true" />
+        <span className="workspace-nav-label">{label}</span>
+      </NavLink>
+    );
+  }
+  function toggleSidebar() {
+    sessionStorage.setItem(
+      "pharmaSenseSidebar",
+      collapsed ? "expanded" : "collapsed",
+    );
+    setCollapsed(!collapsed);
+  }
+  const SidebarToggle = collapsed ? PanelLeftOpen : PanelLeftClose;
+  return (
+    <div className="workspace">
+      <aside
+        id="main-navigation"
+        aria-label="Main navigation"
+        className="workspace-sidebar"
+        data-open={open}
+        data-collapsed={collapsed}
+      >
+        <div className="workspace-brand">
+          <Link to="/dashboard" onClick={() => setOpen(false)}>
+            <AuthBrand compact />
+          </Link>
+          <button
+            type="button"
+            className="icon-button md:hidden"
+            onClick={closeMenu}
+            aria-label="Close menu"
+          >
+            <X size={17} />
+          </button>
         </div>
-        <p className="mt-10 px-3 text-xs font-bold tracking-wider text-slate-400">
-          MAIN MENU
-        </p>
-        <nav className="mt-3 space-y-1">
-          {links.map(([to, Icon, label], i) => (
-            <div key={to}>
-              {i === 5 && <div className="my-4 border-t border-slate-100" />}
-              <NavLink
-                ref={i === 0 ? firstNav : undefined}
-                to={to}
-                onClick={() => setOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium ${isActive ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-50"}`
-                }
-              >
-                <Icon size={19} />
-                {label}
-                <ChevronRight className="ml-auto opacity-40" size={15} />
-              </NavLink>
-            </div>
-          ))}
+        <nav aria-label="Workspace pages" className="workspace-navigation">
+          {navigationLink(links[0], 0)}
+          <p className="workspace-nav-group">Modules</p>
+          {links
+            .slice(1, -1)
+            .filter(([path]) => canOpen(currentUser, path.slice(1)))
+            .map((entry) => navigationLink(entry))}
         </nav>
-        <button
-          onClick={() => {
-            logout();
-            navigate("/login");
-          }}
-          className="mt-auto flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-slate-500 hover:bg-slate-50"
-        >
-          <LogOut size={19} />
-          Log out
-        </button>
+        <div className="workspace-sidebar-footer">
+          {navigationLink(links.at(-1))}
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed}
+            className="icon-button ml-auto mt-1 hidden md:flex"
+          >
+            <SidebarToggle size={15} />
+          </button>
+        </div>
       </aside>
       {open && (
-        <button
-          onClick={() => setOpen(false)}
-          aria-label="Close menu"
-          className="fixed inset-0 z-20 bg-slate-900/30 lg:hidden"
+        <div
+          onClick={closeMenu}
+          aria-hidden="true"
+          className="fixed inset-0 z-20 bg-black/45 md:hidden"
         />
       )}
-      <main className="min-w-0 flex-1">
-        <header className="flex h-20 items-center justify-between border-b border-slate-100 bg-white px-4 sm:px-8">
+      <div className="flex min-w-0 flex-1 flex-col" inert={open || undefined}>
+        <header className="workspace-header">
           <button
+            type="button"
             ref={menuButton}
             onClick={() => setOpen(true)}
             aria-label="Open menu"
+            aria-controls="main-navigation"
             aria-expanded={open}
-            className="rounded-lg p-2 text-slate-600 lg:hidden"
+            className="icon-button md:hidden"
           >
-            <Menu />
+            <Menu size={18} />
           </button>
-          <GlobalSearch />
-          <div className="ml-auto flex shrink-0 items-center gap-3">
-            <div className="grid h-9 w-9 place-items-center rounded-full bg-brand-600 text-sm font-bold text-white">
-              {user.initials}
-            </div>
-            <div className="hidden sm:block">
-              <strong className="block text-sm">{user.fullName}</strong>
-              <small className="capitalize text-slate-400">
-                {currentUser?.role}
-              </small>
-            </div>
+          <div className="hidden min-[360px]:block md:hidden">
+            <AuthBrand compact />
           </div>
+          {(searchMedicines || searchInvoices) && (
+            <GlobalSearch scope={`${searchMedicines}:${searchInvoices}`} />
+          )}
+          {!searchMedicines && !searchInvoices && <div className="flex-1" />}
+          <AccountMenu user={currentUser} />
         </header>
-        <div className="p-4 sm:p-8">{children}</div>
-      </main>
+        <main className="workspace-content">{children}</main>
+      </div>
     </div>
   );
 }

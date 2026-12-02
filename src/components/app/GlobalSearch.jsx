@@ -3,12 +3,14 @@ import { Boxes, FileText, Search, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useGlobalSearch } from "../../services/globalSearch";
 import { errorText } from "../../services/api";
-export function GlobalSearch() {
+import "./GlobalSearch.css";
+export function GlobalSearch({ scope }) {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const box = useRef(null);
+  const input = useRef(null);
   const navigate = useNavigate();
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(query), 300);
@@ -21,7 +23,11 @@ export function GlobalSearch() {
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, []);
-  const search = useGlobalSearch(open && debounced === query ? debounced : "");
+  const popup = open && Boolean(debounced && query.trim());
+  const search = useGlobalSearch(
+    popup && debounced === query ? debounced : "",
+    scope,
+  );
   const results = search.data?.items || [];
   function choose(result) {
     setQuery("");
@@ -45,28 +51,35 @@ export function GlobalSearch() {
       e.preventDefault();
       setOpen(true);
       setActive((i) => (i - 1 + results.length) % results.length);
-    } else if (e.key === "Enter" && open && results[active]) {
+    } else if (e.key === "Enter" && popup && results[active]) {
       e.preventDefault();
       choose(results[active]);
     }
   }
   return (
-    <div ref={box} className="relative mx-3 min-w-0 max-w-md flex-1 sm:mx-0">
-      <Search
-        className="pointer-events-none absolute left-3 top-2.5 text-slate-400"
-        size={18}
-      />
+    <div
+      ref={box}
+      className="global-search search-field ml-auto max-w-60 flex-1"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      <Search aria-hidden="true" size={15} />
+      <svg className="global-search-border" aria-hidden="true">
+        <rect rx="3" pathLength="100" />
+      </svg>
       <input
+        ref={input}
         type="search"
         role="combobox"
         aria-label="Search medicines and invoices"
-        aria-expanded={open && Boolean(debounced)}
-        aria-controls="global-search-results"
+        aria-expanded={popup}
+        aria-controls={popup ? "global-search-results" : undefined}
         aria-activedescendant={
-          open && results[active] ? `global-result-${active}` : undefined
+          popup && results[active] ? `global-result-${active}` : undefined
         }
         autoComplete="off"
-        className="w-full rounded-lg bg-slate-50 py-2 pl-10 pr-8 text-sm text-slate-700 outline-none ring-brand-500 placeholder:text-slate-400 focus:ring-2"
+        className="input pr-8 [&::-webkit-search-cancel-button]:hidden"
         value={query}
         onFocus={() => setOpen(true)}
         onChange={(e) => {
@@ -75,13 +88,14 @@ export function GlobalSearch() {
           setOpen(true);
         }}
         onKeyDown={keyDown}
-        placeholder="Search medicines, invoices..."
+        placeholder="Search"
       />
       {query && (
         <button
           type="button"
           aria-label="Clear search"
           onClick={() => {
+            input.current.focus();
             setQuery("");
             setDebounced("");
           }}
@@ -90,11 +104,11 @@ export function GlobalSearch() {
           <X size={17} />
         </button>
       )}
-      {open && debounced && (
+      {popup && (
         <div
           id="global-search-results"
           role="listbox"
-          className="absolute z-40 mt-2 max-h-80 w-full overflow-auto rounded-xl border border-slate-100 bg-white py-1 shadow-xl"
+          className="card absolute right-0 z-40 mt-1 max-h-80 w-72 max-w-[calc(100vw-3.75rem)] overflow-auto py-1 shadow-lg"
         >
           {search.loading || debounced !== query ? (
             <p role="status" className="p-4 text-sm text-slate-500">
@@ -111,6 +125,7 @@ export function GlobalSearch() {
                 <button
                   type="button"
                   role="option"
+                  tabIndex={-1}
                   aria-selected={active === i}
                   id={`global-result-${i}`}
                   key={`${result.type}-${result.id}`}

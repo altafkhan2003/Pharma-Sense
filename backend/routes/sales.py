@@ -1,14 +1,14 @@
 """Sales and invoice endpoints."""
-from flask import Blueprint, request
+from flask import Blueprint
 from functions import sales_functions
+from .filters import PAYMENT_METHODS, sales_filters
 from functions.errors import RecordNotFound
 from .common import (
-    api_endpoint, auth_required, current_user_id, get_json_object, optional_string,
-    pagination_args, positive_int, required_string, success,
+    api_endpoint, require_permissions, current_user_id, get_json_object, optional_string,
+    operation_key, pagination_args, positive_int, success,
 )
 
 bp = Blueprint("sales", __name__, url_prefix="/api/sales")
-PAYMENT_METHODS = {"Cash", "UPI", "Card", "Credit"}
 
 
 def _sale_payload(data):
@@ -16,8 +16,8 @@ def _sale_payload(data):
     if method not in PAYMENT_METHODS:
         raise ValueError("paymentMethod must be Cash, UPI, Card or Credit.")
     lines = data.get("items")
-    if not isinstance(lines, list) or not lines:
-        raise ValueError("items must be a non-empty array.")
+    if not isinstance(lines, list) or not 1 <= len(lines) <= 200:
+        raise ValueError("items must contain 1–200 lines.")
     normalized = []
     seen = set()
     for index, line in enumerate(lines):
@@ -42,30 +42,23 @@ def _sale_payload(data):
 
 @bp.get("")
 @api_endpoint
-@auth_required
+@require_permissions("sales.view")
 def list_sales():
     page, page_size = pagination_args()
-    filters = {
-        "q": (request.args.get("q") or "").strip(),
-        "paymentStatus": request.args.get("paymentStatus", "all"),
-        "paymentMethod": request.args.get("paymentMethod"),
-        "from": request.args.get("from"),
-        "to": request.args.get("to"),
-    }
-    return success(sales_functions.list_sales(filters, page, page_size))
+    return success(sales_functions.list_sales(sales_filters(), page, page_size))
 
 
 @bp.post("")
 @api_endpoint
-@auth_required
+@require_permissions("sales.create")
 def create_sale():
-    result = sales_functions.create_sale(_sale_payload(get_json_object()), current_user_id())
+    result = sales_functions.create_sale(_sale_payload(get_json_object()), current_user_id(), operation_key())
     return success(result, 201, "Invoice created and stock updated.")
 
 
 @bp.get("/<int:sale_id>")
 @api_endpoint
-@auth_required
+@require_permissions("sales.view")
 def get_sale(sale_id):
     result = sales_functions.get_sale(sale_id)
     if result is None:

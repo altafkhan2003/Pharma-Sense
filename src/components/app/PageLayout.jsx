@@ -1,10 +1,11 @@
+import { statusKey, statusLabel } from "../../services/records";
 import { AppShell } from "../AppShell";
 
 export function Layout({ children }) {
   return <AppShell>{children}</AppShell>;
 }
 
-export function Table({ children }) {
+export function Table({ children, minWidth = 680 }) {
   return (
     <div
       className="overflow-x-auto"
@@ -12,7 +13,12 @@ export function Table({ children }) {
       role="region"
       aria-label="Scrollable data table"
     >
-      <table className="w-full min-w-[760px]">{children}</table>
+      <table
+        className="data-table"
+        style={{ "--table-min-width": `${minWidth}px` }}
+      >
+        {children}
+      </table>
     </div>
   );
 }
@@ -26,10 +32,30 @@ export const money = (value) =>
         maximumFractionDigits: 2,
       }).format(value);
 
-export const inventoryTone = {
-  "In Stock": "bg-emerald-50 text-emerald-700",
-  "Low Stock": "bg-amber-50 text-amber-700",
-  "Expiring Soon": "bg-orange-50 text-orange-700",
-  "Out of Stock": "bg-rose-50 text-rose-700",
-  Expired: "bg-rose-100 text-rose-800",
+const inventoryTone = {
+  in_stock: "bg-emerald-50 text-emerald-700",
+  low_stock: "bg-amber-50 text-amber-700",
+  expiring_soon: "bg-orange-50 text-orange-700",
+  out_of_stock: "bg-rose-50 text-rose-700",
+  expired: "bg-rose-100 text-rose-800",
 };
+
+export function InventoryStatuses({ statuses }) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      {statuses.map((status) => (
+        <span key={status} className={`status ${inventoryTone[status] || ""}`}>
+          {statusLabel(status)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function InvoiceStatus({ status }) {
+  const tone =
+    statusKey(status) === "paid"
+      ? "bg-emerald-50 text-emerald-700"
+      : "bg-amber-50 text-amber-700";
+  return <span className={`status ${tone}`}>{statusLabel(status)}</span>;
+}

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { apiRequest } from "../../services/api";
 import { useWrite } from "../../hooks/useWrite";
-import { Dialog } from "./Dialog";
+import { Dialog, DialogHeading } from "./Dialog";
 
 const catalogueFields = [
   ["name", "Medicine name"],
@@ -20,18 +20,22 @@ const batchFields = [
   ["expiryDate", "Expiry date"],
   ["quantityOnHand", "Pack quantity", 1, 1],
   ["purchasePricePerPack", "Purchase cost per pack (₹)", 0, 0.01],
+  ["mrp", "MRP per pack (₹)", 0, 0.01],
 ];
 
 export function MedicineMaintenanceDialog({
   medicine,
   path,
   mode,
+  canAdjust,
   close,
   onSaved,
 }) {
   const editing = mode === "catalogue";
   const title = editing ? "Edit catalogue entry" : "Add batch";
-  const fields = editing ? catalogueFields : batchFields;
+  const fields = editing
+    ? catalogueFields
+    : batchFields.filter(([key]) => canAdjust || key !== "quantityOnHand");
   const [initial] = useState(() =>
     Object.fromEntries(
       fields.map(([key]) => [key, editing ? String(medicine[key] ?? "") : ""]),
@@ -51,17 +55,22 @@ export function MedicineMaintenanceDialog({
           description: medicine.description,
           looseSaleAllowed: Boolean(medicine.looseSaleAllowed),
           unitSellingPrice: medicine.unitSellingPrice,
-          packageQuantity: Number(values.packageQuantity),
+          packageQuantity:
+            values.packageQuantity === ""
+              ? null
+              : Number(values.packageQuantity),
           sellingPrice: Number(values.sellingPrice),
-          gstRate: Number(values.gstRate),
+          gstRate: values.gstRate === "" ? null : Number(values.gstRate),
           minimumStock: Number(values.minimumStock),
         }
       : {
           batchNumber: values.batchNumber,
           expiryDate: values.expiryDate,
-          quantityOnHand: Number(values.quantityOnHand),
+          quantityOnHand: Number(values.quantityOnHand || 0),
           stockInBaseUnits:
-            Number(values.quantityOnHand) * (medicine.packageQuantity || 1),
+            Number(values.quantityOnHand || 0) *
+            (medicine.packageQuantity || 1),
+          mrp: values.mrp === "" ? null : Number(values.mrp),
           purchasePricePerPack:
             values.purchasePricePerPack === ""
               ? null
@@ -85,54 +94,71 @@ export function MedicineMaintenanceDialog({
       dirty={Object.keys(values).some((key) => values[key] !== initial[key])}
     >
       {({ requestClose }) => (
-        <form
-          className="card max-h-[90vh] w-full max-w-2xl overflow-auto p-6"
-          onSubmit={submit}
-        >
-          <h2 className="text-xl font-bold">{title}</h2>
-          <p className="mt-1 text-sm text-slate-500">{medicine.name}</p>
-          {editing && (
-            <p className="mt-3 text-sm text-slate-500">
-              Verify the pack size, selling price, and GST rate before selling
-              this medicine.
-            </p>
-          )}
-          <fieldset
-            disabled={write.saving}
-            className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2"
-          >
-            {fields.map(([key, label, min, step]) => (
-              <label key={key} className="text-sm font-medium">
-                {label}
-                <input
-                  className="input mt-1"
-                  type={
-                    min !== undefined
-                      ? "number"
-                      : key === "expiryDate"
-                        ? "date"
-                        : "text"
-                  }
-                  min={min}
-                  max={key === "gstRate" ? 100 : undefined}
-                  step={step}
-                  required={
-                    !["brand", "category", "purchasePricePerPack"].includes(key)
-                  }
-                  value={values[key]}
-                  onChange={(event) =>
-                    setValues({ ...values, [key]: event.target.value })
-                  }
-                />
-              </label>
-            ))}
-          </fieldset>
-          {write.error && (
-            <p role="alert" className="mt-4 text-sm text-rose-700">
-              {write.error}
-            </p>
-          )}
-          <div className="mt-5 flex justify-end gap-3">
+        <form className="dialog-panel max-w-2xl" onSubmit={submit}>
+          <DialogHeading
+            title={title}
+            description={medicine.name}
+            onClose={requestClose}
+          />
+          <div className="dialog-body">
+            {editing && (
+              <p className="mt-3 text-sm text-slate-500">
+                Verify the pack size, selling price, and GST rate before selling
+                this medicine.
+              </p>
+            )}
+            <fieldset
+              disabled={write.saving}
+              className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2"
+            >
+              {fields.map(([key, label, min, step]) => (
+                <label key={key} className="text-sm font-medium">
+                  {label}
+                  <input
+                    className="input mt-1"
+                    type={
+                      min !== undefined
+                        ? "number"
+                        : key === "expiryDate"
+                          ? "date"
+                          : "text"
+                    }
+                    min={min}
+                    max={key === "gstRate" ? 100 : undefined}
+                    step={step}
+                    required={
+                      ![
+                        "brand",
+                        "category",
+                        "purchasePricePerPack",
+                        "gstRate",
+                        "mrp",
+                      ].includes(key)
+                    }
+                    value={values[key]}
+                    onInput={
+                      key === "expiryDate"
+                        ? (event) =>
+                            setValues({
+                              ...values,
+                              [key]: event.currentTarget.value,
+                            })
+                        : undefined
+                    }
+                    onChange={(event) =>
+                      setValues({ ...values, [key]: event.target.value })
+                    }
+                  />
+                </label>
+              ))}
+            </fieldset>
+            {write.error && (
+              <p role="alert" className="mt-4 text-sm text-rose-700">
+                {write.error}
+              </p>
+            )}
+          </div>
+          <div className="dialog-actions">
             <button
               className="btn-secondary"
               type="button"

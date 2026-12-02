@@ -9,7 +9,7 @@ import {
 } from "recharts";
 import { money } from "./PageLayout";
 
-export function SalesOverviewChart({ data }) {
+export default function SalesOverviewChart({ data }) {
   return (
     <div className="mt-5 h-56" aria-label="Weekly sales overview chart">
       <ResponsiveContainer width="100%" height="100%">
@@ -19,8 +19,8 @@ export function SalesOverviewChart({ data }) {
         >
           <defs>
             <linearGradient id="salesArea" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="5%" stopColor="#14b8a6" stopOpacity={0.35} />
-              <stop offset="95%" stopColor="#14b8a6" stopOpacity={0.02} />
+              <stop offset="5%" stopColor="#095ccd" stopOpacity={0.35} />
+              <stop offset="95%" stopColor="#095ccd" stopOpacity={0.02} />
             </linearGradient>
           </defs>
           <CartesianGrid
@@ -52,7 +52,7 @@ export function SalesOverviewChart({ data }) {
           <Area
             type="monotone"
             dataKey="amount"
-            stroke="#0f766e"
+            stroke="#095ccd"
             strokeWidth={3}
             fill="url(#salesArea)"
           />

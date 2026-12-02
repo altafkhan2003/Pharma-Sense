@@ -6,6 +6,7 @@ The React/Vite frontend remains a separate process.
 from pathlib import Path
 import os
 import sys
+import sqlite3
 
 BASE_DIR = Path(__file__).resolve().parent
 if str(BASE_DIR) not in sys.path:
@@ -16,7 +17,8 @@ from dotenv import load_dotenv
 load_dotenv(BASE_DIR / ".env")
 
 from config import Config
-from database.db import close_db_connection
+from database.db import DATABASE_SETUP_MESSAGE, DatabaseUnavailable, close_db_connection, get_db_connection
+from database.migrations import VERSION
 from routes import ALL_BLUEPRINTS
 
 
@@ -34,15 +36,25 @@ def create_app(test_config=None):
     @app.get("/api/health")
     def health():
         db_path = Path(app.config["DATABASE"])
+        try:
+            connection = get_db_connection()
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                # Even a read-only database can accept BEGIN IMMEDIATE. Test the
+                # write path without committing a change to the verified version.
+                connection.execute(f"PRAGMA user_version = {VERSION}")
+            finally:
+                connection.rollback()
+        except (DatabaseUnavailable, sqlite3.Error):
+            return jsonify({
+                "success": False,
+                "data": {"databaseFilePresent": db_path.is_file(), "dataLayer": "unavailable"},
+                "error": {"code": "DATABASE_UNAVAILABLE", "message": DATABASE_SETUP_MESSAGE},
+            }), 503
         return jsonify({
             "success": True,
-            "data": {
-                "service": "PharmaSense API",
-                "status": "running",
-                "databaseFilePresent": db_path.exists(),
-                "databaseFile": db_path.name,
-                "dataLayer": "pending" if not app.config.get("DATA_LAYER_READY", False) else "ready",
-            },
+            "data": {"service": "PharmaSense API", "status": "running",
+                     "databaseFilePresent": True, "databaseFile": db_path.name, "dataLayer": "ready"},
         }), 200
 
     @app.after_request
@@ -52,7 +64,7 @@ def create_app(test_config=None):
         if origin and origin in allowed:
             response.headers["Access-Control-Allow-Origin"] = origin
             response.headers["Vary"] = "Origin"
-            response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+            response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, Idempotency-Key"
             response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
         return response
 

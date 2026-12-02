@@ -1,4 +1,5 @@
-import { Dialog } from "./Dialog";
+import { localDate } from "../../services/records";
+import { Dialog, DialogHeading } from "./Dialog";
 import { useState } from "react";
 import { generateSku } from "../../services/inventory";
 import { apiRequest } from "../../services/api";
@@ -31,11 +32,6 @@ const typeDetails = {
   },
 };
 
-const today = () => {
-  const date = new Date();
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-};
-
 function FieldError({ name, errors }) {
   return errors[name] ? (
     <span
@@ -47,7 +43,7 @@ function FieldError({ name, errors }) {
   ) : null;
 }
 
-export function MedicineModal({ close, onSaved }) {
+export function MedicineModal({ close, onSaved, canAdjust = true }) {
   const [data, setData] = useState({
     name: "",
     sku: "",
@@ -79,11 +75,11 @@ export function MedicineModal({ close, onSaved }) {
     e.preventDefault();
     if (saving) return;
     const issues = {};
-    for (const key of ["name", "sku", "batchNumber"])
+    for (const key of ["name", "sku", ...(canAdjust ? ["batchNumber"] : [])])
       if (!data[key].trim()) issues[key] = "Required field.";
     if (!Number.isSafeInteger(+data.typeQuantity) || +data.typeQuantity < 1)
       issues.typeQuantity = "Enter a positive whole number.";
-    for (const key of ["stockQty", "minimumStock"])
+    for (const key of ["minimumStock", ...(canAdjust ? ["stockQty"] : [])])
       if (
         data[key] === "" ||
         !Number.isSafeInteger(+data[key]) ||
@@ -99,9 +95,11 @@ export function MedicineModal({ close, onSaved }) {
       issues.gstRate = "Enter a GST rate between 0 and 100.";
     if (data.price === "" || !Number.isFinite(+data.price) || +data.price < 0)
       issues.price = "Enter a price of zero or more.";
-    if (!data.expiryDate) issues.expiryDate = "Choose an expiry date.";
-    else if (data.expiryDate < today())
-      issues.expiryDate = "Expiry date cannot be earlier than today.";
+    if (canAdjust) {
+      if (!data.expiryDate) issues.expiryDate = "Choose an expiry date.";
+      else if (data.expiryDate < localDate())
+        issues.expiryDate = "Expiry date cannot be earlier than today.";
+    }
     setErrors(issues);
     if (Object.keys(issues).length) return;
     const sealedContainer = packaging.pack === packaging.base;
@@ -133,12 +131,14 @@ export function MedicineModal({ close, onSaved }) {
               ? `${data.typeQuantity} mL per ${packaging.pack}`
               : null,
             looseSaleAllowed: false,
-            initialBatch: {
-              batchNumber: data.batchNumber,
-              expiryDate: data.expiryDate,
-              quantityOnHand,
-              stockInBaseUnits,
-            },
+            initialBatch: canAdjust
+              ? {
+                  batchNumber: data.batchNumber,
+                  expiryDate: data.expiryDate,
+                  quantityOnHand,
+                  stockInBaseUnits,
+                }
+              : undefined,
           },
         }),
       (medicine) => {
@@ -157,213 +157,211 @@ export function MedicineModal({ close, onSaved }) {
       )}
     >
       {({ requestClose }) => (
-        <form
-          onSubmit={submit}
-          noValidate
-          className="card max-h-[90vh] w-full max-w-2xl overflow-auto p-6"
-        >
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-bold tracking-widest text-brand-600">
-                INVENTORY
-              </p>
-              <h2 className="text-xl font-bold">Add Medicine</h2>
-              <p className="text-sm text-slate-500">
-                Add an item to your pharmacy inventory.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={requestClose}
-              className="rounded-lg p-1 text-2xl leading-none text-slate-400 hover:bg-slate-50"
-              aria-label="Close"
-            >
-              ×
-            </button>
-          </div>
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            {[["name", "Medicine Name"]].map(([key, label]) => (
-              <label className="text-sm font-medium" key={key}>
-                {label}
+        <form onSubmit={submit} noValidate className="dialog-panel max-w-2xl">
+          <DialogHeading
+            title="Add Medicine"
+            description="Add an item to your pharmacy inventory."
+            onClose={requestClose}
+          />
+          <div className="dialog-body">
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              {[["name", "Medicine Name"]].map(([key, label]) => (
+                <label className="text-sm font-medium" key={key}>
+                  {label}
+                  <input
+                    required
+                    type="text"
+                    value={data[key]}
+                    onChange={(e) => update(key, e.target.value)}
+                    aria-invalid={Boolean(errors[key])}
+                    aria-describedby={
+                      errors[key] ? `medicine-${key}-error` : undefined
+                    }
+                    className="input mt-1"
+                  />
+                  <FieldError name={key} errors={errors} />
+                </label>
+              ))}
+              <label className="text-sm font-medium">
+                SKU
                 <input
                   required
-                  type="text"
-                  value={data[key]}
-                  onChange={(e) => update(key, e.target.value)}
-                  aria-invalid={Boolean(errors[key])}
+                  value={data.sku}
+                  onChange={(e) => {
+                    if (!e.target.value) {
+                      setSkuEdited(false);
+                      setData({
+                        ...data,
+                        sku: generateSku(data.name, data.brand, data.stockQty),
+                      });
+                    } else {
+                      setSkuEdited(true);
+                      update("sku", e.target.value);
+                    }
+                  }}
+                  aria-invalid={Boolean(errors.sku)}
                   aria-describedby={
-                    errors[key] ? `medicine-${key}-error` : undefined
+                    errors.sku ? "medicine-sku-error" : undefined
                   }
                   className="input mt-1"
                 />
-                <FieldError name={key} errors={errors} />
+                <FieldError name="sku" errors={errors} />
+                <span className="mt-1 block text-xs font-normal text-slate-400">
+                  Generated from name, brand, and stock. You can edit it.
+                </span>
               </label>
-            ))}
-            <label className="text-sm font-medium">
-              SKU
-              <input
-                required
-                value={data.sku}
-                onChange={(e) => {
-                  if (!e.target.value) {
-                    setSkuEdited(false);
-                    setData({
-                      ...data,
-                      sku: generateSku(data.name, data.brand, data.stockQty),
-                    });
-                  } else {
-                    setSkuEdited(true);
-                    update("sku", e.target.value);
-                  }
-                }}
-                aria-invalid={Boolean(errors.sku)}
-                aria-describedby={errors.sku ? "medicine-sku-error" : undefined}
-                className="input mt-1"
-              />
-              <FieldError name="sku" errors={errors} />
-              <span className="mt-1 block text-xs font-normal text-slate-400">
-                Generated from name, brand, and stock. You can edit it.
-              </span>
-            </label>
-            {[
-              ["brand", "Brand", "text"],
-              ["stockQty", `Opening stock (${packaging.pack}s)`, "number"],
-            ].map(([key, label, type]) => (
-              <label className="text-sm font-medium" key={key}>
-                {label}
-                <input
-                  required={key === "stockQty"}
-                  type={type}
-                  min={key === "stockQty" ? "0" : undefined}
-                  value={data[key]}
-                  onChange={(e) => update(key, e.target.value)}
-                  aria-invalid={Boolean(errors[key])}
-                  aria-describedby={
-                    errors[key] ? `medicine-${key}-error` : undefined
-                  }
+              {[
+                ["brand", "Brand", "text"],
+                ["stockQty", `Opening stock (${packaging.pack}s)`, "number"],
+              ]
+                .filter(([key]) => canAdjust || key !== "stockQty")
+                .map(([key, label, type]) => (
+                  <label className="text-sm font-medium" key={key}>
+                    {label}
+                    <input
+                      required={key === "stockQty"}
+                      type={type}
+                      min={key === "stockQty" ? "0" : undefined}
+                      value={data[key]}
+                      onChange={(e) => update(key, e.target.value)}
+                      aria-invalid={Boolean(errors[key])}
+                      aria-describedby={
+                        errors[key] ? `medicine-${key}-error` : undefined
+                      }
+                      className="input mt-1"
+                    />
+                    <FieldError name={key} errors={errors} />
+                  </label>
+                ))}
+              <label className="text-sm font-medium">
+                Type
+                <select
                   className="input mt-1"
-                />
-                <FieldError name={key} errors={errors} />
+                  value={data.type}
+                  onChange={(e) => update("type", e.target.value)}
+                >
+                  <option value="tablets">Tablets</option>
+                  <option value="syrup">Syrup</option>
+                  <option value="capsule">Capsule</option>
+                  <option value="injection">Injection</option>
+                </select>
               </label>
-            ))}
-            <label className="text-sm font-medium">
-              Type
-              <select
-                className="input mt-1"
-                value={data.type}
-                onChange={(e) => update("type", e.target.value)}
-              >
-                <option value="tablets">Tablets</option>
-                <option value="syrup">Syrup</option>
-                <option value="capsule">Capsule</option>
-                <option value="injection">Injection</option>
-              </select>
-            </label>
-            <label className="text-sm font-medium">
-              {typeDetails[data.type].label}
-              <input
-                required
-                type="number"
-                min="1"
-                value={data.typeQuantity}
-                onChange={(e) => update("typeQuantity", e.target.value)}
-                aria-invalid={Boolean(errors.typeQuantity)}
-                aria-describedby={
-                  errors.typeQuantity
-                    ? "medicine-typeQuantity-error"
-                    : undefined
-                }
-                className="input mt-1"
-              />
-              <FieldError name="typeQuantity" errors={errors} />
-            </label>
-            <label className="text-sm font-medium">
-              Expiry Date
-              <input
-                required
-                type="date"
-                min={today()}
-                value={data.expiryDate}
-                onChange={(e) => update("expiryDate", e.target.value)}
-                onInput={(e) => update("expiryDate", e.target.value)}
-                aria-invalid={Boolean(errors.expiryDate)}
-                aria-describedby={
-                  errors.expiryDate ? "medicine-expiryDate-error" : undefined
-                }
-                className="input mt-1"
-              />
-              <FieldError name="expiryDate" errors={errors} />
-            </label>
-            <label className="text-sm font-medium">
-              Selling price per pack (₹, GST inclusive)
-              <input
-                required
-                type="number"
-                min="0"
-                step="0.01"
-                value={data.price}
-                onChange={(e) => update("price", e.target.value)}
-                aria-invalid={Boolean(errors.price)}
-                aria-describedby={
-                  errors.price ? "medicine-price-error" : undefined
-                }
-                className="input mt-1"
-              />
-              <FieldError name="price" errors={errors} />
-            </label>
-            <label className="text-sm font-medium">
-              Opening stock value at selling price (₹)
-              <input
-                readOnly
-                value={totalPrice.toLocaleString("en-IN", {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
-                className="input mt-1 cursor-not-allowed bg-slate-50 text-slate-500"
-              />
-            </label>
-            <label className="text-sm font-medium">
-              Batch Number
-              <input
-                required
-                value={data.batchNumber}
-                onChange={(e) => update("batchNumber", e.target.value)}
-                aria-invalid={Boolean(errors.batchNumber)}
-                aria-describedby={
-                  errors.batchNumber ? "medicine-batchNumber-error" : undefined
-                }
-                className="input mt-1"
-              />
-              <FieldError name="batchNumber" errors={errors} />
-            </label>
-            {[
-              ["minimumStock", "Minimum stock (packs)", "1"],
-              ["gstRate", "GST rate (%)", "0.01"],
-            ].map(([key, label, step]) => (
-              <label key={key} className="text-sm font-medium">
-                {label}
+              <label className="text-sm font-medium">
+                {typeDetails[data.type].label}
                 <input
-                  className="input mt-1"
+                  required
                   type="number"
-                  value={data[key]}
-                  min="0"
-                  step={step}
-                  onChange={(event) => update(key, event.target.value)}
-                  aria-invalid={Boolean(errors[key])}
+                  min="1"
+                  value={data.typeQuantity}
+                  onChange={(e) => update("typeQuantity", e.target.value)}
+                  aria-invalid={Boolean(errors.typeQuantity)}
                   aria-describedby={
-                    errors[key] ? `medicine-${key}-error` : undefined
+                    errors.typeQuantity
+                      ? "medicine-typeQuantity-error"
+                      : undefined
                   }
+                  className="input mt-1"
                 />
-                <FieldError name={key} errors={errors} />
+                <FieldError name="typeQuantity" errors={errors} />
               </label>
-            ))}
+              {canAdjust && (
+                <label className="text-sm font-medium">
+                  Expiry Date
+                  <input
+                    required
+                    type="date"
+                    min={localDate()}
+                    value={data.expiryDate}
+                    onChange={(e) => update("expiryDate", e.target.value)}
+                    onInput={(e) => update("expiryDate", e.target.value)}
+                    aria-invalid={Boolean(errors.expiryDate)}
+                    aria-describedby={
+                      errors.expiryDate
+                        ? "medicine-expiryDate-error"
+                        : undefined
+                    }
+                    className="input mt-1"
+                  />
+                  <FieldError name="expiryDate" errors={errors} />
+                </label>
+              )}
+              <label className="text-sm font-medium">
+                Selling price per pack (₹, GST inclusive)
+                <input
+                  required
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={data.price}
+                  onChange={(e) => update("price", e.target.value)}
+                  aria-invalid={Boolean(errors.price)}
+                  aria-describedby={
+                    errors.price ? "medicine-price-error" : undefined
+                  }
+                  className="input mt-1"
+                />
+                <FieldError name="price" errors={errors} />
+              </label>
+              {canAdjust && (
+                <label className="text-sm font-medium">
+                  Opening stock value at selling price (₹)
+                  <input
+                    readOnly
+                    value={totalPrice.toLocaleString("en-IN", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                    className="input mt-1 cursor-not-allowed bg-slate-50 text-slate-500"
+                  />
+                </label>
+              )}
+              {canAdjust && (
+                <label className="text-sm font-medium">
+                  Batch Number
+                  <input
+                    required
+                    value={data.batchNumber}
+                    onChange={(e) => update("batchNumber", e.target.value)}
+                    aria-invalid={Boolean(errors.batchNumber)}
+                    aria-describedby={
+                      errors.batchNumber
+                        ? "medicine-batchNumber-error"
+                        : undefined
+                    }
+                    className="input mt-1"
+                  />
+                  <FieldError name="batchNumber" errors={errors} />
+                </label>
+              )}
+              {[
+                ["minimumStock", "Minimum stock (packs)", "1"],
+                ["gstRate", "GST rate (%)", "0.01"],
+              ].map(([key, label, step]) => (
+                <label key={key} className="text-sm font-medium">
+                  {label}
+                  <input
+                    className="input mt-1"
+                    type="number"
+                    value={data[key]}
+                    min="0"
+                    step={step}
+                    onChange={(event) => update(key, event.target.value)}
+                    aria-invalid={Boolean(errors[key])}
+                    aria-describedby={
+                      errors[key] ? `medicine-${key}-error` : undefined
+                    }
+                  />
+                  <FieldError name={key} errors={errors} />
+                </label>
+              ))}
+            </div>
+            {err && (
+              <p role="alert" className="mt-3 text-sm text-rose-600">
+                {err}
+              </p>
+            )}
           </div>
-          {err && (
-            <p role="alert" className="mt-3 text-sm text-rose-600">
-              {err}
-            </p>
-          )}
-          <div className="mt-6 flex justify-end gap-3">
+          <div className="dialog-actions">
             <button
               type="button"
               onClick={requestClose}

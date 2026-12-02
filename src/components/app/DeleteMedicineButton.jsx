@@ -1,0 +1,96 @@
+import { useId, useRef } from "react";
+import { Trash2 } from "lucide-react";
+import { useWrite } from "../../hooks/useWrite";
+import { apiRequest } from "../../services/api";
+import { recordPath } from "../../services/records";
+
+export function DeleteMedicineButton({ medicine, onDeleted }) {
+  const id = useId();
+  const trigger = useRef(null);
+  const confirmation = useRef(null);
+  const { submit, saving, error, setError } = useWrite();
+
+  function position() {
+    const anchor = trigger.current.getBoundingClientRect();
+    const panel = confirmation.current;
+    const width = Math.min(256, window.innerWidth - 16);
+    panel.style.left = `${Math.max(8, Math.min(anchor.right - width, window.innerWidth - width - 8))}px`;
+    panel.style.top = `${anchor.top - 6}px`;
+  }
+
+  function confirm() {
+    submit(
+      () =>
+        apiRequest(recordPath("medicines", medicine.id), { method: "DELETE" }),
+      () => {
+        confirmation.current?.hidePopover();
+        onDeleted();
+      },
+    );
+  }
+
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        popoverTarget={id}
+        aria-label={`Delete ${medicine.name}`}
+        title="Delete medicine"
+        className="icon-button text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+        onClick={() => {
+          setError("");
+          if (trigger.current.getBoundingClientRect().top < 200) {
+            trigger.current.scrollIntoView({
+              block: "center",
+              inline: "nearest",
+            });
+          }
+          position();
+        }}
+      >
+        <Trash2 size={16} aria-hidden="true" />
+      </button>
+      <div
+        ref={confirmation}
+        id={id}
+        popover="auto"
+        role="alertdialog"
+        aria-labelledby={`${id}-title`}
+        className="card fixed inset-auto m-0 w-64 max-w-[calc(100vw-1rem)] -translate-y-full whitespace-normal p-3 text-sm shadow-lg"
+      >
+        <h2 id={`${id}-title`} className="font-semibold">
+          Delete medicine?
+        </h2>
+        <p className="mt-1 break-words text-slate-600">
+          {medicine.name} will be removed from active stock. Its history is
+          kept.
+        </p>
+        {error && (
+          <p className="mt-2 text-rose-700" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="mt-3 flex justify-end gap-2">
+          <button
+            type="button"
+            className="btn-secondary"
+            popoverTarget={id}
+            popoverTargetAction="hide"
+            autoFocus
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn-primary bg-rose-700 enabled:hover:bg-rose-800"
+            disabled={saving}
+            onClick={confirm}
+          >
+            {saving ? "Deleting…" : "Delete"}
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}

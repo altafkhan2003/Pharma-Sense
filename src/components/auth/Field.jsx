@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 
 export function Field({
@@ -10,30 +10,39 @@ export function Field({
   name,
   required = true,
 }) {
+  const id = useId();
   const [shown, setShown] = useState(false);
   const pass = type === "password";
   return (
-    <div className="relative">
-      <Icon className="absolute left-3 top-3 text-slate-400" size={19} />
+    <div className="auth-field">
+      <label htmlFor={id} className="mb-1 block font-medium">
+        {required && (
+          <span aria-hidden="true" className="mr-0.5 text-rose-700">
+            *
+          </span>
+        )}
+        {placeholder}
+      </label>
+      <Icon size={15} aria-hidden="true" />
       <input
         required={required}
-        aria-label={placeholder}
+        id={id}
         name={name}
         type={pass ? (shown ? "text" : "password") : type}
         value={value}
         onChange={onChange}
         placeholder={placeholder}
-        className="input pl-10 pr-10"
+        className={pass ? "input pr-9" : "input"}
       />
       {pass && (
         <button
           type="button"
           onClick={() => setShown((visible) => !visible)}
-          className="absolute right-3 top-3 text-slate-400"
+          className="icon-button absolute bottom-0 right-0"
           aria-label="Toggle password visibility"
           aria-pressed={shown}
         >
-          {shown ? <EyeOff size={19} /> : <Eye size={19} />}
+          {shown ? <EyeOff size={16} /> : <Eye size={16} />}
         </button>
       )}
     </div>

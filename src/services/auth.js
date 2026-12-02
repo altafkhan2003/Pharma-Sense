@@ -16,28 +16,6 @@ export async function login(email, password) {
   return result.user;
 }
 
-export async function register({
-  fullName,
-  email,
-  phone,
-  password,
-  confirmPassword,
-}) {
-  if (password !== confirmPassword) {
-    throw new ApiError("VALIDATION_ERROR", "Passwords do not match.");
-  }
-  return apiRequest("/auth/register", {
-    method: "POST",
-    body: {
-      fullName: fullName.trim(),
-      email: email.trim().toLowerCase(),
-      phone,
-      password,
-    },
-    protectedRequest: false,
-  });
-}
-
 export function currentUser(signal) {
   return apiRequest("/auth/me", { signal });
 }

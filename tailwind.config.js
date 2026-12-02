@@ -2,17 +2,15 @@ export default {
   content: ["./index.html", "./src/**/*.{js,jsx}"],
   theme: {
     extend: {
+      fontFamily: { sans: ["Roboto", "sans-serif"] },
       colors: {
         brand: {
-          50: "#ecfdf9",
-          100: "#d1faed",
-          500: "#0d9488",
-          600: "#0f766e",
-          700: "#115e59",
+          50: "#e6f4ff",
+          100: "#d0e9ff",
+          500: "#095ccd",
+          600: "#095ccd",
+          700: "#074eae",
         },
-      },
-      boxShadow: {
-        card: "0 1px 3px rgb(15 23 42 / .07), 0 1px 2px rgb(15 23 42 / .04)",
       },
     },
   },

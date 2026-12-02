@@ -27,8 +27,8 @@ export function Landing() {
     ],
   ];
   return (
-    <div className="min-h-screen bg-gradient-to-br from-white via-brand-50/40 to-slate-50">
-      <header className="mx-auto flex max-w-7xl items-center gap-3 px-5 py-6">
+    <div className="min-h-dvh">
+      <header className="mx-auto flex h-[58px] max-w-7xl items-center gap-3 border-b px-5">
         <AuthBrand />
       </header>
       <main className="mx-auto grid max-w-7xl gap-10 px-5 py-10 lg:grid-cols-[1.1fr_.9fr] lg:items-center">
@@ -37,11 +37,11 @@ export function Landing() {
             <ShieldCheck size={18} />
             Complete Pharmacy Management, Simplified.
           </span>
-          <h2 className="mt-7 text-4xl font-bold leading-tight tracking-tight text-slate-800 sm:text-6xl">
+          <h1 className="mt-7 text-4xl font-bold leading-tight tracking-tight text-slate-800 sm:text-6xl">
             Manage Your Pharmacy.
             <br />
             Grow Your <span className="text-brand-600">Business.</span>
-          </h2>
+          </h1>
           <p className="mt-6 text-lg leading-8 text-slate-600">
             Pharma Sense helps you manage stock, sales,
             <br className="hidden sm:block" /> orders and expiry with ease - all
@@ -51,9 +51,6 @@ export function Landing() {
             <Link className="btn-primary" to="/login">
               <LogIn size={18} />
               Login to Dashboard
-            </Link>
-            <Link className="btn-secondary" to="/register">
-              Register
             </Link>
           </div>
           <h3 className="mt-12 text-sm font-bold uppercase tracking-wider text-slate-500">

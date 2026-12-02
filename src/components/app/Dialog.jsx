@@ -1,4 +1,27 @@
 import { useEffect, useRef, useState } from "react";
+import { shouldConfirmDiscard } from "../../services/preferences";
+import { X } from "lucide-react";
+
+export function DialogHeading({ title, description, onClose }) {
+  return (
+    <div className="dialog-heading">
+      <div className="min-w-0">
+        <h2 className="break-words">{title}</h2>
+        {description && (
+          <p className="mt-1 text-sm text-slate-600">{description}</p>
+        )}
+      </div>
+      <button
+        type="button"
+        className="icon-button"
+        onClick={onClose}
+        aria-label="Close"
+      >
+        <X size={17} />
+      </button>
+    </div>
+  );
+}
 
 export function Dialog({
   title,
@@ -29,15 +52,7 @@ export function Dialog({
   }, [confirm]);
   function requestClose() {
     if (busy) return;
-    let confirmDiscard = true;
-    try {
-      confirmDiscard =
-        JSON.parse(localStorage.getItem("pharmaSensePreferences") || "{}")
-          .confirmDiscard !== false;
-    } catch {
-      /* default to confirmation */
-    }
-    if (dirty && confirmDiscard) {
+    if (dirty && shouldConfirmDiscard()) {
       beforeConfirm.current = document.activeElement;
       setConfirm(true);
     } else close();
@@ -69,7 +84,7 @@ export function Dialog({
   }
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-sm"
+      className="dialog-overlay"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) requestClose();
       }}
@@ -88,14 +103,14 @@ export function Dialog({
             role="alertdialog"
             aria-modal="true"
             aria-label="Discard changes?"
-            className="fixed inset-0 z-10 grid place-items-center bg-slate-900/50 p-4"
+            className="dialog-overlay"
           >
-            <div className="card w-full max-w-sm p-6">
+            <div className="dialog-panel max-w-sm p-5">
               <h2 className="text-lg font-bold">Discard changes?</h2>
               <p className="mt-2 text-sm text-slate-600">
                 Your entered work will be lost.
               </p>
-              <div className="mt-5 flex justify-end gap-2">
+              <div className="mt-5 flex flex-wrap justify-end gap-2">
                 <button
                   ref={confirmRef}
                   type="button"

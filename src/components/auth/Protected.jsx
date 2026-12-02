@@ -1,6 +1,11 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { Navigate, Outlet } from "react-router-dom";
-import { accessToken, errorText, subscribeToSession } from "../../services/api";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
+import {
+  accessToken,
+  errorText,
+  subscribeToPermissions,
+  subscribeToSession,
+} from "../../services/api";
 import { currentUser, logout } from "../../services/auth";
 import { Login } from "../../pages/auth/Login";
 
@@ -52,6 +57,41 @@ export function Protected() {
   }, [token, attempt]);
 
   const user = validation?.user;
+  const pathname = useLocation().pathname;
+  const validatedToken = validation?.authenticated ? validation.token : null;
+  useEffect(() => {
+    if (!token || token !== validatedToken) return;
+    let controller;
+    function revalidate() {
+      if (document.visibilityState === "hidden") return;
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      currentUser(signal)
+        .then((latest) => {
+          if (signal.aborted || accessToken() !== token) return;
+          setValidation((previous) =>
+            JSON.stringify(previous?.user) === JSON.stringify(latest)
+              ? previous
+              : { ...previous, user: latest },
+          );
+        })
+        .catch(() => {
+          // API 401 handling clears the token. Temporary errors leave the view intact.
+        });
+    }
+    const stop = subscribeToPermissions(revalidate);
+    const interval = window.setInterval(revalidate, 15_000);
+    window.addEventListener("focus", revalidate);
+    document.addEventListener("visibilitychange", revalidate);
+    return () => {
+      controller?.abort();
+      stop();
+      window.clearInterval(interval);
+      window.removeEventListener("focus", revalidate);
+      document.removeEventListener("visibilitychange", revalidate);
+    };
+  }, [token, validatedToken, pathname]);
   if (!token && !user) {
     return <Navigate to="/login" state={{ sessionError }} replace />;
   }
@@ -74,8 +114,8 @@ export function Protected() {
       )}
       {!token && <Login embeddedError={sessionError} embedded />}
       {token && !authenticated && (
-        <div className="grid min-h-screen place-items-center bg-brand-50 p-5">
-          <section className="card w-full max-w-md space-y-4 p-6">
+        <div className="auth-layout">
+          <section className="auth-panel space-y-4">
             {current && validation.error ? (
               <>
                 <p role="alert" className="text-sm text-rose-600">
@@ -94,7 +134,8 @@ export function Protected() {
                 </div>
               </>
             ) : (
-              <p role="status" className="text-sm text-slate-500">
+              <p role="status" className="loading-state">
+                <span className="loading-spinner" aria-hidden="true" />
                 Checking your session…
               </p>
             )}

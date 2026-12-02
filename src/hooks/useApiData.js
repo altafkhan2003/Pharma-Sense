@@ -10,7 +10,7 @@ export function queryPath(path, query) {
   return params.size ? `${path}?${params}` : path;
 }
 
-export function useApiData(path) {
+export function useApiData(path, scope) {
   const [revision, setRevision] = useState(0);
   const [response, setResponse] = useState(null);
   useEffect(() => {
@@ -18,16 +18,21 @@ export function useApiData(path) {
     const controller = new AbortController();
     apiRequest(path, { signal: controller.signal })
       .then((data) => {
-        if (!controller.signal.aborted) setResponse({ path, revision, data });
+        if (!controller.signal.aborted)
+          setResponse({ path, revision, scope, data });
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setResponse({ path, revision, error });
+        if (!controller.signal.aborted)
+          setResponse({ path, revision, scope, error });
       });
     return () => controller.abort();
-  }, [path, revision]);
+  }, [path, revision, scope]);
 
   const current =
-    path && response?.path === path && response.revision === revision
+    path &&
+    response?.path === path &&
+    response.revision === revision &&
+    response.scope === scope
       ? response
       : null;
   return {

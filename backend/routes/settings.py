@@ -1,7 +1,7 @@
 """Store profile settings. Display preferences remain browser-local in the current UI."""
 from flask import Blueprint
 from functions import settings_functions
-from .common import api_endpoint, auth_required, get_json_object, optional_string, required_string, success
+from .common import api_endpoint, auth_required, failure, get_json_object, optional_string, owner_required, required_string, success
 
 bp = Blueprint("settings", __name__, url_prefix="/api/settings")
 ALLOWED_FIELDS = {
@@ -18,12 +18,11 @@ def get_settings():
 
 @bp.put("")
 @api_endpoint
-@auth_required
+@owner_required
 def update_settings():
     data = get_json_object()
     unknown = set(data) - ALLOWED_FIELDS
     if unknown:
-        from .common import failure
         return failure("VALIDATION_ERROR", f"Unsupported settings fields: {', '.join(sorted(unknown))}.", 422)
     payload = {
         "storeName": required_string(data, "storeName", "Store name", 160) if "storeName" in data else None,
@@ -36,4 +35,4 @@ def update_settings():
         "invoicePrefix": optional_string(data, "invoicePrefix", 10),
         "logoPath": optional_string(data, "logoPath", 500),
     }
-    return success(settings_functions.update_store_settings(payload), message="Store settings updated.")
+    return success(settings_functions.update_store_settings({key: payload[key] for key in data}), message="Store settings updated.")

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Dialog } from "../../components/app/Dialog";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowRight, Lock, Mail, User } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { ArrowRight, Lock, Mail } from "lucide-react";
 import { AuthBrand } from "../../components/auth/AuthBrand";
 import { Field } from "../../components/auth/Field";
 import { login } from "../../services/auth";
@@ -11,10 +11,10 @@ function Recovery({ close }) {
   return (
     <Dialog title="Password recovery" close={close}>
       {({ requestClose }) => (
-        <section className="card w-full max-w-md p-6">
+        <section className="dialog-panel max-w-md p-5">
           <h2 className="text-xl font-bold">Password recovery</h2>
           <p className="mt-3 text-sm leading-6 text-slate-600">
-            Contact your pharmacy administrator for help accessing your account.
+            Ask the pharmacy owner to reset your password in Users.
           </p>
           <div className="mt-6 flex justify-end">
             <button
@@ -58,19 +58,14 @@ export function Login({ embedded = false, embeddedError } = {}) {
     }
   }
   return (
-    <div className="grid min-h-screen place-items-center bg-brand-50 p-5">
-      <div className="card w-full max-w-md p-7 sm:p-9">
+    <div className="auth-layout">
+      <div className="auth-panel">
         <AuthBrand />
-        <div className="mt-10 text-center">
-          <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-brand-50 text-brand-600">
-            <User />
-          </span>
-          <h2 className="mt-4 text-2xl font-bold">Welcome Back</h2>
-          <p className="mt-2 text-sm text-slate-500">
-            Login to continue to Pharma Sense
-          </p>
-        </div>
-        <form onSubmit={submit} className="mt-7 space-y-4">
+        <h1 className="auth-heading">Sign in</h1>
+        <p className="mt-2 text-sm text-slate-600">
+          Sign in to manage your pharmacy.
+        </p>
+        <form onSubmit={submit} className="mt-5 space-y-4">
           <Field
             icon={Mail}
             name="email"
@@ -102,11 +97,6 @@ export function Login({ embedded = false, embeddedError } = {}) {
               Forgot Password?
             </button>
           </div>
-          {loc.state?.registered && !error && (
-            <p role="status" className="text-sm text-brand-700">
-              Account created. Log in to continue.
-            </p>
-          )}
           {error && (
             <p role="alert" className="text-sm text-rose-600">
               {error}
@@ -117,12 +107,6 @@ export function Login({ embedded = false, embeddedError } = {}) {
             <ArrowRight size={18} />
           </button>
         </form>
-        <p className="mt-7 text-center text-sm text-slate-500">
-          Don't have an account?{" "}
-          <Link to="/register" className="font-semibold text-brand-600">
-            Register
-          </Link>
-        </p>
       </div>
       {recovery && <Recovery close={() => setRecovery(false)} />}
     </div>

@@ -1,7 +1,7 @@
 import { ArrowLeft, FileText } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { PageHeading } from "../../components/AppShell";
-import { Layout, money } from "../../components/app/PageLayout";
+import { Layout, money, InvoiceStatus } from "../../components/app/PageLayout";
 import { useApiData } from "../../hooks/useApiData";
 import { ApiFeedback } from "../../components/app/ApiFeedback";
 import { invoiceView, recordPath } from "../../services/records";
@@ -49,11 +49,7 @@ export function InvoiceDetails() {
               Invoice for {invoice.customer}
             </h2>
           </div>
-          <span
-            className={`status ${invoice.status === "Paid" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}
-          >
-            {invoice.status}
-          </span>
+          <InvoiceStatus status={invoice.paymentStatus} />
         </div>
         <dl className="mt-6 grid gap-5 sm:grid-cols-2">
           {[
