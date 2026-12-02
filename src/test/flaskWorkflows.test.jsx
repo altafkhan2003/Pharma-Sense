@@ -41,10 +41,24 @@ it("sends strip and sealed-container stock in the approved units, retaining inpu
   change(screen.getByLabelText("Opening stock (strips)"), "4");
   change(screen.getByLabelText("Tablets per strip"), "10");
   change(screen.getByLabelText("Expiry Date"), "2099-01-01");
-  change(
-    screen.getByLabelText("Selling price per pack (₹, GST inclusive)"),
-    "11.25",
+  const priceLabel = "Selling price per pack (₹, GST inclusive)";
+  const price = screen.getByRole("spinbutton", { name: priceLabel });
+  change(price, "100");
+  fireEvent.keyDown(price, { key: "ArrowUp" });
+  expect(price).toHaveValue(101);
+  fireEvent.click(
+    screen.getByRole("button", { name: `Decrease ${priceLabel} by 1` }),
   );
+  expect(price).toHaveValue(100);
+  change(price, "11.25");
+  expect(price).toBeValid();
+  fireEvent.click(
+    screen.getByRole("button", { name: `Increase ${priceLabel} by 1` }),
+  );
+  expect(price).toHaveValue(12.25);
+  fireEvent.keyDown(price, { key: "ArrowDown" });
+  expect(price).toHaveValue(11.25);
+  expect(fetch).not.toHaveBeenCalled();
   change(screen.getByLabelText("Batch Number"), "B1");
   fireEvent.submit(screen.getByLabelText("Medicine Name").closest("form"));
   expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -54,6 +68,7 @@ it("sends strip and sealed-container stock in the approved units, retaining inpu
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
     packageQuantity: 10,
     packageUnit: "strip",
+    sellingPrice: 11.25,
     baseUnit: "tablet",
     looseSaleAllowed: false,
     initialBatch: {

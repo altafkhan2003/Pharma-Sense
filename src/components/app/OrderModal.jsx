@@ -7,6 +7,7 @@ import { apiRequest } from "../../services/api";
 import { queryPath, useApiData } from "../../hooks/useApiData";
 import { useWrite } from "../../hooks/useWrite";
 import { ApiFeedback } from "./ApiFeedback";
+import { DecimalField } from "../DecimalField";
 
 export function OrderModal({ close, onSaved, initialSupplier }) {
   const [supplier, setSupplier] = useState(
@@ -229,30 +230,24 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
                     className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 text-sm last:border-0"
                     key={item.id}
                   >
-                    <span>
+                    <div>
                       <b>{item.name}</b>
-                      <label className="mt-1 block text-xs text-slate-600">
-                        Purchase cost per pack (₹)
-                        <input
-                          className="input mt-1"
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          aria-label={`Purchase cost per pack for ${item.name}`}
-                          value={item.unitCost}
-                          onChange={(event) => {
-                            const unitCost = event.target.value;
-                            setLineItems((current) =>
-                              current.map((line) =>
-                                line.id === item.id
-                                  ? { ...line, unitCost }
-                                  : line,
-                              ),
-                            );
-                          }}
-                        />
-                      </label>
-                    </span>
+                      <DecimalField
+                        label="Purchase cost per pack (₹)"
+                        className="mt-1 text-xs text-slate-600"
+                        aria-label={`Purchase cost per pack for ${item.name}`}
+                        value={item.unitCost}
+                        onValueChange={(unitCost) => {
+                          setLineItems((current) =>
+                            current.map((line) =>
+                              line.id === item.id
+                                ? { ...line, unitCost }
+                                : line,
+                            ),
+                          );
+                        }}
+                      />
+                    </div>
                     <span className="flex items-center gap-2">
                       <button
                         type="button"

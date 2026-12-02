@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { PageHeading } from "../../components/AppShell";
+import { DecimalField } from "../../components/DecimalField";
 import { ApiFeedback } from "../../components/app/ApiFeedback";
 import { Dialog, DialogHeading } from "../../components/app/Dialog";
 import {
@@ -333,37 +334,43 @@ function ReceiptDialog({ order, path, close, onSaved }) {
                       {
                         key: "purchasePrice",
                         label: "Cost per pack (₹)",
-                        type: "number",
-                        min: 0,
-                        step: "0.01",
+                        decimal: true,
                         placeholder: String(line.unitCost),
                       },
                       {
                         key: "mrp",
                         label: "MRP per pack (₹)",
-                        type: "number",
-                        min: 0,
-                        step: "0.01",
+                        decimal: true,
                       },
-                    ].map(({ key, label, ...input }) => (
-                      <label key={key} className="text-sm font-medium">
-                        {label}
-                        <input
-                          className="input mt-1"
+                    ].map(({ key, label, decimal, ...input }) =>
+                      decimal ? (
+                        <DecimalField
+                          key={key}
+                          label={label}
                           {...input}
                           value={entry[key] ?? ""}
-                          onInput={
-                            input.type === "date"
-                              ? (event) =>
-                                  update(line, key, event.currentTarget.value)
-                              : undefined
-                          }
-                          onChange={(event) =>
-                            update(line, key, event.target.value)
-                          }
+                          onValueChange={(value) => update(line, key, value)}
                         />
-                      </label>
-                    ))}
+                      ) : (
+                        <label key={key} className="text-sm font-medium">
+                          {label}
+                          <input
+                            className="input mt-1"
+                            {...input}
+                            value={entry[key] ?? ""}
+                            onInput={
+                              input.type === "date"
+                                ? (event) =>
+                                    update(line, key, event.currentTarget.value)
+                                : undefined
+                            }
+                            onChange={(event) =>
+                              update(line, key, event.target.value)
+                            }
+                          />
+                        </label>
+                      ),
+                    )}
                     <p className="self-center text-xs text-slate-500">
                       Leave cost blank to use the purchase order price.
                     </p>

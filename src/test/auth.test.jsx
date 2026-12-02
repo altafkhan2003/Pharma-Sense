@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -161,6 +162,51 @@ describe("Flask authentication", () => {
       email: user.email,
       password,
     });
+  });
+
+  it("toggles each recovery password independently and keeps the typed value", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(success({ setupRequired: false }))
+      .mockResolvedValueOnce(success({ message: "Check your email." }));
+    vi.stubGlobal("fetch", fetch);
+    render(
+      <MemoryRouter initialEntries={["/login"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Forgot Password?" }),
+    );
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Password recovery" }),
+    );
+    fireEvent.change(dialog.getByLabelText("Email address"), {
+      target: { value: user.email },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Send reset code" }));
+
+    const password = await dialog.findByLabelText("New password", {
+      exact: true,
+    });
+    const confirmation = dialog.getByLabelText("Confirm new password", {
+      exact: true,
+    });
+    fireEvent.change(password, { target: { value: "new-password" } });
+    fireEvent.change(confirmation, { target: { value: "new-password" } });
+    expect(password).toHaveAttribute("type", "password");
+    fireEvent.click(dialog.getByRole("button", { name: "Show new password" }));
+    expect(password).toHaveAttribute("type", "text");
+    expect(confirmation).toHaveAttribute("type", "password");
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Show confirm new password" }),
+    );
+    expect(confirmation).toHaveAttribute("type", "text");
+    fireEvent.click(dialog.getByRole("button", { name: "Hide new password" }));
+    expect(password).toHaveAttribute("type", "password");
+    expect(password).toHaveValue("new-password");
+    expect(confirmation).toHaveValue("new-password");
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it("resumes the same account's draft after a protected write expires", async () => {

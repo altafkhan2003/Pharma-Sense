@@ -4,6 +4,7 @@ import { useState } from "react";
 import { generateSku } from "../../services/inventory";
 import { apiRequest } from "../../services/api";
 import { useWrite } from "../../hooks/useWrite";
+import { DecimalField } from "../DecimalField";
 
 const typeDetails = {
   tablets: {
@@ -285,23 +286,19 @@ export function MedicineModal({ close, onSaved, canAdjust = true }) {
                   <FieldError name="expiryDate" errors={errors} />
                 </label>
               )}
-              <label className="text-sm font-medium">
-                Selling price per pack (₹, GST inclusive)
-                <input
+              <div>
+                <DecimalField
+                  label="Selling price per pack (₹, GST inclusive)"
                   required
-                  type="number"
-                  min="0"
-                  step="0.01"
                   value={data.price}
-                  onChange={(e) => update("price", e.target.value)}
+                  onValueChange={(value) => update("price", value)}
                   aria-invalid={Boolean(errors.price)}
                   aria-describedby={
                     errors.price ? "medicine-price-error" : undefined
                   }
-                  className="input mt-1"
                 />
                 <FieldError name="price" errors={errors} />
-              </label>
+              </div>
               {canAdjust && (
                 <label className="text-sm font-medium">
                   Opening stock value at selling price (₹)
@@ -333,27 +330,39 @@ export function MedicineModal({ close, onSaved, canAdjust = true }) {
                   <FieldError name="batchNumber" errors={errors} />
                 </label>
               )}
-              {[
-                ["minimumStock", "Minimum stock (packs)", "1"],
-                ["gstRate", "GST rate (%)", "0.01"],
-              ].map(([key, label, step]) => (
-                <label key={key} className="text-sm font-medium">
-                  {label}
-                  <input
-                    className="input mt-1"
-                    type="number"
-                    value={data[key]}
-                    min="0"
-                    step={step}
-                    onChange={(event) => update(key, event.target.value)}
-                    aria-invalid={Boolean(errors[key])}
-                    aria-describedby={
-                      errors[key] ? `medicine-${key}-error` : undefined
-                    }
-                  />
-                  <FieldError name={key} errors={errors} />
-                </label>
-              ))}
+              <label className="text-sm font-medium">
+                Minimum stock (packs)
+                <input
+                  className="input mt-1"
+                  type="number"
+                  value={data.minimumStock}
+                  min="0"
+                  step="1"
+                  onChange={(event) =>
+                    update("minimumStock", event.target.value)
+                  }
+                  aria-invalid={Boolean(errors.minimumStock)}
+                  aria-describedby={
+                    errors.minimumStock
+                      ? "medicine-minimumStock-error"
+                      : undefined
+                  }
+                />
+                <FieldError name="minimumStock" errors={errors} />
+              </label>
+              <div>
+                <DecimalField
+                  label="GST rate (%)"
+                  value={data.gstRate}
+                  max={100}
+                  onValueChange={(value) => update("gstRate", value)}
+                  aria-invalid={Boolean(errors.gstRate)}
+                  aria-describedby={
+                    errors.gstRate ? "medicine-gstRate-error" : undefined
+                  }
+                />
+                <FieldError name="gstRate" errors={errors} />
+              </div>
             </div>
             {err && (
               <p role="alert" className="api-error">

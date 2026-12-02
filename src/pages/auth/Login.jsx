@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Dialog, DialogHeading } from "../../components/app/Dialog";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Lock, Mail } from "lucide-react";
 import { AuthBrand } from "../../components/auth/AuthBrand";
 import { PharmacyArtwork } from "../../components/auth/PharmacyArtwork";
 import { Field } from "../../components/auth/Field";
+import { PasswordInput } from "../../components/PasswordInput";
 import {
   confirmPasswordResetOTP,
   login,
@@ -13,6 +14,8 @@ import {
 import { errorText } from "../../services/api";
 
 function Recovery({ close }) {
+  const passwordId = useId();
+  const confirmationId = useId();
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -123,10 +126,16 @@ function Recovery({ close }) {
                           className="input mt-1"
                         />
                       </label>
-                      <label className="block text-sm font-medium text-slate-700">
-                        New password
-                        <input
-                          type="password"
+                      <div>
+                        <label
+                          htmlFor={passwordId}
+                          className="block text-sm font-medium text-slate-700"
+                        >
+                          New password
+                        </label>
+                        <PasswordInput
+                          id={passwordId}
+                          label="New password"
                           autoComplete="new-password"
                           minLength={8}
                           maxLength={256}
@@ -134,13 +143,19 @@ function Recovery({ close }) {
                           value={newPassword}
                           onChange={(e) => setNewPassword(e.target.value)}
                           placeholder="At least 8 characters"
-                          className="input mt-1"
+                          className="mt-1"
                         />
-                      </label>
-                      <label className="block text-sm font-medium text-slate-700">
-                        Confirm new password
-                        <input
-                          type="password"
+                      </div>
+                      <div>
+                        <label
+                          htmlFor={confirmationId}
+                          className="block text-sm font-medium text-slate-700"
+                        >
+                          Confirm new password
+                        </label>
+                        <PasswordInput
+                          id={confirmationId}
+                          label="Confirm new password"
                           autoComplete="new-password"
                           minLength={8}
                           maxLength={256}
@@ -148,9 +163,9 @@ function Recovery({ close }) {
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
                           placeholder="Re-enter new password"
-                          className="input mt-1"
+                          className="mt-1"
                         />
-                      </label>
+                      </div>
                     </>
                   )}
                   {message && (

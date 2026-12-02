@@ -92,6 +92,16 @@
     outline-offset: 0;
   }
 
+  .unit-step-input {
+    appearance: textfield;
+  }
+
+  .unit-step-input::-webkit-inner-spin-button,
+  .unit-step-input::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+
   .input[aria-invalid="true"] {
     @apply border-rose-600;
   }
@@ -432,7 +442,7 @@
     @apply pointer-events-none absolute bottom-[calc((var(--control-height)-15px)/2)] left-3 text-slate-500;
   }
 
-  .auth-field > .input {
+  .auth-field .input {
     @apply pl-9;
   }
 

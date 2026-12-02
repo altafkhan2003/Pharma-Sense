@@ -1,5 +1,5 @@
-import { useId, useState } from "react";
-import { Eye, EyeOff } from "lucide-react";
+import { useId } from "react";
+import { PasswordInput } from "../PasswordInput";
 
 export function Field({
   icon: Icon,
@@ -14,8 +14,24 @@ export function Field({
   maxLength,
 }) {
   const id = useId();
-  const [shown, setShown] = useState(false);
-  const pass = type === "password";
+  const password = type === "password";
+  const inputProps = {
+    required,
+    id,
+    name,
+    autoComplete:
+      autoComplete ??
+      (password
+        ? "current-password"
+        : name === "email"
+          ? "username"
+          : undefined),
+    minLength,
+    maxLength,
+    value,
+    onChange,
+    placeholder,
+  };
   return (
     <div className="auth-field">
       <label htmlFor={id} className="mb-1 block font-medium">
@@ -26,38 +42,12 @@ export function Field({
         )}
         {placeholder}
       </label>
-      <Icon size={15} aria-hidden="true" />
-      <input
-        required={required}
-        id={id}
-        name={name}
-        autoComplete={
-          autoComplete ??
-          (pass
-            ? "current-password"
-            : name === "email"
-              ? "username"
-              : undefined)
-        }
-        minLength={minLength}
-        maxLength={maxLength}
-        type={pass ? (shown ? "text" : "password") : type}
-        value={value}
-        onChange={onChange}
-        placeholder={placeholder}
-        className={pass ? "input pr-9" : "input"}
-      />
-      {pass && (
-        <button
-          type="button"
-          onClick={() => setShown((visible) => !visible)}
-          className="icon-button absolute bottom-0 right-0"
-          aria-label="Toggle password visibility"
-          aria-pressed={shown}
-        >
-          {shown ? <EyeOff size={16} /> : <Eye size={16} />}
-        </button>
+      {password ? (
+        <PasswordInput label={placeholder} {...inputProps} />
+      ) : (
+        <input {...inputProps} type={type} className="input" />
       )}
+      <Icon size={15} aria-hidden="true" />
     </div>
   );
 }

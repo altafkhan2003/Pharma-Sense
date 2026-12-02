@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Plus, Search } from "lucide-react";
 import { PageHeading } from "../../components/AppShell";
+import { PasswordInput } from "../../components/PasswordInput";
 import { Layout, SectionHeading, Table } from "../../components/app/PageLayout";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 import { Dialog, DialogHeading } from "../../components/app/Dialog";
@@ -143,6 +144,8 @@ const titles = {
 };
 
 function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
+  const passwordId = useId();
+  const passwordHintId = useId();
   const [form, setForm] = useState(() => ({
     fullName: user?.fullName || "",
     email: user?.email || "",
@@ -156,6 +159,7 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
   const title = titles[mode];
   const editing = mode === "edit";
   const creating = mode === "create";
+  const passwordLabel = creating ? "Initial password" : "New password";
   const removing = mode === "remove";
   const accountPath = user ? `/users/${user.id}` : "/users";
 
@@ -281,11 +285,18 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
                 </>
               )}
               {(creating || mode === "password") && (
-                <label className="block text-sm font-medium">
-                  {creating ? "Initial password" : "New password"}
-                  <input
-                    className="input mt-1"
-                    type="password"
+                <div>
+                  <label
+                    htmlFor={passwordId}
+                    className="block text-sm font-medium"
+                  >
+                    {passwordLabel}
+                  </label>
+                  <PasswordInput
+                    id={passwordId}
+                    label={passwordLabel}
+                    className="mt-1"
+                    aria-describedby={passwordHintId}
                     autoComplete="new-password"
                     required
                     minLength={6}
@@ -293,10 +304,13 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
                     value={form.password}
                     onChange={(event) => update("password", event.target.value)}
                   />
-                  <span className="mt-1 block text-xs text-slate-500">
+                  <span
+                    id={passwordHintId}
+                    className="mt-1 block text-xs text-slate-500"
+                  >
                     Use at least 6 characters.
                   </span>
-                </label>
+                </div>
               )}
               {removing && (
                 <p className="text-sm text-slate-600">

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { apiRequest } from "../../services/api";
 import { useWrite } from "../../hooks/useWrite";
 import { Dialog, DialogHeading } from "./Dialog";
+import { DecimalField } from "../DecimalField";
 
 const catalogueFields = [
   ["name", "Medicine name"],
@@ -10,17 +11,17 @@ const catalogueFields = [
   ["category", "Category"],
   ["packageUnit", "Pack name"],
   ["baseUnit", "Base unit"],
-  ["packageQuantity", "Base units per pack", 1, 1],
-  ["sellingPrice", "Selling price per pack (₹, GST inclusive)", 0, 0.01],
-  ["gstRate", "Verified GST rate (%)", 0, 0.01],
-  ["minimumStock", "Minimum stock in packs", 0, 1],
+  ["packageQuantity", "Base units per pack", 1],
+  ["sellingPrice", "Selling price per pack (₹, GST inclusive)", 0, true],
+  ["gstRate", "Verified GST rate (%)", 0, true],
+  ["minimumStock", "Minimum stock in packs", 0],
 ];
 const batchFields = [
   ["batchNumber", "Batch number"],
   ["expiryDate", "Expiry date"],
-  ["quantityOnHand", "Pack quantity", 1, 1],
-  ["purchasePricePerPack", "Purchase cost per pack (₹)", 0, 0.01],
-  ["mrp", "MRP per pack (₹)", 0, 0.01],
+  ["quantityOnHand", "Pack quantity", 1],
+  ["purchasePricePerPack", "Purchase cost per pack (₹)", 0, true],
+  ["mrp", "MRP per pack (₹)", 0, true],
 ];
 
 export function MedicineMaintenanceDialog({
@@ -111,46 +112,51 @@ export function MedicineMaintenanceDialog({
               disabled={write.saving}
               className="grid min-w-0 gap-3 sm:grid-cols-2"
             >
-              {fields.map(([key, label, min, step]) => (
-                <label key={key} className="text-sm font-medium">
-                  {label}
-                  <input
-                    className="input mt-1"
-                    type={
-                      min !== undefined
-                        ? "number"
-                        : key === "expiryDate"
-                          ? "date"
-                          : "text"
-                    }
+              {fields.map(([key, label, min, decimal]) =>
+                decimal ? (
+                  <DecimalField
+                    key={key}
+                    label={label}
                     min={min}
                     max={key === "gstRate" ? 100 : undefined}
-                    step={step}
-                    required={
-                      ![
-                        "brand",
-                        "category",
-                        "purchasePricePerPack",
-                        "gstRate",
-                        "mrp",
-                      ].includes(key)
-                    }
+                    required={key === "sellingPrice"}
                     value={values[key]}
-                    onInput={
-                      key === "expiryDate"
-                        ? (event) =>
-                            setValues({
-                              ...values,
-                              [key]: event.currentTarget.value,
-                            })
-                        : undefined
-                    }
-                    onChange={(event) =>
-                      setValues({ ...values, [key]: event.target.value })
+                    onValueChange={(value) =>
+                      setValues({ ...values, [key]: value })
                     }
                   />
-                </label>
-              ))}
+                ) : (
+                  <label key={key} className="text-sm font-medium">
+                    {label}
+                    <input
+                      className="input mt-1"
+                      type={
+                        min !== undefined
+                          ? "number"
+                          : key === "expiryDate"
+                            ? "date"
+                            : "text"
+                      }
+                      min={min}
+                      step={min !== undefined ? 1 : undefined}
+                      required={!["brand", "category"].includes(key)}
+                      value={values[key]}
+                      onInput={
+                        key === "expiryDate"
+                          ? (event) =>
+                              setValues({
+                                ...values,
+                                [key]: event.currentTarget.value,
+                              })
+                          : undefined
+                      }
+                      onChange={(event) =>
+                        setValues({ ...values, [key]: event.target.value })
+                      }
+                    />
+                  </label>
+                ),
+              )}
             </fieldset>
             {write.error && (
               <p role="alert" className="api-error">
