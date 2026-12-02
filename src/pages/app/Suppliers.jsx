@@ -11,8 +11,14 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { PageHeading, StatCard } from "../../components/AppShell";
-import { Layout, Table, money } from "../../components/app/PageLayout";
-import { Dialog } from "../../components/app/Dialog";
+import {
+  Layout,
+  RecordFacts,
+  SectionHeading,
+  Table,
+  money,
+} from "../../components/app/PageLayout";
+import { Dialog, DialogHeading } from "../../components/app/Dialog";
 import { useCurrentUser } from "../../components/auth/Protected";
 import { can } from "../../services/permissions";
 import { apiRequest } from "../../services/api";
@@ -34,7 +40,7 @@ export function Suppliers() {
   const canCreateOrder = can(user, "orders.create");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All");
-  const [modalSupplier, setModalSupplier] = useState(undefined);
+  const [supplierDialog, setSupplierDialog] = useState(null);
   const [feedback, setFeedback] = useState("");
   const navigate = useNavigate();
   const visibleFilter =
@@ -61,7 +67,7 @@ export function Suppliers() {
     .slice(0, 3);
   const toggle = useWrite();
   const detail = useApiData(
-    modalSupplier ? recordPath("suppliers", modalSupplier) : null,
+    supplierDialog?.id ? recordPath("suppliers", supplierDialog.id) : null,
   );
   function toggleStatus(supplier) {
     const status = supplier.status === "Active" ? "Inactive" : "Active";
@@ -80,13 +86,12 @@ export function Suppliers() {
   return (
     <Layout>
       <PageHeading
-        icon={Truck}
         title="Suppliers"
         description="Manage supplier contacts and purchasing relationships."
         action={
           <button
             className="btn-primary"
-            onClick={() => setModalSupplier(null)}
+            onClick={() => setSupplierDialog({ mode: "create" })}
           >
             <Plus size={18} />
             Add Supplier
@@ -106,7 +111,7 @@ export function Suppliers() {
           {toggle.error}
         </p>
       )}
-      <div className="mb-4 grid gap-3 min-[360px]:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-4 metric-grid">
         <StatCard
           icon={Truck}
           title="Total Suppliers"
@@ -143,12 +148,12 @@ export function Suppliers() {
           </>
         )}
       </div>
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="split-layout">
         <section className="card overflow-hidden">
-          <div className="flex flex-col gap-4 border-b p-5">
+          <div className="panel-toolbar">
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div>
-                <h2 className="font-bold">Supplier directory</h2>
+                <SectionHeading title="Supplier directory" />
                 <p className="mt-1 text-sm text-slate-500">
                   Search supplier contacts and keep purchasing relationships
                   organized.
@@ -197,8 +202,16 @@ export function Suppliers() {
             <tbody>
               {shown.map((supplier) => (
                 <tr key={supplier.id}>
-                  <td className="table-cell font-semibold text-brand-700">
-                    {supplier.name}
+                  <td className="table-cell font-semibold">
+                    <button
+                      type="button"
+                      className="workspace-link text-left"
+                      onClick={() =>
+                        setSupplierDialog({ mode: "view", id: supplier.id })
+                      }
+                    >
+                      {supplier.name}
+                    </button>
                   </td>
                   <td className="table-cell">{supplier.contactPerson}</td>
                   <td className="table-cell">
@@ -224,7 +237,7 @@ export function Suppliers() {
                     <span
                       className={`status ${supplier.status === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}
                     >
-                      ● {supplier.status}
+                      {supplier.status}
                     </span>
                   </td>
                   <td className="table-cell">
@@ -232,8 +245,10 @@ export function Suppliers() {
                       <button
                         aria-label={`Edit ${supplier.name}`}
                         title="Edit supplier"
-                        onClick={() => setModalSupplier(supplier.id)}
-                        className="rounded-lg p-2 text-brand-700 hover:bg-brand-50"
+                        onClick={() =>
+                          setSupplierDialog({ mode: "edit", id: supplier.id })
+                        }
+                        className="icon-button text-brand-700"
                       >
                         <Pencil size={16} />
                       </button>
@@ -242,7 +257,7 @@ export function Suppliers() {
                         aria-label={`Mark ${supplier.name} ${supplier.status === "Active" ? "inactive" : "active"}`}
                         onClick={() => toggleStatus(supplier)}
                         disabled={toggle.saving}
-                        className="rounded-lg p-2 text-slate-500 hover:bg-slate-50"
+                        className="icon-button"
                       >
                         {supplier.status === "Active" ? (
                           <UserRoundX size={16} />
@@ -263,7 +278,7 @@ export function Suppliers() {
                               },
                             })
                           }
-                          className="rounded-lg p-2 text-slate-500 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="icon-button disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <ClipboardList size={16} />
                         </button>
@@ -274,10 +289,7 @@ export function Suppliers() {
               ))}
               {!request.loading && !request.error && !shown.length && (
                 <tr>
-                  <td
-                    className="p-10 text-center text-slate-400"
-                    colSpan={canViewOrders ? 8 : 6}
-                  >
+                  <td className="empty-message" colSpan={canViewOrders ? 8 : 6}>
                     {query || filter !== "All"
                       ? "No suppliers match. Clear filters to see all suppliers."
                       : "No suppliers yet. Add a supplier to start the directory."}
@@ -351,49 +363,72 @@ export function Suppliers() {
           )}
         </aside>
       </div>
-      {modalSupplier && !detail.data && (
-        <Dialog
-          title="Supplier details"
-          close={() => setModalSupplier(undefined)}
-        >
-          {({ requestClose }) => (
-            <section className="card w-full max-w-md p-6">
-              <h2 className="text-lg font-bold">Supplier details</h2>
-              <ApiFeedback
-                request={detail}
-                loadingText="Loading supplier details…"
-              />
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={requestClose}
-              >
-                Close
-              </button>
-            </section>
-          )}
-        </Dialog>
-      )}
-      {(modalSupplier === null || (modalSupplier && detail.data)) && (
-        <SupplierModal
-          supplier={modalSupplier ? supplierView(detail.data) : undefined}
-          close={() => setModalSupplier(undefined)}
-          onSaved={() => {
-            request.refresh();
-            setFeedback(
-              `${modalSupplier ? "Supplier updated" : "Supplier added"}.`,
-            );
-          }}
-        />
-      )}
+      {supplierDialog &&
+        (supplierDialog.mode === "create" ||
+        (supplierDialog.mode === "edit" && detail.data) ? (
+          <SupplierModal
+            supplier={supplierDialog.id ? supplierView(detail.data) : undefined}
+            close={() => setSupplierDialog(null)}
+            onSaved={() => {
+              request.refresh();
+              setFeedback(
+                supplierDialog.id ? "Supplier updated." : "Supplier added.",
+              );
+            }}
+          />
+        ) : (
+          <Dialog
+            title="Supplier details"
+            close={() => setSupplierDialog(null)}
+          >
+            {({ requestClose }) => (
+              <section className="dialog-panel max-w-md">
+                <DialogHeading
+                  title="Supplier details"
+                  onClose={requestClose}
+                />
+                <div className="dialog-body">
+                  <ApiFeedback
+                    request={detail}
+                    loadingText="Loading supplier details…"
+                  />
+                  {detail.data && (
+                    <RecordFacts
+                      items={[
+                        ["Supplier", detail.data.name],
+                        ["Status", supplierView(detail.data).status],
+                        ["Contact person", detail.data.contactPerson || "—"],
+                        ["Phone", detail.data.phone || "—"],
+                        ["Email", detail.data.email || "—"],
+                        ["Payment terms", detail.data.paymentTerms || "—"],
+                        ["Address", detail.data.address || "—"],
+                        ["Categories", detail.data.categories || "—"],
+                        ["GSTIN", detail.data.gstin || "—"],
+                      ]}
+                    />
+                  )}
+                </div>
+                <div className="dialog-actions">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={requestClose}
+                  >
+                    Done
+                  </button>
+                </div>
+              </section>
+            )}
+          </Dialog>
+        ))}
     </Layout>
   );
 }
 function Panel({ title, children, empty }) {
   const items = Array.isArray(children) ? children.flat() : [children];
   return (
-    <section className="card p-5">
-      <h2 className="font-bold">{title}</h2>
+    <section className="card break-words p-4 sm:p-5">
+      <SectionHeading icon={ClipboardList} title={title} />
       <div className="mt-4 space-y-4">
         {items.length && items.some(Boolean) ? (
           items

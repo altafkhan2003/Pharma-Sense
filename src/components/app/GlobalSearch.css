@@ -1,3 +1,12 @@
+.global-search .input {
+  border-radius: 999px;
+  box-shadow: var(--shadow-card);
+}
+.global-search .input:placeholder-shown {
+  padding-right: 0.875rem;
+  text-overflow: ellipsis;
+}
+
 .global-search > .global-search-border {
   position: absolute;
   inset: 0;
@@ -13,7 +22,7 @@
   width: calc(100% - 2px);
   height: calc(100% - 2px);
   fill: none;
-  stroke: #34966c;
+  stroke: #298560;
   stroke-width: 1.5px;
   stroke-linecap: round;
   stroke-dasharray: 8 92;

@@ -15,7 +15,11 @@ export function DeleteMedicineButton({ medicine, onDeleted }) {
     const panel = confirmation.current;
     const width = Math.min(256, window.innerWidth - 16);
     panel.style.left = `${Math.max(8, Math.min(anchor.right - width, window.innerWidth - width - 8))}px`;
-    panel.style.top = `${anchor.top - 6}px`;
+    const showAbove = anchor.top >= 235;
+    const y = showAbove ? anchor.top - 6 : anchor.bottom + 6;
+    panel.style.top = `${y}px`;
+    panel.style.transform = showAbove ? "translateY(-100%)" : "";
+    panel.style.maxHeight = `${Math.max(88, (showAbove ? y : window.innerHeight - y) - 8)}px`;
   }
 
   function confirm() {
@@ -57,9 +61,9 @@ export function DeleteMedicineButton({ medicine, onDeleted }) {
         popover="auto"
         role="alertdialog"
         aria-labelledby={`${id}-title`}
-        className="card fixed inset-auto m-0 w-64 max-w-[calc(100vw-1rem)] -translate-y-full whitespace-normal p-3 text-sm shadow-lg"
+        className="card fixed inset-auto m-0 w-64 max-w-[calc(100vw-1rem)] overflow-auto whitespace-normal p-3 text-sm shadow-lg"
       >
-        <h2 id={`${id}-title`} className="font-semibold">
+        <h2 id={`${id}-title`} className="text-base font-bold">
           Delete medicine?
         </h2>
         <p className="mt-1 break-words text-slate-600">

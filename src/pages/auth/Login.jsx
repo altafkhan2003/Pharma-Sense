@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import { Dialog } from "../../components/app/Dialog";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Lock, Mail } from "lucide-react";
 import { AuthBrand } from "../../components/auth/AuthBrand";
+import { PharmacyArtwork } from "../../components/auth/PharmacyArtwork";
 import { Field } from "../../components/auth/Field";
 import { login } from "../../services/auth";
 import { errorText } from "../../services/api";
@@ -11,12 +12,14 @@ function Recovery({ close }) {
   return (
     <Dialog title="Password recovery" close={close}>
       {({ requestClose }) => (
-        <section className="dialog-panel max-w-md p-5">
-          <h2 className="text-xl font-bold">Password recovery</h2>
-          <p className="mt-3 text-sm leading-6 text-slate-600">
+        <section className="dialog-panel max-w-md">
+          <header className="dialog-heading">
+            <h2>Password recovery</h2>
+          </header>
+          <p className="dialog-body text-sm leading-6 text-slate-600">
             Ask the pharmacy owner to reset your password in Users.
           </p>
-          <div className="mt-6 flex justify-end">
+          <div className="dialog-actions">
             <button
               type="button"
               onClick={requestClose}
@@ -58,56 +61,72 @@ export function Login({ embedded = false, embeddedError } = {}) {
     }
   }
   return (
-    <div className="auth-layout">
-      <div className="auth-panel">
-        <AuthBrand />
-        <h1 className="auth-heading">Sign in</h1>
-        <p className="mt-2 text-sm text-slate-600">
-          Sign in to manage your pharmacy.
-        </p>
-        <form onSubmit={submit} className="mt-5 space-y-4">
-          <Field
-            icon={Mail}
-            name="email"
-            type="email"
-            value={email}
-            onChange={(e) => {
-              setEmail(e.target.value);
-              setError("");
-            }}
-            placeholder="Email"
-          />
-          <Field
-            icon={Lock}
-            name="password"
-            type="password"
-            value={password}
-            onChange={(e) => {
-              setPassword(e.target.value);
-              setError("");
-            }}
-            placeholder="Password"
-          />
-          <div className="flex justify-end text-sm">
-            <button
-              type="button"
-              onClick={() => setRecovery(true)}
-              className="font-semibold text-brand-600"
-            >
-              Forgot Password?
+    <div className="public-shell auth-layout">
+      <header className="public-header">
+        <AuthBrand subtitle />
+        {!embedded && (
+          <Link to="/" className="btn-secondary">
+            Back to landing
+          </Link>
+        )}
+      </header>
+      <main className="card auth-card">
+        <div className="auth-art" aria-hidden="true">
+          <AuthBrand subtitle />
+          <p className="mt-3 max-w-xs text-2xl font-bold leading-tight text-white sm:text-3xl">
+            Manage your pharmacy in one place.
+          </p>
+          <PharmacyArtwork />
+        </div>
+        <div className="auth-panel">
+          <h1 className="auth-heading">Sign in</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Sign in to manage your pharmacy.
+          </p>
+          <form onSubmit={submit} className="mt-5 space-y-4">
+            <Field
+              icon={Mail}
+              name="email"
+              type="email"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setError("");
+              }}
+              placeholder="Email"
+            />
+            <Field
+              icon={Lock}
+              name="password"
+              type="password"
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setError("");
+              }}
+              placeholder="Password"
+            />
+            <div className="flex justify-end text-sm">
+              <button
+                type="button"
+                onClick={() => setRecovery(true)}
+                className="workspace-link font-semibold"
+              >
+                Forgot Password?
+              </button>
+            </div>
+            {error && (
+              <p role="alert" className="api-error">
+                {error}
+              </p>
+            )}
+            <button disabled={submitting} className="btn-primary w-full">
+              {submitting ? "Signing in…" : "Login to Dashboard"}{" "}
+              <ArrowRight size={18} aria-hidden="true" />
             </button>
-          </div>
-          {error && (
-            <p role="alert" className="text-sm text-rose-600">
-              {error}
-            </p>
-          )}
-          <button disabled={submitting} className="btn-primary w-full">
-            {submitting ? "Signing in…" : "Login to Dashboard"}{" "}
-            <ArrowRight size={18} />
-          </button>
-        </form>
-      </div>
+          </form>
+        </div>
+      </main>
       {recovery && <Recovery close={() => setRecovery(false)} />}
     </div>
   );

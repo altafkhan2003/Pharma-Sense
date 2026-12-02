@@ -5,6 +5,7 @@ import {
   BarChart3,
   Boxes,
   CalendarClock,
+  ChevronRight,
   PanelLeftClose,
   PanelLeftOpen,
   X,
@@ -32,12 +33,7 @@ const links = [
   ["/users", Users, "Users"],
   ["/settings", Settings, "Settings"],
 ];
-export function PageHeading({
-  icon: Icon = Boxes,
-  title,
-  description,
-  action,
-}) {
+export function PageHeading({ title, description, action }) {
   const { pathname } = useLocation();
   const parent = links.find(([path]) => pathname.startsWith(`${path}/`));
   return (
@@ -69,14 +65,7 @@ export function PageHeading({
       )}
       <header className="page-heading">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <Icon
-              size={17}
-              aria-hidden="true"
-              className="shrink-0 text-brand-600"
-            />
-            <h1 className="break-words">{title}</h1>
-          </div>
+          <h1>{title}</h1>
           {description && (
             <p className="mt-1 text-sm text-slate-600">{description}</p>
           )}
@@ -96,22 +85,22 @@ export function StatCard({
 }) {
   const Card = to ? Link : "article";
   return (
-    <Card
-      to={to}
-      className={`card flex min-w-0 items-start gap-3 p-3 sm:p-4${to ? " hover:border-brand-500 hover:bg-brand-50 focus-visible:border-brand-500" : ""}`}
-    >
-      <span
-        className={`grid h-8 w-8 shrink-0 place-items-center rounded ${tone}`}
-      >
+    <Card to={to} className="card metric-card">
+      <span className={`metric-icon ${tone}`}>
         <Icon size={17} aria-hidden="true" />
       </span>
       <div className="min-w-0">
-        <p className="text-sm text-slate-600">{title}</p>
-        <strong className="block break-words text-xl tabular-nums">
-          {value}
-        </strong>
-        <small className="block text-xs text-slate-500">{note}</small>
+        <p className="metric-label">{title}</p>
+        <strong className="metric-value">{value}</strong>
+        {note && <small className="block text-xs text-slate-500">{note}</small>}
       </div>
+      {to && (
+        <ChevronRight
+          size={15}
+          className="ml-auto hidden shrink-0 text-brand-600 sm:block"
+          aria-hidden="true"
+        />
+      )}
     </Card>
   );
 }
@@ -147,14 +136,17 @@ export function AppShell({ children }) {
   const firstNav = useRef(null);
   useEffect(() => {
     if (!open) return;
-    firstNav.current?.focus();
+    const focusFrame = requestAnimationFrame(() => firstNav.current?.focus());
     const escape = (event) => {
       if (event.key === "Escape") {
         closeMenu();
       }
     };
     window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
+    return () => {
+      cancelAnimationFrame(focusFrame);
+      window.removeEventListener("keydown", escape);
+    };
   }, [open]);
   useEffect(() => {
     try {
@@ -182,7 +174,7 @@ export function AppShell({ children }) {
         className="workspace-nav-item"
         title={collapsed ? label : undefined}
       >
-        <Icon size={15} aria-hidden="true" />
+        <Icon size={18} aria-hidden="true" />
         <span className="workspace-nav-label">{label}</span>
       </NavLink>
     );
@@ -206,7 +198,7 @@ export function AppShell({ children }) {
       >
         <div className="workspace-brand">
           <Link to="/dashboard" onClick={() => setOpen(false)}>
-            <AuthBrand compact />
+            <AuthBrand compact subtitle />
           </Link>
           <button
             type="button"
@@ -219,7 +211,6 @@ export function AppShell({ children }) {
         </div>
         <nav aria-label="Workspace pages" className="workspace-navigation">
           {navigationLink(links[0], 0)}
-          <p className="workspace-nav-group">Modules</p>
           {links
             .slice(1, -1)
             .filter(([path]) => canOpen(currentUser, path.slice(1)))
@@ -258,9 +249,6 @@ export function AppShell({ children }) {
           >
             <Menu size={18} />
           </button>
-          <div className="hidden min-[360px]:block md:hidden">
-            <AuthBrand compact />
-          </div>
           {(searchMedicines || searchInvoices) && (
             <GlobalSearch scope={`${searchMedicines}:${searchInvoices}`} />
           )}

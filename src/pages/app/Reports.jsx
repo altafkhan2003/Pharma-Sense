@@ -1,7 +1,14 @@
 import { useState } from "react";
-import { BarChart3, Download } from "lucide-react";
+import { Download, SlidersHorizontal } from "lucide-react";
 import { PageHeading } from "../../components/AppShell";
-import { Layout, Table, money } from "../../components/app/PageLayout";
+import {
+  Layout,
+  InventoryStatuses,
+  InvoiceStatus,
+  SectionHeading,
+  Table,
+  money,
+} from "../../components/app/PageLayout";
 import { exportCsv } from "../../services/export";
 import { useApiPage } from "../../hooks/useApiData";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
@@ -157,38 +164,10 @@ export function Reports() {
   return (
     <Layout>
       <PageHeading
-        icon={BarChart3}
         title="Reports"
         description="Review pharmacy records and export a CSV."
-      />
-      {!report ? (
-        <p className="card p-5 text-sm text-slate-600">
-          Ask the owner for access to an inventory, sales, or purchase order
-          module to view its reports.
-        </p>
-      ) : (
-        <section className="card p-5">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <label className="w-full max-w-xs text-sm font-medium">
-              Report
-              <select
-                className="input mt-1"
-                value={kind}
-                disabled={saving}
-                onChange={(e) => {
-                  setSelection(e.target.value);
-                  setFilters({});
-                  setStatus("");
-                  setError("");
-                }}
-              >
-                {available.map(([key, { label }]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
+        action={
+          report && (
             <button
               className="btn-primary"
               onClick={download}
@@ -201,133 +180,175 @@ export function Reports() {
             >
               <Download size={18} /> {saving ? "Preparing CSV…" : "Export CSV"}
             </button>
-          </div>
-          <fieldset
-            disabled={saving}
-            className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
-          >
-            <label className="text-sm font-medium">
-              Search records
-              <input
-                className="input mt-1"
-                type="search"
-                maxLength={200}
-                value={currentFilters.q || ""}
-                onChange={(event) => updateFilter("q", event.target.value)}
-              />
-            </label>
-            <label className="text-sm font-medium">
-              Status
-              <select
-                className="input mt-1"
-                value={currentFilters.status || "all"}
-                onChange={(event) => updateFilter("status", event.target.value)}
-              >
-                <option value="all">All</option>
-                {report.statuses.map((entry) => {
-                  const [value, label] = Array.isArray(entry)
-                    ? entry
-                    : [entry, statusLabel(entry)];
-                  return (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
-            {["sales", "orders"].includes(kind) &&
-              [
-                ["from", "From date"],
-                ["to", "To date"],
-              ].map(([key, label]) => (
-                <label key={key} className="text-sm font-medium">
-                  {label}
-                  <input
-                    className="input mt-1"
-                    type="date"
-                    value={currentFilters[key] || ""}
-                    onChange={(event) => updateFilter(key, event.target.value)}
-                  />
-                </label>
-              ))}
-            {kind === "sales" && (
+          )
+        }
+      />
+      {!report ? (
+        <p className="card p-5 text-sm text-slate-600">
+          Ask the owner for access to an inventory, sales, or purchase order
+          module to view its reports.
+        </p>
+      ) : (
+        <>
+          <section className="card p-4 sm:p-5">
+            <SectionHeading icon={SlidersHorizontal} title="Report filters" />
+            <fieldset
+              disabled={saving}
+              className="mt-4 grid min-w-0 gap-3 min-[390px]:grid-cols-2"
+            >
               <label className="text-sm font-medium">
-                Payment method
+                Report
                 <select
                   className="input mt-1"
-                  value={currentFilters.paymentMethod || ""}
-                  onChange={(event) =>
-                    updateFilter("paymentMethod", event.target.value)
-                  }
+                  value={kind}
+                  disabled={saving}
+                  onChange={(e) => {
+                    setSelection(e.target.value);
+                    setFilters({});
+                    setStatus("");
+                    setError("");
+                  }}
                 >
-                  <option value="">All</option>
-                  {["Cash", "UPI", "Card", "Credit"].map((value) => (
-                    <option key={value}>{value}</option>
+                  {available.map(([key, { label }]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
                   ))}
                 </select>
               </label>
-            )}
-            {kind === "inventory" && (
-              <>
-                <label className="text-sm font-medium">
-                  Category
-                  <input
-                    className="input mt-1"
-                    maxLength={100}
-                    value={currentFilters.category || ""}
-                    onChange={(event) =>
-                      updateFilter("category", event.target.value)
-                    }
-                  />
-                </label>
-                <label className="flex items-center gap-2 text-sm font-medium">
-                  <input
-                    type="checkbox"
-                    checked={currentFilters.includeInactive === true}
-                    onChange={(event) =>
-                      updateFilter("includeInactive", event.target.checked)
-                    }
-                  />
-                  Include inactive medicines
-                </label>
-              </>
-            )}
-            {kind === "expiry" && (
+
               <label className="text-sm font-medium">
-                Maximum days to expiry
+                Search records
                 <input
                   className="input mt-1"
-                  type="number"
-                  min={0}
-                  max={36500}
-                  step={1}
-                  value={currentFilters.days || ""}
-                  onChange={(event) => updateFilter("days", event.target.value)}
+                  type="search"
+                  maxLength={200}
+                  value={currentFilters.q || ""}
+                  onChange={(event) => updateFilter("q", event.target.value)}
                 />
               </label>
+              <label className="text-sm font-medium">
+                Status
+                <select
+                  className="input mt-1"
+                  value={currentFilters.status || "all"}
+                  onChange={(event) =>
+                    updateFilter("status", event.target.value)
+                  }
+                >
+                  <option value="all">All</option>
+                  {report.statuses.map((entry) => {
+                    const [value, label] = Array.isArray(entry)
+                      ? entry
+                      : [entry, statusLabel(entry)];
+                    return (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+              {["sales", "orders"].includes(kind) &&
+                [
+                  ["from", "From date"],
+                  ["to", "To date"],
+                ].map(([key, label]) => (
+                  <label key={key} className="text-sm font-medium">
+                    {label}
+                    <input
+                      className="input mt-1"
+                      type="date"
+                      value={currentFilters[key] || ""}
+                      onChange={(event) =>
+                        updateFilter(key, event.target.value)
+                      }
+                    />
+                  </label>
+                ))}
+              {kind === "sales" && (
+                <label className="text-sm font-medium">
+                  Payment method
+                  <select
+                    className="input mt-1"
+                    value={currentFilters.paymentMethod || ""}
+                    onChange={(event) =>
+                      updateFilter("paymentMethod", event.target.value)
+                    }
+                  >
+                    <option value="">All</option>
+                    {["Cash", "UPI", "Card", "Credit"].map((value) => (
+                      <option key={value}>{value}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {kind === "inventory" && (
+                <>
+                  <label className="text-sm font-medium">
+                    Category
+                    <input
+                      className="input mt-1"
+                      maxLength={100}
+                      value={currentFilters.category || ""}
+                      onChange={(event) =>
+                        updateFilter("category", event.target.value)
+                      }
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <input
+                      type="checkbox"
+                      checked={currentFilters.includeInactive === true}
+                      onChange={(event) =>
+                        updateFilter("includeInactive", event.target.checked)
+                      }
+                    />
+                    Include inactive medicines
+                  </label>
+                </>
+              )}
+              {kind === "expiry" && (
+                <label className="text-sm font-medium">
+                  Maximum days to expiry
+                  <input
+                    className="input mt-1"
+                    type="number"
+                    min={0}
+                    max={36500}
+                    step={1}
+                    value={currentFilters.days || ""}
+                    onChange={(event) =>
+                      updateFilter("days", event.target.value)
+                    }
+                  />
+                </label>
+              )}
+            </fieldset>
+          </section>
+          <section className="card mt-4 overflow-hidden">
+            <div className="panel-toolbar">
+              <SectionHeading title={`${report.label} report`} />
+              {request.data && (
+                <p className="text-sm text-slate-600">
+                  {request.total} records
+                  {request.data.summary?.totalAmount != null &&
+                    ` · Total ${money(request.data.summary.totalAmount)}`}
+                </p>
+              )}
+            </div>
+            <ApiFeedback request={request} loadingText="Loading report…" />
+            {error && (
+              <p role="alert" className="api-error mx-4">
+                {error}
+              </p>
             )}
-          </fieldset>
-          <ApiFeedback request={request} loadingText="Loading report…" />
-          {request.data && (
-            <p className="mt-4 text-sm text-slate-500">
-              {request.total} records
-              {request.data.summary?.totalAmount != null &&
-                ` · Total ${money(request.data.summary.totalAmount)}`}
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="mt-3 text-sm text-rose-700">
-              {error}
-            </p>
-          )}
-          {status && (
-            <p role="status" className="mt-3 text-sm text-brand-700">
-              {status}
-            </p>
-          )}
-          {rows.length ? (
-            <div className="mt-5">
+            {status && (
+              <p role="status" className="p-4 text-sm text-brand-700">
+                {status}
+              </p>
+            )}
+            {rows.length ? (
               <Table>
                 <thead className="table-head">
                   <tr>
@@ -343,25 +364,37 @@ export function Reports() {
                     <tr key={i}>
                       {row.map((cell, j) => (
                         <td className="table-cell" key={j}>
-                          {["Amount"].includes(report.headers[j])
-                            ? money(cell)
-                            : String(cell ?? "")}
+                          {report.headers[j] === "Amount" ? (
+                            money(cell)
+                          ) : kind === "inventory" &&
+                            report.headers[j] === "Status" ? (
+                            <InventoryStatuses
+                              statuses={medicineView(request.items[i]).statuses}
+                            />
+                          ) : kind === "sales" &&
+                            report.headers[j] === "Status" ? (
+                            <InvoiceStatus
+                              status={request.items[i].paymentStatus}
+                            />
+                          ) : (
+                            String(cell ?? "")
+                          )}
                         </td>
                       ))}
                     </tr>
                   ))}
                 </tbody>
               </Table>
-            </div>
-          ) : (
-            request.data && (
-              <div className="mt-5 rounded-xl bg-slate-50 p-8 text-center text-slate-600">
-                No {report.label.toLowerCase()} records match these filters.
-              </div>
-            )
-          )}
-          <Pagination request={request} />
-        </section>
+            ) : (
+              request.data && (
+                <div className="empty-message">
+                  No {report.label.toLowerCase()} records match these filters.
+                </div>
+              )
+            )}
+            <Pagination request={request} />
+          </section>
+        </>
       )}
     </Layout>
   );

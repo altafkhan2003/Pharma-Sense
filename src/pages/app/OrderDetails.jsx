@@ -1,10 +1,21 @@
 import { useState } from "react";
-import { ArrowLeft, PackageCheck, PackagePlus } from "lucide-react";
+import {
+  ArrowLeft,
+  ClipboardList,
+  PackageCheck,
+  PackagePlus,
+} from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { PageHeading } from "../../components/AppShell";
 import { ApiFeedback } from "../../components/app/ApiFeedback";
 import { Dialog, DialogHeading } from "../../components/app/Dialog";
-import { Layout, Table, money } from "../../components/app/PageLayout";
+import {
+  Layout,
+  Table,
+  money,
+  RecordFacts,
+  SectionHeading,
+} from "../../components/app/PageLayout";
 import { useCurrentUser } from "../../components/auth/Protected";
 import { useApiData } from "../../hooks/useApiData";
 import { useOperation } from "../../hooks/useOperation";
@@ -35,13 +46,22 @@ export function OrderDetails() {
   return (
     <Layout>
       <PageHeading
-        icon={PackagePlus}
         title={order?.orderNumber || "Purchase order details"}
         description={order?.supplierName}
         action={
-          <Link className="btn-secondary" to="/orders">
-            <ArrowLeft size={18} /> Back to orders
-          </Link>
+          <>
+            <Link className="btn-secondary" to="/orders">
+              <ArrowLeft size={18} aria-hidden="true" /> Back to orders
+            </Link>
+            {canReceive && (
+              <button
+                className="btn-primary"
+                onClick={() => setReceiving(true)}
+              >
+                <PackageCheck size={18} aria-hidden="true" /> Receive Stock
+              </button>
+            )}
+          </>
         }
       />
       {feedback && (
@@ -50,33 +70,51 @@ export function OrderDetails() {
         </p>
       )}
       {!path && (
-        <p role="alert" className="text-rose-700">
+        <p role="alert" className="api-error">
           Open a saved purchase order from the order list.
         </p>
       )}
       <ApiFeedback request={request} loadingText="Loading purchase order…" />
       {order && (
         <>
-          <section className="card overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b p-5">
-              <div>
-                <h2 className="font-bold">{statusLabel(status)}</h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Expected {displayDate(order.expectedDeliveryDate)} ·{" "}
-                  {money(order.totalAmount)}
+          <section className="card space-y-4 p-4 sm:p-5">
+            <SectionHeading
+              icon={PackagePlus}
+              title="Purchase order"
+              action={
+                <div className="flex flex-wrap gap-1">
+                  <span
+                    className={`status ${status === "received" ? "bg-emerald-50 text-emerald-700" : "bg-brand-50 text-brand-700"}`}
+                  >
+                    {statusLabel(status)}
+                  </span>
                   {order.displayStatus === "delayed" &&
-                    status !== "delayed" &&
-                    " · Delayed"}
-                </p>
-              </div>
-              {canReceive && (
-                <button
-                  className="btn-primary"
-                  onClick={() => setReceiving(true)}
-                >
-                  <PackageCheck size={18} /> Receive Stock
-                </button>
-              )}
+                    status !== "delayed" && (
+                      <span className="status bg-rose-50 text-rose-700">
+                        Delayed
+                      </span>
+                    )}
+                </div>
+              }
+            />
+            <RecordFacts
+              items={[
+                ["Supplier", order.supplierName],
+                ["Expected delivery", displayDate(order.expectedDeliveryDate)],
+                ["Total amount", money(order.totalAmount)],
+                [
+                  "Remaining packs",
+                  order.lines.reduce(
+                    (total, line) => total + line.quantityRemaining,
+                    0,
+                  ),
+                ],
+              ]}
+            />
+          </section>
+          <section className="card mt-4 overflow-hidden">
+            <div className="panel-toolbar">
+              <SectionHeading title="Order lines" />
             </div>
             <Table>
               <thead className="table-head">
@@ -119,8 +157,8 @@ export function OrderDetails() {
               </tbody>
             </Table>
           </section>
-          <section className="card mt-6 p-5">
-            <h2 className="font-bold">Receipt history</h2>
+          <section className="card mt-4 break-words p-4 sm:p-5">
+            <SectionHeading icon={ClipboardList} title="Receipt history" />
             {!order.receipts.length && !order.legacyReceiptMovements.length && (
               <p className="mt-3 text-sm text-slate-500">
                 {order.lines.some((line) => line.quantityReceived > 0)
@@ -352,7 +390,7 @@ function ReceiptDialog({ order, path, close, onSaved }) {
               </label>
             </fieldset>
             {write.error && (
-              <p role="alert" className="mt-4 text-sm text-rose-700">
+              <p role="alert" className="api-error">
                 {write.error}
               </p>
             )}

@@ -8,7 +8,7 @@ export function Layout({ children }) {
 export function Table({ children, minWidth = 680 }) {
   return (
     <div
-      className="overflow-x-auto"
+      className="table-scroll"
       tabIndex={0}
       role="region"
       aria-label="Scrollable data table"
@@ -20,6 +20,31 @@ export function Table({ children, minWidth = 680 }) {
         {children}
       </table>
     </div>
+  );
+}
+
+export function SectionHeading({ icon: Icon, title, action }) {
+  return (
+    <header className="section-heading">
+      <h2>
+        {Icon && <Icon size={18} aria-hidden="true" />}
+        {title}
+      </h2>
+      {action}
+    </header>
+  );
+}
+
+export function RecordFacts({ items }) {
+  return (
+    <dl className="record-facts">
+      {items.map(([label, value]) => (
+        <div className="min-w-0" key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

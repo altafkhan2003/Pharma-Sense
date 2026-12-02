@@ -8,7 +8,12 @@ import {
   Truck,
 } from "lucide-react";
 import { PageHeading, StatCard } from "../../components/AppShell";
-import { Layout, Table, money } from "../../components/app/PageLayout";
+import {
+  Layout,
+  SectionHeading,
+  Table,
+  money,
+} from "../../components/app/PageLayout";
 import { FilterBar } from "../../components/app/FilterBar";
 import { OrderModal } from "../../components/app/OrderModal";
 import { useApiPage } from "../../hooks/useApiData";
@@ -42,7 +47,6 @@ export function Orders() {
   return (
     <Layout>
       <PageHeading
-        icon={PackagePlus}
         title="Order Management"
         description="Create purchase orders and track deliveries."
         action={
@@ -64,7 +68,7 @@ export function Orders() {
       )}
       {canView && (
         <>
-          <div className="mb-4 grid gap-3 min-[360px]:grid-cols-2 xl:grid-cols-4">
+          <div className="mb-4 metric-grid">
             <StatCard
               icon={PackagePlus}
               title="Active Orders"
@@ -93,12 +97,12 @@ export function Orders() {
               tone="bg-amber-50 text-amber-600"
             />
           </div>
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="split-layout">
             <section className="card overflow-hidden">
-              <div className="flex flex-col gap-4 border-b p-5">
+              <div className="panel-toolbar">
                 <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                   <div>
-                    <h2 className="font-bold">Purchase orders</h2>
+                    <SectionHeading title="Purchase orders" />
                     <p className="mt-1 text-sm text-slate-500">
                       A clear view of every supplier order and its delivery
                       status.
@@ -178,10 +182,7 @@ export function Orders() {
                   ))}
                   {!request.loading && !request.error && !shown.length && (
                     <tr>
-                      <td
-                        className="p-10 text-center text-slate-400"
-                        colSpan="6"
-                      >
+                      <td className="empty-message" colSpan="6">
                         {query || status !== "All"
                           ? "No orders match. Clear filters to see all orders."
                           : "No orders yet. Create a purchase order to start."}
@@ -194,7 +195,7 @@ export function Orders() {
             </section>
             <aside className="space-y-5">
               <section className="card p-5">
-                <h2 className="font-bold">Delivery snapshot</h2>
+                <SectionHeading icon={Truck} title="Delivery snapshot" />
                 <div className="mt-5 space-y-4">
                   {[
                     [

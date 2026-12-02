@@ -42,7 +42,7 @@ export function StockAdjustmentDialog({ batch, medicine, close, onSaved }) {
             onClose={requestClose}
           />
           <div className="dialog-body">
-            <fieldset className="mt-4 space-y-4" disabled={write.saving}>
+            <fieldset className="space-y-4" disabled={write.saving}>
               <label className="block text-sm font-medium">
                 Quantity change in packs
                 <input
@@ -69,7 +69,7 @@ export function StockAdjustmentDialog({ batch, medicine, close, onSaved }) {
               </label>
             </fieldset>
             {write.error && (
-              <p role="alert" className="mt-4 text-sm text-rose-700">
+              <p role="alert" className="api-error">
                 {write.error}
               </p>
             )}

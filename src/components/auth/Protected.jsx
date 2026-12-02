@@ -114,11 +114,11 @@ export function Protected() {
       )}
       {!token && <Login embeddedError={sessionError} embedded />}
       {token && !authenticated && (
-        <div className="auth-layout">
-          <section className="auth-panel space-y-4">
+        <div className="grid min-h-dvh place-items-center p-4">
+          <section className="card w-full max-w-md space-y-4 p-5">
             {current && validation.error ? (
               <>
-                <p role="alert" className="text-sm text-rose-600">
+                <p role="alert" className="api-error">
                   {errorText(validation.error)}
                 </p>
                 <div className="flex gap-3">

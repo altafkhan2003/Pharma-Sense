@@ -11,6 +11,7 @@ import {
 import { PageHeading, StatCard } from "../../components/AppShell";
 import {
   Layout,
+  SectionHeading,
   Table,
   InventoryStatuses,
 } from "../../components/app/PageLayout";
@@ -57,7 +58,6 @@ export function Stock() {
   return (
     <Layout>
       <PageHeading
-        icon={Boxes}
         title="Stock Management"
         description="Track your pharmacy inventory."
         action={
@@ -77,7 +77,7 @@ export function Stock() {
           {feedback}
         </p>
       )}
-      <div className="mb-4 grid gap-3 min-[360px]:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-4 metric-grid">
         <StatCard
           icon={Boxes}
           title="Total Medicines"
@@ -86,32 +86,33 @@ export function Stock() {
             (filter === "all" && !query ? request.total : undefined) ??
             "—"
           }
-          note="medicine records"
+          note="Medicine records"
         />
         <StatCard
           icon={AlertTriangle}
           title="Low Stock Items"
           value={summary?.lowStockCount ?? "—"}
-          note="need attention"
+          note="Below minimum"
           tone="bg-amber-50 text-amber-600"
         />
         <StatCard
           icon={CalendarClock}
           title="Expiring Soon"
           value={summary?.expiringSoonCount ?? "—"}
-          note="within 30 days"
-          tone="bg-orange-50 text-orange-600"
+          note="Within 30 days"
+          tone="bg-violet-50 text-violet-700"
         />
         <StatCard
           icon={AlertTriangle}
           title="Out of Stock"
           value={summary?.outOfStockCount ?? "—"}
-          note="items"
-          tone="bg-slate-100 text-slate-600"
+          note="No sellable stock"
+          tone="bg-rose-50 text-rose-700"
         />
       </div>
       <section className="card overflow-hidden">
-        <div className="border-b p-3">
+        <div className="panel-toolbar">
+          <SectionHeading title="Medicine catalogue" />
           <FilterBar
             searchLabel="Search medicines"
             placeholder="Search by name, brand, or SKU…"
@@ -193,10 +194,7 @@ export function Stock() {
             ))}
             {!request.loading && !request.error && !shown.length && (
               <tr>
-                <td
-                  colSpan={canChange ? 8 : 7}
-                  className="p-8 text-center text-slate-400"
-                >
+                <td colSpan={canChange ? 8 : 7} className="empty-message">
                   {query || filter !== "all"
                     ? "No medicines match. Clear filters to see all records."
                     : "No medicine records yet. Add one to start your inventory."}

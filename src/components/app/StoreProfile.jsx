@@ -1,3 +1,5 @@
+import { Building2 } from "lucide-react";
+import { SectionHeading } from "./PageLayout";
 import { useState } from "react";
 import { apiRequest } from "../../services/api";
 import { useApiData } from "../../hooks/useApiData";
@@ -18,8 +20,13 @@ const fields = [
 export function StoreProfile({ canEdit }) {
   const request = useApiData("/settings");
   return (
-    <section className="card p-6 lg:col-span-2">
-      <h2 className="text-lg font-bold">Store profile</h2>
+    <section className="card p-4 sm:p-5 lg:col-span-2">
+      <SectionHeading icon={Building2} title="Store profile" />
+      {!canEdit && (
+        <p className="mt-1 text-sm text-slate-600">
+          Only the owner can edit the store profile.
+        </p>
+      )}
       <ApiFeedback request={request} loadingText="Loading store profile…" />
       {request.data && <ProfileForm profile={request.data} canEdit={canEdit} />}
     </section>
@@ -55,7 +62,10 @@ function ProfileForm({ profile, canEdit }) {
         className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2"
       >
         {fields.map(([key, label]) => (
-          <label key={key} className="text-sm font-medium">
+          <label
+            key={key}
+            className={`text-sm font-medium ${key === "address" ? "sm:col-span-2" : ""}`}
+          >
             {label}
             <input
               className="input mt-1"
@@ -72,7 +82,7 @@ function ProfileForm({ profile, canEdit }) {
         ))}
       </fieldset>
       {write.error && (
-        <p role="alert" className="mt-3 text-sm text-rose-700">
+        <p role="alert" className="api-error">
           {write.error}
         </p>
       )}
@@ -82,9 +92,11 @@ function ProfileForm({ profile, canEdit }) {
         </p>
       )}
       {canEdit && (
-        <button className="btn-primary mt-4" disabled={write.saving}>
-          Save store profile
-        </button>
+        <div className="mt-4 flex justify-end">
+          <button className="btn-primary" disabled={write.saving}>
+            Save store profile
+          </button>
+        </div>
       )}
     </form>
   );

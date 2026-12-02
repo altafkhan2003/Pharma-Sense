@@ -109,7 +109,7 @@ export function MedicineMaintenanceDialog({
             )}
             <fieldset
               disabled={write.saving}
-              className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2"
+              className="grid min-w-0 gap-3 sm:grid-cols-2"
             >
               {fields.map(([key, label, min, step]) => (
                 <label key={key} className="text-sm font-medium">
@@ -153,7 +153,7 @@ export function MedicineMaintenanceDialog({
               ))}
             </fieldset>
             {write.error && (
-              <p role="alert" className="mt-4 text-sm text-rose-700">
+              <p role="alert" className="api-error">
                 {write.error}
               </p>
             )}

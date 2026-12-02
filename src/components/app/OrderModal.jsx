@@ -309,7 +309,7 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
               !supplierRequest.error &&
               !activeSuppliers.length &&
               !supplier && (
-                <p role="alert" className="mt-3 text-sm text-rose-700">
+                <p role="alert" className="api-error">
                   No active suppliers are available. Add or activate a supplier
                   first.
                 </p>
@@ -317,7 +317,7 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
             {error &&
               !error.startsWith("Choose today") &&
               error !== "Choose an active supplier." && (
-                <p role="alert" className="mt-3 text-sm text-rose-700">
+                <p role="alert" className="api-error">
                   {error}
                 </p>
               )}

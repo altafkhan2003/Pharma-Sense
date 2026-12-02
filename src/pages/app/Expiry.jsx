@@ -7,9 +7,10 @@ import {
   CalendarClock,
   FileText,
   Plus,
+  Zap,
 } from "lucide-react";
 import { PageHeading, StatCard } from "../../components/AppShell";
-import { Layout, Table } from "../../components/app/PageLayout";
+import { Layout, SectionHeading, Table } from "../../components/app/PageLayout";
 import { MedicineModal } from "../../components/app/MedicineModal";
 import { exportCsv } from "../../services/export";
 import { useApiPage } from "../../hooks/useApiData";
@@ -75,42 +76,42 @@ export function Expiry() {
   return (
     <Layout>
       <PageHeading
-        icon={CalendarClock}
         title="Expiry Alerts"
         description="Review expiry dates for medicine batches."
       />
-      <div className="mb-4 grid gap-3 min-[360px]:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-4 metric-grid">
         <StatCard
           icon={AlertTriangle}
           title="Expired"
           value={count("expired")}
-          note="past their expiry date"
+          note="Batches past expiry"
           tone="bg-rose-50 text-rose-600"
         />
         <StatCard
           icon={CalendarClock}
           title="Due in 7 Days"
           value={count("week")}
-          note="within 7 days"
+          note="Batches due within 7 days"
           tone="bg-amber-50 text-amber-600"
         />
         <StatCard
           icon={Boxes}
           title="Due in 8–30 Days"
           value={count("month")}
-          note="8 to 30 days"
+          note="Batches due in 8–30 days"
         />
         <StatCard
           icon={AlertTriangle}
           title="Expiring Soon"
           value={request.data?.expiringSoonMedicineCount ?? "—"}
-          note="medicines with a batch due within 30 days"
-          tone="bg-orange-50 text-orange-600"
+          note="Distinct medicines due within 30 days"
+          tone="bg-violet-50 text-violet-700"
         />
       </div>
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
+      <div className="split-layout">
         <section className="card overflow-hidden">
-          <div className="border-b p-3">
+          <div className="panel-toolbar">
+            <SectionHeading title="Batch expiry" />
             <FilterBar
               searchLabel="Search expiry records"
               placeholder="Search medicine, brand or batch…"
@@ -163,7 +164,7 @@ export function Expiry() {
               ))}
               {!request.loading && !request.error && !rows.length && (
                 <tr>
-                  <td colSpan="6" className="p-8 text-center text-slate-500">
+                  <td colSpan="6" className="empty-message">
                     {query || state !== "all"
                       ? "No expiry records match. Clear filters to see all dates."
                       : "No medicines with expiry dates recorded yet."}
@@ -176,7 +177,7 @@ export function Expiry() {
         </section>
         <aside className="space-y-5">
           <section className="card space-y-3 p-5">
-            <h2 className="font-bold">Quick Actions</h2>
+            <SectionHeading icon={Zap} title="Quick Actions" />
             {canChange && (
               <button
                 className="btn-secondary w-full"

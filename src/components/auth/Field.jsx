@@ -28,6 +28,9 @@ export function Field({
         required={required}
         id={id}
         name={name}
+        autoComplete={
+          pass ? "current-password" : name === "email" ? "username" : undefined
+        }
         type={pass ? (shown ? "text" : "password") : type}
         value={value}
         onChange={onChange}

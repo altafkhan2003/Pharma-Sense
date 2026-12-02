@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Plus, Users as UsersIcon } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { PageHeading } from "../../components/AppShell";
-import { Layout, Table } from "../../components/app/PageLayout";
+import { Layout, SectionHeading, Table } from "../../components/app/PageLayout";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 import { Dialog, DialogHeading } from "../../components/app/Dialog";
 import { useApiPage } from "../../hooks/useApiData";
@@ -24,7 +24,6 @@ export function Users() {
   return (
     <Layout>
       <PageHeading
-        icon={UsersIcon}
         title="Users"
         description="Manage staff accounts and access to store operations."
         action={
@@ -43,16 +42,20 @@ export function Users() {
         </p>
       )}
       <section className="card overflow-hidden">
-        <label className="block max-w-md p-5 text-sm font-medium">
-          Search accounts
-          <input
-            className="input mt-1"
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Name, email, or phone"
-          />
-        </label>
+        <div className="panel-toolbar">
+          <SectionHeading title="User directory" />
+          <label className="search-field max-w-sm">
+            <span className="sr-only">Search accounts</span>
+            <Search size={16} aria-hidden="true" />
+            <input
+              className="input"
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Name, email, or phone"
+            />
+          </label>
+        </div>
         <ApiFeedback request={request} loadingText="Loading accounts…" />
         {request.data &&
           (request.items.length ? (
@@ -77,9 +80,15 @@ export function Users() {
                     <td className="table-cell">{user.email}</td>
                     <td className="table-cell">{user.phone || "—"}</td>
                     <td className="table-cell">{statusLabel(user.role)}</td>
-                    <td className="table-cell">{statusLabel(user.status)}</td>
                     <td className="table-cell">
-                      <div className="flex flex-wrap gap-2">
+                      <span
+                        className={`status ${user.status === "active" ? "bg-emerald-50 text-emerald-700" : "text-slate-600"}`}
+                      >
+                        {statusLabel(user.status)}
+                      </span>
+                    </td>
+                    <td className="table-cell">
+                      <div className="flex gap-2 whitespace-nowrap">
                         <button
                           className="btn-secondary"
                           onClick={() => setEditor({ mode: "edit", user })}
@@ -98,7 +107,7 @@ export function Users() {
                             className="btn-secondary text-rose-700"
                             onClick={() => setEditor({ mode: "remove", user })}
                           >
-                            Remove
+                            Deactivate
                             <span className="sr-only"> {user.fullName}</span>
                           </button>
                         )}
@@ -109,9 +118,7 @@ export function Users() {
               </tbody>
             </Table>
           ) : (
-            <p className="p-5 text-sm text-slate-500">
-              No accounts match your search.
-            </p>
+            <p className="empty-message">No accounts match your search.</p>
           ))}
         <Pagination request={request} />
       </section>
@@ -132,7 +139,7 @@ const titles = {
   create: "Add staff",
   edit: "Edit account",
   password: "Reset password",
-  remove: "Remove account",
+  remove: "Deactivate account",
 };
 
 function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
@@ -237,7 +244,7 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
                       Owners have full access.
                     </p>
                   ) : (
-                    <fieldset className="space-y-2 rounded-lg border p-4">
+                    <fieldset className="min-w-0 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-4">
                       <legend className="px-1 text-sm font-semibold">
                         Staff permissions
                       </legend>
@@ -293,14 +300,14 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
               )}
               {removing && (
                 <p className="text-sm text-slate-600">
-                  Removing this account blocks sign-in and ends its sessions.
-                  Existing invoices, purchases, and stock movements retain the
-                  account’s attribution.
+                  Deactivating this account blocks sign-in and ends its
+                  sessions. Existing invoices, purchases, and stock movements
+                  retain the account’s attribution.
                 </p>
               )}
             </fieldset>
             {write.error && (
-              <p role="alert" className="mt-4 text-sm text-rose-700">
+              <p role="alert" className="api-error">
                 {write.error}
               </p>
             )}
@@ -314,7 +321,14 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
             >
               Cancel
             </button>
-            <button className="btn-primary" disabled={write.saving}>
+            <button
+              className={
+                removing
+                  ? "btn-primary bg-rose-700 enabled:hover:bg-rose-800"
+                  : "btn-primary"
+              }
+              disabled={write.saving}
+            >
               {write.saving
                 ? "Saving…"
                 : creating

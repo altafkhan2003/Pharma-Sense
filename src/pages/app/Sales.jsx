@@ -14,6 +14,7 @@ import {
 import { PageHeading, StatCard } from "../../components/AppShell";
 import {
   Layout,
+  SectionHeading,
   Table,
   money,
   InvoiceStatus,
@@ -147,10 +148,10 @@ export function Sales() {
       },
     );
   }
+  const packCount = cart.reduce((count, line) => count + line.quantity, 0);
   return (
     <Layout>
       <PageHeading
-        icon={ShoppingCart}
         title="Sales & Invoicing"
         description="Create invoices, record payments, and keep track of daily sales."
         action={
@@ -170,7 +171,7 @@ export function Sales() {
         }
       />
       {canView && (
-        <div className="mb-4 grid gap-3 min-[360px]:grid-cols-2 xl:grid-cols-4">
+        <div className="mb-4 metric-grid">
           <StatCard
             icon={CircleDollarSign}
             title="Sales Total"
@@ -201,195 +202,217 @@ export function Sales() {
         </div>
       )}
       {canCreate && (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-          <fieldset disabled={saving} className="card min-w-0 p-5">
-            <div className="flex justify-between">
-              <div>
-                <span className="text-xs font-bold tracking-wider text-brand-600">
-                  NEW INVOICE
-                </span>
-                <h2 className="mt-1 text-xl font-bold">Create a sale</h2>
-                <p className="text-sm text-slate-500">
-                  Search your stocked medicines and add them to this invoice.
-                </p>
-              </div>
-              <span className="shrink-0 rounded-lg bg-brand-50 px-3 py-2 text-sm font-bold text-brand-700">
-                {savedInvoice?.invoiceNumber || "Draft"}
-              </span>
-            </div>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
-              <label className="text-sm font-medium">
-                Customer name
-                <input
-                  className="input mt-1"
-                  value={customer}
-                  onChange={(e) => setCustomer(e.target.value)}
-                  placeholder="Walk-in customer"
-                />
-              </label>
-              <label className="text-sm font-medium">
-                Customer phone (optional)
-                <input
-                  className="input mt-1"
-                  type="tel"
-                  value={customerPhone}
-                  onChange={(event) => setCustomerPhone(event.target.value)}
-                />
-              </label>
-              <label className="text-sm font-medium">
-                Payment method
-                <select
-                  className="input mt-1"
-                  value={payment}
-                  onChange={(e) => setPayment(e.target.value)}
-                >
-                  {["Cash", "UPI", "Card", "Credit"].map((x) => (
-                    <option key={x}>{x}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="search-field mt-4">
-              <Search aria-hidden="true" size={15} />
-              <input
-                aria-label="Search medicines for sale"
-                className="input pr-14"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search medicine by name, brand, or SKU..."
+        <div className="split-layout">
+          <fieldset disabled={saving} className="min-w-0 space-y-4">
+            <section className="card p-4 sm:p-5">
+              <SectionHeading
+                icon={ShoppingCart}
+                title="Create a sale"
+                action={
+                  <span className="status bg-brand-50 text-brand-700">
+                    {savedInvoice?.invoiceNumber || "Draft"}
+                  </span>
+                }
               />
-              {query && (
-                <button
-                  type="button"
-                  className="absolute right-3 top-2.5 text-sm font-semibold text-brand-700"
-                  onClick={() => setQuery("")}
-                >
-                  Clear
-                </button>
-              )}
-              {matches.length > 0 && (
-                <div className="absolute z-10 mt-1 w-full rounded-lg border bg-white shadow-lg">
-                  {matches.map((x) => (
-                    <button
-                      type="button"
-                      onClick={() => add(x)}
-                      className="flex w-full justify-between px-4 py-3 text-left text-sm hover:bg-brand-50"
-                      key={x.id}
-                    >
-                      <span>
-                        <b>{x.name}</b> · {x.brand}
-                      </span>
-                      <small>
-                        {x.stockQty} packs in stock · {money(x.price)} per pack
-                      </small>
-                    </button>
-                  ))}
+              <div className="mt-4 grid items-end gap-3 min-[390px]:grid-cols-2">
+                <label className="text-sm font-medium">
+                  Customer name
+                  <input
+                    className="input mt-1"
+                    value={customer}
+                    onChange={(e) => setCustomer(e.target.value)}
+                    placeholder="Walk-in customer"
+                  />
+                </label>
+                <label className="text-sm font-medium">
+                  Customer phone (optional)
+                  <input
+                    className="input mt-1"
+                    type="tel"
+                    value={customerPhone}
+                    onChange={(event) => setCustomerPhone(event.target.value)}
+                  />
+                </label>
+                <label className="text-sm font-medium">
+                  Payment method
+                  <select
+                    className="input mt-1"
+                    value={payment}
+                    onChange={(e) => setPayment(e.target.value)}
+                  >
+                    {["Cash", "UPI", "Card", "Credit"].map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="min-w-0">
+                  <label
+                    className="block text-sm font-medium"
+                    htmlFor="sale-medicine-search"
+                  >
+                    Search stocked medicines
+                  </label>
+                  <div className="search-field mt-1">
+                    <Search aria-hidden="true" size={15} />
+                    <input
+                      id="sale-medicine-search"
+                      aria-label="Search medicines for sale"
+                      className="input pr-14"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="Name, brand or SKU…"
+                    />
+                    {query && (
+                      <button
+                        type="button"
+                        className="absolute right-3 top-2.5 text-sm font-semibold text-brand-700"
+                        onClick={() => setQuery("")}
+                      >
+                        Clear
+                      </button>
+                    )}
+                    {matches.length > 0 && (
+                      <div className="absolute z-10 mt-1 w-full rounded-lg border bg-white shadow-lg">
+                        {matches.map((x) => (
+                          <button
+                            type="button"
+                            onClick={() => add(x)}
+                            className="flex w-full flex-wrap justify-between gap-2 break-words px-4 py-3 text-left text-sm hover:bg-brand-50"
+                            key={x.id}
+                          >
+                            <span>
+                              <b>{x.name}</b> · {x.brand}
+                            </span>
+                            <small>
+                              {x.stockQty} packs in stock · {money(x.price)} per
+                              pack
+                            </small>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
-              <ApiFeedback
-                request={medicines}
-                loadingText="Searching medicines…"
-              />
-              {query.trim() &&
-                !medicines.loading &&
-                !medicines.error &&
-                !matches.length && (
-                  <p className="mt-2 text-sm text-slate-500">
-                    No available medicines match “{query}”. Clear the search to
-                    try again.
-                  </p>
-                )}
-            </div>
-            <Table minWidth={500}>
-              <thead className="table-head">
-                <tr>
-                  {["Medicine", "Price per pack", "Packs", "Total", ""].map(
-                    (x) => (
-                      <th className="px-3 py-3" key={x}>
-                        {x}
-                      </th>
-                    ),
+              </div>
+              <div className="break-words">
+                <ApiFeedback
+                  request={medicines}
+                  loadingText="Searching medicines…"
+                />
+                {query.trim() &&
+                  !medicines.loading &&
+                  !medicines.error &&
+                  !matches.length && (
+                    <p className="mt-2 text-sm text-slate-500">
+                      No available medicines match “{query}”. Clear the search
+                      to try again.
+                    </p>
                   )}
-                </tr>
-              </thead>
-              <tbody>
-                {cart.map((x) => (
-                  <tr key={x.id}>
-                    <td className="table-cell">
-                      <b>{x.name}</b>
-                      <span className="block text-xs text-slate-400">
-                        {x.brand} · {x.sku}
-                      </span>
-                    </td>
-                    <td className="table-cell">{money(x.price)}</td>
-                    <td className="table-cell">
-                      <button
-                        aria-label={`Decrease ${x.name} quantity`}
-                        onClick={() => quantity(x.id, -1)}
-                        className="px-2"
-                      >
-                        −
-                      </button>
-                      {x.quantity}
-                      <button
-                        aria-label={`Increase ${x.name} quantity`}
-                        disabled={x.quantity >= x.stockQty}
-                        onClick={() => quantity(x.id, 1)}
-                        className="px-2 disabled:opacity-30"
-                      >
-                        +
-                      </button>
-                    </td>
-                    <td className="table-cell">
-                      {money(x.price * x.quantity)}
-                    </td>
-                    <td className="table-cell">
-                      <button
-                        aria-label={`Remove ${x.name}`}
-                        onClick={() =>
-                          setCart((current) =>
-                            current.filter((line) => line.id !== x.id),
-                          )
-                        }
-                        className="text-rose-500"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {!cart.length && (
+              </div>
+            </section>
+            <section className="card overflow-hidden">
+              <div className="panel-toolbar">
+                <SectionHeading title="Invoice items" />
+              </div>
+              <Table minWidth={500}>
+                <thead className="table-head">
                   <tr>
-                    <td className="p-10 text-center text-slate-400" colSpan="5">
-                      Search for a medicine to start this invoice.
-                    </td>
+                    {["Medicine", "Price per pack", "Packs", "Total", ""].map(
+                      (x) => (
+                        <th className="px-3 py-3" key={x}>
+                          {x}
+                        </th>
+                      ),
+                    )}
                   </tr>
-                )}
-              </tbody>
-            </Table>
-            <div className="mt-3 flex justify-between text-sm text-slate-500">
-              <span>
-                {cart.reduce((s, x) => s + x.quantity, 0)}{" "}
-                {cart.reduce((s, x) => s + x.quantity, 0) === 1
-                  ? "item"
-                  : "items"}
-              </span>
-              <button
-                onClick={() => {
-                  if (cart.length && mayDiscard("Clear this unfinished sale?"))
-                    setCart([]);
-                }}
-                disabled={!cart.length}
-                className="font-semibold text-brand-600"
-              >
-                Clear sale
-              </button>
-            </div>
+                </thead>
+                <tbody>
+                  {cart.map((x) => (
+                    <tr key={x.id}>
+                      <td className="table-cell">
+                        <b>{x.name}</b>
+                        <span className="block text-xs text-slate-400">
+                          {x.brand} · {x.sku}
+                        </span>
+                      </td>
+                      <td className="table-cell">{money(x.price)}</td>
+                      <td className="table-cell">
+                        <button
+                          aria-label={`Decrease ${x.name} quantity`}
+                          onClick={() => quantity(x.id, -1)}
+                          className="quantity-button"
+                        >
+                          −
+                        </button>
+                        {x.quantity}
+                        <button
+                          aria-label={`Increase ${x.name} quantity`}
+                          disabled={x.quantity >= x.stockQty}
+                          onClick={() => quantity(x.id, 1)}
+                          className="quantity-button disabled:opacity-30"
+                        >
+                          +
+                        </button>
+                      </td>
+                      <td className="table-cell">
+                        {money(x.price * x.quantity)}
+                      </td>
+                      <td className="table-cell">
+                        <button
+                          aria-label={`Remove ${x.name}`}
+                          onClick={() =>
+                            setCart((current) =>
+                              current.filter((line) => line.id !== x.id),
+                            )
+                          }
+                          className="icon-button text-rose-700 hover:bg-rose-50"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {!cart.length && (
+                    <tr>
+                      <td className="empty-message" colSpan="5">
+                        Search for a medicine to start this invoice.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </Table>
+              <div className="flex flex-wrap justify-between gap-2 border-t border-slate-200 px-4 py-3 text-sm text-slate-600">
+                <span>
+                  {packCount} {packCount === 1 ? "item" : "items"}
+                </span>
+                <button
+                  onClick={() => {
+                    if (
+                      cart.length &&
+                      mayDiscard("Clear this unfinished sale?")
+                    )
+                      setCart([]);
+                  }}
+                  disabled={!cart.length}
+                  className="font-semibold text-brand-600"
+                >
+                  Clear sale
+                </button>
+              </div>
+            </section>
           </fieldset>
-          <aside className="card h-fit p-5">
-            <h2 className="font-bold">Invoice summary</h2>
-            <dl className="mt-5 space-y-3 text-sm">
-              <div className="flex justify-between border-t pt-4 text-lg font-bold">
+          <aside className="card h-fit p-4 sm:p-5">
+            <SectionHeading icon={FileText} title="Invoice summary" />
+            <dl className="mt-4 space-y-3 text-sm tabular-nums">
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt>Medicine packs</dt>
+                <dd className="font-semibold">{packCount}</dd>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt>Payment method</dt>
+                <dd className="font-semibold">{payment}</dd>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2 border-t border-slate-200 pt-4 text-lg font-bold">
                 <dt>Estimated total</dt>
                 <dd>{money(estimate)}</dd>
               </div>
@@ -450,8 +473,8 @@ export function Sales() {
       )}
       {canView && (
         <section className="card mt-6 overflow-hidden">
-          <div className="p-5">
-            <h2 className="font-bold">Recent invoices</h2>
+          <div className="panel-toolbar">
+            <SectionHeading title="Recent invoices" />
             <p className="mt-1 text-sm text-slate-500">
               Review saved invoices and payment status.
             </p>
@@ -498,7 +521,7 @@ export function Sales() {
               ))}
               {!sales.loading && !sales.error && !recents.length && (
                 <tr>
-                  <td colSpan={6} className="p-8 text-center text-slate-500">
+                  <td colSpan={6} className="empty-message">
                     No invoices yet.
                   </td>
                 </tr>

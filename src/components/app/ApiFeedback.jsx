@@ -3,10 +3,7 @@ import { errorText } from "../../services/api";
 export function ApiFeedback({ request, loadingText = "Loading…" }) {
   if (request.error) {
     return (
-      <div
-        role="alert"
-        className="my-3 flex flex-wrap items-center justify-between gap-2 rounded border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
-      >
+      <div role="alert" className="api-error">
         <span>{errorText(request.error)}</span>
         <button
           type="button"
@@ -40,7 +37,7 @@ export function Pagination({ request }) {
   return (
     <nav
       aria-label="Results pages"
-      className="flex flex-wrap items-center gap-2 border-t px-3 py-2 text-sm text-slate-500"
+      className="flex flex-wrap items-center gap-2 border-t border-slate-200 px-4 py-3 text-sm text-slate-600"
     >
       <span>
         {items.length

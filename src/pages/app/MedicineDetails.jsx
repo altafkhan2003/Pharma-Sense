@@ -4,6 +4,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { PageHeading } from "../../components/AppShell";
 import {
   Layout,
+  RecordFacts,
+  SectionHeading,
   Table,
   InventoryStatuses,
   money,
@@ -52,11 +54,11 @@ export function MedicineDetails() {
   if (!medicine) {
     return (
       <Layout>
-        <PageHeading icon={Boxes} title="Medicine details" action={back} />
+        <PageHeading title="Medicine details" action={back} />
         {path ? (
           <ApiFeedback request={request} loadingText="Loading medicine…" />
         ) : (
-          <p role="alert" className="p-3 text-sm text-rose-700">
+          <p role="alert" className="api-error">
             Open a saved medicine from the stock page.
           </p>
         )}
@@ -66,117 +68,119 @@ export function MedicineDetails() {
   return (
     <Layout>
       <PageHeading
-        icon={Boxes}
         title={medicine.name}
-        description={`${medicine.brand} · ${medicine.sku}`}
-        action={back}
+        description={[medicine.brand, medicine.sku].filter(Boolean).join(" · ")}
+        action={
+          <>
+            {back}
+            {canChange && (
+              <button
+                className="btn-secondary"
+                onClick={() => setMode("catalogue")}
+              >
+                Edit catalogue entry
+              </button>
+            )}
+            {canChange && Boolean(medicine.isActive) && (
+              <button className="btn-primary" onClick={() => setMode("batch")}>
+                Add batch
+              </button>
+            )}
+          </>
+        }
       />
       {feedback && (
-        <p role="status" className="mb-4 text-sm text-brand-700">
+        <p role="status" className="mb-4 text-brand-700">
           {feedback}
         </p>
       )}
-      {canChange && (
-        <div className="mb-4 flex flex-wrap gap-2">
-          <button
-            className="btn-secondary"
-            onClick={() => setMode("catalogue")}
-          >
-            Edit catalogue entry
-          </button>
-          {Boolean(medicine.isActive) && (
-            <button className="btn-primary" onClick={() => setMode("batch")}>
-              Add batch
-            </button>
-          )}
-        </div>
-      )}
-      <section className="card max-w-3xl p-6">
-        <div className="flex items-center justify-between gap-4 border-b pb-5">
-          <div>
-            <p className="text-xs font-bold tracking-widest text-brand-600">
-              MEDICINE DETAILS
-            </p>
-            <h2 className="mt-1 text-xl font-bold">{medicine.name}</h2>
-          </div>
-          <InventoryStatuses statuses={medicine.statuses} />
-        </div>
-        <dl className="mt-6 grid gap-5 sm:grid-cols-2">
-          {[
-            ["Brand", medicine.brand],
-            ["SKU", medicine.sku],
-            ["Category", medicine.category],
-            [
-              "Available stock",
-              medicine.stockQty == null
-                ? "—"
-                : `${medicine.stockQty.toLocaleString("en-IN")} ${medicine.unit}`,
-            ],
-            ["Type", medicine.dosageForm || medicine.unit],
-            ["Package quantity", medicine.packageQuantity ?? "—"],
-            ["Selling price per pack", money(medicine.price)],
-            [
-              "GST rate",
-              medicine.gstRate == null
-                ? "Requires verification"
-                : `${medicine.gstRate}%`,
-            ],
-            [
-              "Total price",
-              money(
-                medicine.price == null || medicine.stockQty == null
-                  ? null
-                  : medicine.price * medicine.stockQty,
-              ),
-            ],
-            ["Batch number", medicine.batchNumber || "—"],
-            ["Expiry date", displayDate(medicine.expiryDate)],
-          ].map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-sm text-slate-400">{label}</dt>
-              <dd className="mt-1 font-semibold">{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="mt-6 border-t pt-5">
-          <h3 className="font-bold">Batches</h3>
+      <div className="split-layout">
+        <section className="card space-y-4 p-4 sm:p-5">
+          <SectionHeading
+            icon={Boxes}
+            title="Catalogue details"
+            action={<InventoryStatuses statuses={medicine.statuses} />}
+          />
+          <RecordFacts
+            items={[
+              ["Brand", medicine.brand || "—"],
+              ["SKU", medicine.sku],
+              ["Category", medicine.category || "—"],
+              [
+                "Available stock",
+                medicine.stockQty == null
+                  ? "—"
+                  : `${medicine.stockQty.toLocaleString("en-IN")} ${medicine.unit}`,
+              ],
+              ["Type", medicine.dosageForm || medicine.unit],
+              ["Package quantity", medicine.packageQuantity ?? "—"],
+              ["Selling price per pack", money(medicine.price)],
+              [
+                "GST rate",
+                medicine.gstRate == null
+                  ? "Requires verification"
+                  : `${medicine.gstRate}%`,
+              ],
+              [
+                "Total price",
+                money(
+                  medicine.price == null || medicine.stockQty == null
+                    ? null
+                    : medicine.price * medicine.stockQty,
+                ),
+              ],
+              ["Batch number", medicine.batchNumber || "—"],
+              ["Expiry date", displayDate(medicine.expiryDate)],
+            ]}
+          />
+        </section>
+        <section className="card p-4 sm:p-5">
+          <SectionHeading icon={Boxes} title="Batches" />
           <ApiFeedback request={batches} loadingText="Loading batches…" />
           {batches.data?.items?.length ? (
-            <ul className="mt-3 space-y-2 text-sm">
+            <ul className="mt-3 divide-y divide-slate-200 text-sm">
               {batches.data.items.map((batch) => (
                 <li
                   key={batch.id}
-                  className="flex flex-wrap justify-between gap-2"
+                  className="space-y-2 break-words py-3 first:pt-0"
                 >
-                  <strong>{batch.batchNumber}</strong>
-                  <span>Expires {displayDate(batch.expiryDate)}</span>
-                  <span>
-                    {batch.quantityOnHand} packs · {batch.stockInBaseUnits}{" "}
-                    {medicine.baseUnit || medicine.unit}
-                  </span>
-                  {canAdjust && Boolean(medicine.isActive) && (
-                    <button
-                      className="btn-secondary"
-                      onClick={() => setAdjusting(batch)}
-                      aria-label={`Adjust stock for batch ${batch.batchNumber}`}
-                    >
-                      Adjust stock
-                    </button>
-                  )}
+                  <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 tabular-nums">
+                    <strong>{batch.batchNumber}</strong>
+                    <span>
+                      {batch.quantityOnHand} packs · {batch.stockInBaseUnits}{" "}
+                      {medicine.baseUnit || medicine.unit}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-slate-600">
+                      Expires {displayDate(batch.expiryDate)}
+                    </span>
+                    {canAdjust && Boolean(medicine.isActive) && (
+                      <button
+                        className="btn-secondary"
+                        onClick={() => setAdjusting(batch)}
+                        aria-label={`Adjust stock for batch ${batch.batchNumber}`}
+                      >
+                        Adjust stock
+                      </button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
           ) : (
             batches.data && (
-              <p className="mt-3 text-sm text-slate-500">
+              <p className="mt-3 text-sm text-slate-600">
                 No batches recorded.
               </p>
             )
           )}
+        </section>
+      </div>
+      <section className="card mt-4 overflow-hidden">
+        <div className="panel-toolbar">
+          <SectionHeading title="Stock movement history" />
         </div>
-      </section>
-      <section className="card mt-6 overflow-hidden">
-        <h2 className="p-5 font-bold">Stock movement history</h2>
         <ApiFeedback
           request={movements}
           loadingText="Loading stock movements…"

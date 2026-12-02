@@ -356,7 +356,7 @@ export function MedicineModal({ close, onSaved, canAdjust = true }) {
               ))}
             </div>
             {err && (
-              <p role="alert" className="mt-3 text-sm text-rose-600">
+              <p role="alert" className="api-error">
                 {err}
               </p>
             )}

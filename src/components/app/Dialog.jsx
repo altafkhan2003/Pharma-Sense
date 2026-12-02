@@ -8,7 +8,9 @@ export function DialogHeading({ title, description, onClose }) {
       <div className="min-w-0">
         <h2 className="break-words">{title}</h2>
         {description && (
-          <p className="mt-1 text-sm text-slate-600">{description}</p>
+          <p className="mt-1 break-words text-sm text-slate-600">
+            {description}
+          </p>
         )}
       </div>
       <button
@@ -105,12 +107,14 @@ export function Dialog({
             aria-label="Discard changes?"
             className="dialog-overlay"
           >
-            <div className="dialog-panel max-w-sm p-5">
-              <h2 className="text-lg font-bold">Discard changes?</h2>
-              <p className="mt-2 text-sm text-slate-600">
+            <div className="dialog-panel max-w-sm">
+              <header className="dialog-heading">
+                <h2>Discard changes?</h2>
+              </header>
+              <p className="dialog-body text-sm text-slate-600">
                 Your entered work will be lost.
               </p>
-              <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <div className="dialog-actions">
                 <button
                   ref={confirmRef}
                   type="button"

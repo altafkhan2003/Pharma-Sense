@@ -46,16 +46,13 @@ export function AccountMenu({ user }) {
           aria-expanded={open}
           aria-controls={open ? id : undefined}
           onClick={() => setOpen(!open)}
-          className="flex min-h-[34px] cursor-pointer items-center gap-2 rounded p-1 text-left hover:bg-brand-50"
+          className="account-trigger"
         >
-          <span
-            aria-hidden="true"
-            className="grid h-7 w-7 place-items-center rounded bg-brand-50 text-xs font-semibold text-brand-700"
-          >
+          <span aria-hidden="true" className="account-avatar">
             {initials}
           </span>
-          <span className="hidden leading-tight lg:block">
-            <strong className="block text-sm">{fullName}</strong>
+          <span className="hidden min-w-0 max-w-48 leading-tight md:block">
+            <strong className="block truncate text-sm">{fullName}</strong>
             <small className="capitalize text-slate-600">{user?.role}</small>
           </span>
           <ChevronDown
@@ -71,7 +68,7 @@ export function AccountMenu({ user }) {
           >
             <Link
               to="/profile"
-              className="workspace-nav-item"
+              className="account-option"
               onClick={() => setOpen(false)}
             >
               <UserRound size={15} aria-hidden="true" />
@@ -79,7 +76,7 @@ export function AccountMenu({ user }) {
             </Link>
             <button
               type="button"
-              className="workspace-nav-item"
+              className="account-option"
               onClick={() => {
                 trigger.current.focus();
                 setOpen(false);

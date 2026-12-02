@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
-import { Settings as SettingsIcon } from "lucide-react";
+import { SlidersHorizontal, UserRound } from "lucide-react";
 import { PageHeading } from "../../components/AppShell";
 import { StoreProfile } from "../../components/app/StoreProfile";
-import { Layout } from "../../components/app/PageLayout";
+import {
+  Layout,
+  RecordFacts,
+  SectionHeading,
+} from "../../components/app/PageLayout";
 import { useCurrentUser } from "../../components/auth/Protected";
 const KEY = "pharmaSensePreferences";
 const defaults = { compact: false, confirmDiscard: true };
@@ -32,13 +36,15 @@ export function Settings() {
   return (
     <Layout>
       <PageHeading
-        icon={SettingsIcon}
         title="Settings"
         description="Manage browser preferences and review account capabilities."
       />
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className="card p-6">
-          <h2 className="text-lg font-bold">Display preferences</h2>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <section className="card p-4 sm:p-5">
+          <SectionHeading
+            icon={SlidersHorizontal}
+            title="Display preferences"
+          />
           <p className="mt-1 text-sm text-slate-500">
             Saved only in this browser.
           </p>
@@ -79,18 +85,16 @@ export function Settings() {
             </p>
           )}
         </section>
-        <section className="card p-6">
-          <h2 className="text-lg font-bold">Account</h2>
-          <dl className="mt-5 space-y-4 text-sm">
-            <div>
-              <dt className="text-slate-500">Name</dt>
-              <dd className="font-semibold">{user?.fullName}</dd>
-            </div>
-            <div>
-              <dt className="text-slate-500">Email</dt>
-              <dd className="font-semibold">{user?.email}</dd>
-            </div>
-          </dl>
+        <section className="card p-4 sm:p-5">
+          <SectionHeading icon={UserRound} title="Account" />
+          <div className="mt-4">
+            <RecordFacts
+              items={[
+                ["Name", user?.fullName],
+                ["Email", user?.email],
+              ]}
+            />
+          </div>
         </section>
         <StoreProfile canEdit={user?.role === "owner"} />
       </div>

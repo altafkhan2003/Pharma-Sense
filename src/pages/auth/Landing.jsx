@@ -1,87 +1,73 @@
-import stockImage from "../../../assets/images/core/core_stock.png";
-import expiryImage from "../../../assets/images/core/core_expiry.png";
-import salesImage from "../../../assets/images/core/core_sales.png";
-import ordersImage from "../../../assets/images/core/core_orders.png";
-import landingImage from "../../../assets/images/landing/Image 1.png";
 import { Link } from "react-router-dom";
-import { LogIn, ShieldCheck } from "lucide-react";
+import {
+  ArrowRight,
+  Boxes,
+  CalendarClock,
+  PackagePlus,
+  ShoppingCart,
+} from "lucide-react";
 import { AuthBrand } from "../../components/auth/AuthBrand";
+import { PharmacyArtwork } from "../../components/auth/PharmacyArtwork";
+
+const modules = [
+  [Boxes, "Stock Management", "Track and manage your pharmacy inventory."],
+  [CalendarClock, "Expiry Alerts", "Review medicines nearing expiry."],
+  [
+    ShoppingCart,
+    "Sales & Invoicing",
+    "Create invoices and manage daily sales.",
+  ],
+  [
+    PackagePlus,
+    "Order Management",
+    "Create and track medicine orders with suppliers.",
+  ],
+];
 
 export function Landing() {
-  const modules = [
-    [
-      stockImage,
-      "Stock Management",
-      "Track and manage your pharmacy inventory.",
-    ],
-    [expiryImage, "Expiry Alerts", "Review medicines nearing expiry."],
-    [
-      salesImage,
-      "Sales & Invoicing",
-      "Create invoices and manage daily sales.",
-    ],
-    [
-      ordersImage,
-      "Order Management",
-      "Create and track medicine orders with suppliers.",
-    ],
-  ];
   return (
-    <div className="min-h-dvh">
-      <header className="mx-auto flex h-[58px] max-w-7xl items-center gap-3 border-b px-5">
-        <AuthBrand />
+    <div className="public-shell">
+      <header className="public-header">
+        <AuthBrand subtitle />
+        <Link className="btn-secondary" to="/login">
+          Sign in
+        </Link>
       </header>
-      <main className="mx-auto grid max-w-7xl gap-10 px-5 py-10 lg:grid-cols-[1.1fr_.9fr] lg:items-center">
-        <div>
-          <span className="inline-flex items-center gap-2 rounded-full bg-brand-100 px-4 py-2 text-sm font-semibold text-brand-700">
-            <ShieldCheck size={18} />
-            Complete Pharmacy Management, Simplified.
-          </span>
-          <h1 className="mt-7 text-4xl font-bold leading-tight tracking-tight text-slate-800 sm:text-6xl">
-            Manage Your Pharmacy.
-            <br />
-            Grow Your <span className="text-brand-600">Business.</span>
-          </h1>
-          <p className="mt-6 text-lg leading-8 text-slate-600">
-            Pharma Sense helps you manage stock, sales,
-            <br className="hidden sm:block" /> orders and expiry with ease - all
-            in one place.
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3">
+      <main className="public-content pb-8">
+        <section className="pharmacy-banner landing-banner">
+          <div className="min-w-0">
+            <h1>
+              Manage your pharmacy.
+              <br />
+              Grow your business.
+            </h1>
+            <p className="mb-4 mt-3 max-w-xs">
+              Manage stock, invoicing, purchase orders and expiry in one place.
+            </p>
             <Link className="btn-primary" to="/login">
-              <LogIn size={18} />
+              <ArrowRight size={18} aria-hidden="true" />
               Login to Dashboard
             </Link>
           </div>
-          <h3 className="mt-12 text-sm font-bold uppercase tracking-wider text-slate-500">
-            Core Modules
-          </h3>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            {modules.map(([image, title, text]) => (
-              <article className="card flex gap-3 p-4" key={title}>
-                <img className="h-10 w-10 object-contain" src={image} alt="" />
-                <div>
-                  <h4 className="font-semibold">{title}</h4>
-                  <p className="mt-1 text-xs leading-5 text-slate-500">
-                    {text}
-                  </p>
-                </div>
+          <PharmacyArtwork />
+        </section>
+        <section className="mt-6" aria-labelledby="core-modules">
+          <h2 id="core-modules" className="mb-3 text-xl font-bold">
+            Core modules
+          </h2>
+          <div className="metric-grid">
+            {modules.map(([Icon, title, text]) => (
+              <article className="card p-3 sm:p-5" key={title}>
+                <span className="metric-icon mb-2 bg-brand-50 text-brand-600">
+                  <Icon size={20} aria-hidden="true" />
+                </span>
+                <h3 className="font-bold">{title}</h3>
+                <p className="mt-1 text-slate-600">{text}</p>
               </article>
             ))}
           </div>
-        </div>
-        <div className="hidden justify-center lg:flex">
-          <img
-            src={landingImage}
-            alt="Pharmacy management dashboard"
-            className="max-h-[620px] max-w-full object-contain"
-          />
-        </div>
+        </section>
       </main>
-      <footer className="mx-auto flex max-w-7xl gap-3 px-5 py-8 text-sm text-slate-400">
-        <ShieldCheck size={18} />
-        v1.0 <span>•</span> © 2026 Pharma Sense
-      </footer>
     </div>
   );
 }

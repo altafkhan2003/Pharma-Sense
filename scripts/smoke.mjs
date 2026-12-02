@@ -92,7 +92,7 @@ async function signIn(page, email) {
   await page.getByPlaceholder("Email", { exact: true }).fill(email);
   await page.getByPlaceholder("Password", { exact: true }).fill(password);
   await button(page, "Login to Dashboard").click();
-  await heading(page, "Dashboard").waitFor();
+  await heading(page, /^Welcome back,/).waitFor();
 }
 
 async function csv(page, name) {
@@ -294,6 +294,24 @@ try {
   await dialog.getByLabel("Contact person").fill("Smoke Contact");
   await button(dialog, "Save changes").click();
   await owner.getByText("Smoke Contact", { exact: true }).first().waitFor();
+  await button(owner, supplier).click();
+  const supplierDetails = owner.getByRole("dialog", {
+    name: "Supplier details",
+  });
+  await supplierDetails.getByText("Smoke Contact", { exact: true }).waitFor();
+  await button(supplierDetails, "Done").click();
+  await button(owner, `Mark ${supplier} inactive`).click();
+  await owner
+    .getByText(`${supplier} marked inactive.`, { exact: true })
+    .waitFor();
+  assert.equal(
+    await button(owner, `Create purchase order for ${supplier}`).isDisabled(),
+    true,
+  );
+  await button(owner, `Mark ${supplier} active`).click();
+  await owner
+    .getByText(`${supplier} marked active.`, { exact: true })
+    .waitFor();
   await button(owner, `Create purchase order for ${supplier}`).click();
   dialog = owner.getByRole("dialog");
   const supplierId = await dialog.getByRole("combobox").inputValue();
@@ -343,7 +361,7 @@ try {
     .waitFor();
   assert.equal(await receipt.getByLabel("Packs received").inputValue(), "2");
   await button(receipt, "Record receipt").click();
-  await heading(owner, "Partially Received").waitFor();
+  await owner.getByText("Partially Received", { exact: true }).waitFor();
   assert.equal(keys.length, 2);
   assert.equal(keys[0], keys[1]);
   assert.match(keys[0], /^[a-f0-9]{32}$/);
@@ -354,7 +372,7 @@ try {
   await link(owner, orderNumber).click();
   receipt = await enterReceipt(3);
   await receipt.waitFor({ state: "detached" });
-  await heading(owner, "Received").waitFor();
+  await owner.getByText("Received", { exact: true }).waitFor();
   assert.notEqual(keys[1], keys[2]);
   assert.equal((await get(`/orders/${orderId}`)).receipts.length, 2);
   await owner.unroute(receiptUrl);
@@ -424,7 +442,9 @@ try {
   const invoiceNumber = await invoiceLink.textContent();
   await invoiceLink.click();
   await heading(owner, invoiceNumber).waitFor();
-  await owner.getByText("Invoice for Smoke Customer").waitFor();
+  await owner.getByText("Smoke Customer", { exact: true }).waitFor();
+  await heading(owner, "Line items").waitFor();
+  await owner.getByText("₹200.00", { exact: true }).waitFor();
   await globalSearch.fill(invoiceNumber);
   await owner.getByRole("option", { name: /Smoke Customer/ }).click();
   await heading(owner, invoiceNumber).waitFor();
@@ -450,6 +470,21 @@ try {
   assert.equal(expiry.expiringSoonMedicineCount, 1);
   for (const [key, value] of Object.entries(stock.summary))
     assert.equal(summary[key], value);
+
+  const dashboard = owner.getByRole("main");
+  await dashboard.getByRole("link", { name: /^Low Stock Items/ }).click();
+  assert.equal(new URL(owner.url()).searchParams.get("status"), "low_stock");
+  await link(owner, medicine).waitFor();
+  await link(
+    owner.getByRole("navigation", { name: "Workspace pages" }),
+    "Dashboard",
+  ).click();
+  await dashboard.getByRole("link", { name: /^Expiring Soon/ }).click();
+  assert.equal(
+    new URL(owner.url()).searchParams.get("status"),
+    "expiring_soon",
+  );
+  await link(owner, medicine).waitFor();
 
   await link(owner, "Expiry Alerts").click();
   await button(owner, "Expiring Soon").click();
@@ -498,14 +533,19 @@ try {
     new RegExp(`"${orderNumber}","${supplier}"`),
   );
 
+  await owner.getByRole("combobox", { name: /^Report/ }).selectOption("expiry");
+  await owner.getByLabel("Maximum days to expiry").fill("30");
+  await owner.getByRole("cell", { name: "SMOKE-BATCH" }).waitFor();
+  assert.match(await csv(owner, "Export CSV"), /"SMOKE-BATCH"/);
+
   await link(owner, "Settings").click();
   await owner.getByLabel("Store name").fill("Smoke Pharmacy");
   await button(owner, "Save store profile").click();
   await owner.getByText("Store profile saved.").waitFor();
   assert.equal((await get("/settings")).storeName, "Smoke Pharmacy");
   await link(owner, "Users").click();
-  await button(owner, "Remove Smoke Staff").click();
-  await button(owner.getByRole("dialog"), "Remove account").click();
+  await button(owner, "Deactivate Smoke Staff").click();
+  await button(owner.getByRole("dialog"), "Deactivate account").click();
   await owner.getByText("Smoke Staff’s account was deactivated.").waitFor();
   await get("/auth/me", staffToken, 401);
   await staff.evaluate(() => window.dispatchEvent(new Event("focus")));

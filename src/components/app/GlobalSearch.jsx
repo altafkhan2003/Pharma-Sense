@@ -59,14 +59,14 @@ export function GlobalSearch({ scope }) {
   return (
     <div
       ref={box}
-      className="global-search search-field ml-auto max-w-60 flex-1"
+      className="global-search search-field mr-auto w-full max-w-[450px] flex-1"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
     >
       <Search aria-hidden="true" size={15} />
       <svg className="global-search-border" aria-hidden="true">
-        <rect rx="3" pathLength="100" />
+        <rect rx="19" pathLength="100" />
       </svg>
       <input
         ref={input}
@@ -88,7 +88,7 @@ export function GlobalSearch({ scope }) {
           setOpen(true);
         }}
         onKeyDown={keyDown}
-        placeholder="Search"
+        placeholder="Search medicines and invoices…"
       />
       {query && (
         <button
@@ -99,7 +99,7 @@ export function GlobalSearch({ scope }) {
             setQuery("");
             setDebounced("");
           }}
-          className="absolute right-2 top-2 text-slate-500"
+          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-500"
         >
           <X size={17} />
         </button>
@@ -108,7 +108,7 @@ export function GlobalSearch({ scope }) {
         <div
           id="global-search-results"
           role="listbox"
-          className="card absolute right-0 z-40 mt-1 max-h-80 w-72 max-w-[calc(100vw-3.75rem)] overflow-auto py-1 shadow-lg"
+          className="card absolute left-0 z-40 mt-2 max-h-80 w-full min-w-[min(15rem,100%)] overflow-auto py-1 shadow-lg"
         >
           {search.loading || debounced !== query ? (
             <p role="status" className="p-4 text-sm text-slate-500">
