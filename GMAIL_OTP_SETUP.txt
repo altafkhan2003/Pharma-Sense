@@ -27,6 +27,7 @@ address, click Verify email, and confirm the code from the staff member's
 inbox. Complete the staff details and click Create staff. The Users table
 shows whether each account has a recorded verification for its current email.
 
-Password recovery: choose Forgot Password, send a reset code, then select
-I have a code. Both known and unknown addresses receive the same on-screen
-request message. For an active account, check the inbox and Spam folder.
+Password recovery: choose Forgot Password and send a reset code. The form
+opens the code and new-password fields automatically. Both known and unknown
+addresses receive the same request message. For an active account, check the
+inbox and Spam folder. The form lets you resend after 60 seconds.

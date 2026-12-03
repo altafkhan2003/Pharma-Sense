@@ -1,7 +1,7 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Dialog, DialogHeading } from "../../components/app/Dialog";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowRight, Lock, Mail } from "lucide-react";
+import { ArrowRight, CircleCheck, KeyRound, Lock, Mail } from "lucide-react";
 import { AuthBrand } from "../../components/auth/AuthBrand";
 import { PharmacyArtwork } from "../../components/auth/PharmacyArtwork";
 import { Field } from "../../components/auth/Field";
@@ -13,10 +13,10 @@ import {
 } from "../../services/auth";
 import { errorText } from "../../services/api";
 
-function Recovery({ close }) {
+function Recovery({ close, initialEmail, onComplete }) {
   const passwordId = useId();
   const confirmationId = useId();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(initialEmail);
   const [otp, setOtp] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -25,6 +25,23 @@ function Recovery({ close }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
+  const emailInput = useRef(null);
+  const codeInput = useRef(null);
+  const [resendAt, setResendAt] = useState(0);
+  const [now, setNow] = useState(0);
+  const seconds = Math.max(0, Math.ceil((resendAt - now) / 1000));
+
+  useEffect(() => {
+    if (stage === "request") emailInput.current?.focus();
+    if (stage === "reset") codeInput.current?.focus();
+  }, [stage]);
+
+  useEffect(() => {
+    if (!seconds) return;
+    const timer = setTimeout(() => setNow(Date.now()), 1000);
+    return () => clearTimeout(timer);
+  }, [seconds, now]);
+
   async function sendCode(e) {
     e.preventDefault();
     setBusy(true);
@@ -32,7 +49,16 @@ function Recovery({ close }) {
     setMessage("");
     try {
       const result = await requestPasswordResetOTP(email);
-      setMessage(result.message || "Check your email for the 6-digit code.");
+      const requestedAt = Date.now();
+      setNow(requestedAt);
+      setResendAt(requestedAt + 60_000);
+      setOtp("");
+      setMessage(
+        result.message ||
+          "If this email belongs to an active account, check your inbox for a reset code.",
+      );
+      setStage("reset");
+      codeInput.current?.focus();
     } catch (requestError) {
       setError(errorText(requestError));
     } finally {
@@ -51,6 +77,7 @@ function Recovery({ close }) {
     setMessage("");
     try {
       const result = await confirmPasswordResetOTP(email, otp, newPassword);
+      onComplete(email);
       setStage("done");
       setMessage(result.message || "Your password has been updated.");
     } catch (requestError) {
@@ -68,61 +95,102 @@ function Recovery({ close }) {
           <div className="dialog-body">
             {stage === "done" ? (
               <>
-                <p className="mt-3 text-sm leading-6 text-slate-600">
-                  {message}
-                </p>
+                <div
+                  className="flex items-center gap-3 rounded-xl bg-emerald-50 p-4 text-emerald-900"
+                  role="status"
+                >
+                  <CircleCheck size={24} aria-hidden="true" />
+                  <p className="text-sm font-medium">{message}</p>
+                </div>
                 <div className="mt-6 flex justify-end">
                   <button
                     type="button"
                     onClick={requestClose}
                     className="btn-primary"
                   >
-                    Back to Login
+                    Back to sign in
                   </button>
                 </div>
               </>
             ) : (
               <>
-                <p className="mt-2 text-sm leading-6 text-slate-600">
-                  Request a password reset code for your email address.
-                </p>
+                <div className="flex items-start gap-3 rounded-xl bg-emerald-50 p-4">
+                  <KeyRound
+                    className="mt-0.5 shrink-0 text-emerald-700"
+                    size={22}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900">
+                      {stage === "request"
+                        ? "1 of 2 · Request a code"
+                        : "2 of 2 · Set a new password"}
+                    </p>
+                    <p className="mt-1 text-sm leading-5 text-slate-700">
+                      {stage === "request"
+                        ? "Enter the email you use to sign in to Pharma Sense."
+                        : "Enter the 6-digit code and choose a new password. Codes expire after 5 minutes."}
+                    </p>
+                  </div>
+                </div>
                 <form
                   onSubmit={stage === "request" ? sendCode : resetPassword}
-                  className="mt-5 space-y-3"
+                  className="mt-5 space-y-4"
                 >
-                  <label className="block text-sm font-medium text-slate-700">
-                    Email address
-                    <input
-                      type="email"
-                      required
-                      maxLength={254}
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      readOnly={stage === "reset"}
-                      placeholder="Enter your account email"
-                      className="input mt-1"
-                    />
-                  </label>
-                  {stage === "request" && (
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={busy}
-                      onClick={(event) => {
-                        if (event.currentTarget.form.reportValidity()) {
+                  {stage === "request" ? (
+                    <label className="block text-sm font-medium text-slate-700">
+                      Email address
+                      <input
+                        ref={emailInput}
+                        type="email"
+                        autoComplete="email"
+                        required
+                        maxLength={254}
+                        value={email}
+                        onChange={(e) => {
+                          setEmail(e.target.value);
                           setError("");
-                          setStage("reset");
-                        }
-                      }}
-                    >
-                      I have a code
-                    </button>
+                        }}
+                        readOnly={busy}
+                        placeholder="name@example.com"
+                        className="input mt-1"
+                      />
+                    </label>
+                  ) : (
+                    <div className="rounded-lg border border-slate-200 p-3 text-sm">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <span className="min-w-0 break-all font-medium text-slate-800">
+                          {email}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className="workspace-link font-semibold"
+                          onClick={() => {
+                            setOtp("");
+                            setNewPassword("");
+                            setConfirmPassword("");
+                            setMessage("");
+                            setError("");
+                            setStage("request");
+                          }}
+                        >
+                          Change email
+                        </button>
+                      </div>
+                      {message && (
+                        <p role="status" className="mt-1 text-slate-600">
+                          {message}
+                        </p>
+                      )}
+                    </div>
                   )}
                   {stage === "reset" && (
                     <>
                       <label className="block text-sm font-medium text-slate-700">
-                        6-digit OTP
+                        Reset code
                         <input
+                          ref={codeInput}
                           type="text"
                           inputMode="numeric"
                           autoComplete="one-time-code"
@@ -135,8 +203,8 @@ function Recovery({ close }) {
                               e.target.value.replace(/\D/g, "").slice(0, 6),
                             )
                           }
-                          placeholder="Enter the code from your email"
-                          className="input mt-1"
+                          placeholder="000000"
+                          className="input mt-1 font-mono tracking-widest"
                         />
                       </label>
                       <div>
@@ -181,18 +249,31 @@ function Recovery({ close }) {
                       </div>
                     </>
                   )}
-                  {message && (
-                    <p className="text-sm text-emerald-700">{message}</p>
+                  {stage === "reset" && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <span className="text-slate-600">
+                        Check Spam if the email is missing.
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy || seconds > 0}
+                        onClick={sendCode}
+                        className="workspace-link font-semibold disabled:text-slate-500"
+                      >
+                        {seconds ? `Resend in ${seconds}s` : "Resend code"}
+                      </button>
+                    </div>
                   )}
                   {error && (
                     <p role="alert" className="text-sm text-rose-600">
                       {error}
                     </p>
                   )}
-                  <div className="flex justify-end gap-2 pt-2">
+                  <div className="flex flex-wrap justify-end gap-2 pt-2">
                     <button
                       type="button"
                       onClick={requestClose}
+                      disabled={busy}
                       className="btn-secondary"
                     >
                       Cancel
@@ -203,19 +284,22 @@ function Recovery({ close }) {
                       className="btn-primary"
                     >
                       {busy
-                        ? "Please wait…"
+                        ? stage === "request"
+                          ? "Sending…"
+                          : "Please wait…"
                         : stage === "request"
                           ? "Send reset code"
-                          : "Reset Password"}
+                          : "Reset password"}
                     </button>
                   </div>
                 </form>
               </>
             )}
-            <p className="mt-4 text-sm text-slate-600">
-              If you cannot receive a code, ask the pharmacy owner to reset your
-              password in Users.
-            </p>
+            {stage !== "done" && (
+              <p className="mt-5 border-t border-slate-200 pt-3 text-sm text-slate-600">
+                Still need help? Ask your pharmacy owner to reset your password.
+              </p>
+            )}
           </div>
         </section>
       )}
@@ -318,7 +402,17 @@ export function Login({ embedded = false, embeddedError } = {}) {
           </form>
         </div>
       </main>
-      {recovery && <Recovery close={() => setRecovery(false)} />}
+      {recovery && (
+        <Recovery
+          close={() => setRecovery(false)}
+          initialEmail={email}
+          onComplete={(accountEmail) => {
+            setEmail(accountEmail);
+            setPassword("");
+            setError("");
+          }}
+        />
+      )}
     </div>
   );
 }

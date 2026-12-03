@@ -210,10 +210,8 @@ describe("Flask authentication", () => {
     });
     fireEvent.click(dialog.getByRole("button", { name: "Send reset code" }));
     await dialog.findByText("Check your email.");
-    expect(
-      dialog.queryByLabelText("New password", { exact: true }),
-    ).not.toBeInTheDocument();
-    fireEvent.click(dialog.getByRole("button", { name: "I have a code" }));
+    expect(dialog.getByLabelText("Reset code")).toHaveFocus();
+    expect(dialog.getByRole("button", { name: /Resend in/ })).toBeDisabled();
 
     const password = await dialog.findByLabelText("New password", {
       exact: true,
