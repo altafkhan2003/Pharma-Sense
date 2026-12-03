@@ -4,7 +4,7 @@ from pathlib import Path
 import sqlite3
 
 DIRECTORY = Path(__file__).resolve().parent
-VERSION = 3
+VERSION = 4
 
 
 def open_existing(path):
@@ -26,6 +26,8 @@ def schema_columns(version):
             connection.executescript((DIRECTORY / "otp.sql").read_text())
         if version >= 3:
             connection.executescript((DIRECTORY / "checklist.sql").read_text())
+        if version >= 4:
+            connection.executescript((DIRECTORY / "email_verification.sql").read_text())
         tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
         return {table: table_columns(connection, table) for (table,) in tables}
     finally:
@@ -62,7 +64,13 @@ def migrate(path):
             for statement in (DIRECTORY / "checklist.sql").read_text().split(";"):
                 if statement.strip():
                     connection.execute(statement)
+            version = 3
             connection.execute("PRAGMA user_version = 3")
+        if version == 3:
+            for statement in (DIRECTORY / "email_verification.sql").read_text().split(";"):
+                if statement.strip():
+                    connection.execute(statement)
+            connection.execute("PRAGMA user_version = 4")
         check_schema(connection)
         connection.commit()
     except Exception:

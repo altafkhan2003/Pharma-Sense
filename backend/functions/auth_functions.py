@@ -8,7 +8,7 @@ from .errors import ConflictError, OwnerAlreadyExists, RecordNotFound
 from .permissions import effective_permissions
 from .records import page
 
-PUBLIC_COLUMNS = "id, full_name, email, phone, role, status, permissions_json"
+PUBLIC_COLUMNS = "id, full_name, email, phone, role, status, permissions_json, email_verified_at"
 SESSION_COLUMNS = f"{PUBLIC_COLUMNS}, session_version"
 
 
@@ -17,6 +17,7 @@ def public_user(user):
         "id": user["id"], "fullName": user["full_name"], "email": user["email"],
         "phone": user["phone"], "role": user["role"], "status": user["status"].lower(),
         "permissions": effective_permissions(user),
+        "emailVerified": user["email_verified_at"] is not None,
     }
 
 
@@ -30,16 +31,16 @@ def create_user(full_name, email, password_hash, phone, role="owner", permission
         return insert_user(connection, full_name, email, password_hash, phone, role, permissions, creator)
 
 
-def insert_user(connection, full_name, email, password_hash, phone, role, permissions=None, creator=None):
+def insert_user(connection, full_name, email, password_hash, phone, role, permissions=None, creator=None, verified_at=None):
     if role == "owner" and owner_exists(connection):
         raise OwnerAlreadyExists("An administrator account already exists. Sign in to continue.")
     check_email(connection, email)
     try:
         cursor = connection.execute("""
-            INSERT INTO users (full_name, email, password_hash, phone, role, permissions_json, created_by_user_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO users (full_name, email, password_hash, phone, role, permissions_json, created_by_user_id, email_verified_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """, (full_name, email.lower(), password_hash, phone, role,
-              None if permissions is None else json.dumps(permissions), creator))
+              None if permissions is None else json.dumps(permissions), creator, verified_at))
     except sqlite3.IntegrityError as error:
         if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
             raise
@@ -78,8 +79,10 @@ def list_users(query, number, size):
         WHERE full_name LIKE ? OR email LIKE ? OR phone LIKE ?
         ORDER BY full_name COLLATE NOCASE, id
     """, (text, text, text), number, size)
-    result["items"] = [public_user({**user, "full_name": user["fullName"], "permissions_json": user["permissionsJson"]})
-                       for user in result["items"]]
+    result["items"] = [public_user({
+        **user, "full_name": user["fullName"], "permissions_json": user["permissionsJson"],
+        "email_verified_at": user["emailVerifiedAt"],
+    }) for user in result["items"]]
     return result
 
 
@@ -90,6 +93,8 @@ def update_user(user_id, changes):
             raise RecordNotFound("Account not found.")
         if "email" in changes:
             check_email(connection, changes["email"], user_id)
+            if changes["email"].lower() != user["email"].lower():
+                changes = {**changes, "email_verified_at": None}
         if "permissions_json" in changes and user["role"] == "owner":
             raise ConflictError("Owners always have all permissions.")
         disabling = changes.get("status") == "inactive" and user["status"].lower() == "active"

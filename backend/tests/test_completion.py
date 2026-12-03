@@ -64,6 +64,31 @@ class CompletionTests(unittest.TestCase):
         self.request("POST", "/users/confirm", body, 400)
         return user
 
+    def test_inline_staff_email_verification_requires_a_matching_unused_proof(self):
+        send_url = "/users/email-verification"
+        confirm_url = f"{send_url}/confirm"
+        profile = {"fullName": "Inline Staff", "email": STAFF, "password": PASSWORD, "phone": "5550100"}
+        with patch("email_service.send_otp") as send:
+            challenge = self.request("POST", send_url, {"email": STAFF.upper()}, 202)
+        challenge_id = challenge["challengeId"]
+        otp = send.call_args.args[1]
+        self.assertEqual(send.call_args.args[0], STAFF)
+        self.assertEqual(self.request("POST", "/users", {**profile, "verifiedChallengeId": challenge_id}, 422)["code"],
+                         "EMAIL_VERIFICATION_REQUIRED")
+        incorrect = "000000" if otp != "000000" else "000001"
+        self.request("POST", confirm_url, {"challengeId": challenge_id, "otp": incorrect}, 400)
+        self.assertEqual(self.request("POST", confirm_url, {"challengeId": challenge_id, "otp": otp})["email"], STAFF)
+        self.request("POST", confirm_url, {"challengeId": challenge_id, "otp": otp}, 400)
+        self.login(STAFF, status=401)
+        self.request("POST", "/users", {**profile, "email": "different@example.test",
+                     "verifiedChallengeId": challenge_id}, 422)
+        user = self.request("POST", "/users", {**profile, "verifiedChallengeId": challenge_id}, 201)
+        self.assertTrue(user["emailVerified"])
+        self.request("POST", "/users", {**profile, "verifiedChallengeId": challenge_id}, 422)
+        self.assertTrue(self.request("GET", "/users?q=Inline")["items"][0]["emailVerified"])
+        self.assertTrue(self.request("PATCH", f"/users/{user['id']}", {"email": STAFF.upper()})["emailVerified"])
+        self.assertFalse(self.request("PATCH", f"/users/{user['id']}", {"email": "changed@example.test"})["emailVerified"])
+
     def medicine(self, sku="MED-1", quantity=0, gst=12, **extras):
         return self.request("POST", "/medicines", {
             "name": f"Fixture {sku}", "sku": sku, "unit": "strip", "packageUnit": "strip",

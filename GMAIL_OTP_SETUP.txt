@@ -22,8 +22,10 @@ First launch: open PharmaSense on the computer running Flask, choose Register,
 enter your details, and confirm the code from the recipient inbox. Sign in
 after verification.
 
-New staff: sign in as the owner, open Users, enter staff details including
-phone and permissions, and confirm the code from the staff member's inbox.
+New staff: sign in as the owner and open Users > Add staff. Enter the email
+address, click Verify email, and confirm the code from the staff member's
+inbox. Complete the staff details and click Create staff. The Users table
+shows whether each account has a recorded verification for its current email.
 
 Password recovery: choose Forgot Password, send a reset code, then select
 I have a code. Both known and unknown addresses receive the same on-screen

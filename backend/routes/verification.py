@@ -14,6 +14,9 @@ from functions import auth_functions
 from functions.errors import InvalidDataError
 from .common import failure, required_string, success
 
+STAFF_EMAIL_SCOPE = "staff-email"
+STAFF_PROOF_SECONDS = 30 * 60
+
 
 def digest(challenge_id, code):
     return hmac.new(
@@ -53,7 +56,7 @@ def request_code(scope, actor, details):
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(scope, actor, email) DO UPDATE SET id=excluded.id,
                 details_json=excluded.details_json, code_digest=excluded.code_digest,
-                created_at=excluded.created_at, expires_at=excluded.expires_at, attempts=0, delivered=0
+                created_at=excluded.created_at, expires_at=excluded.expires_at, attempts=0, delivered=0, verified_at=NULL
         """, (challenge_id, scope, actor, email, json.dumps(details), digest(challenge_id, code), now, now + 300))
 
     try:
@@ -80,11 +83,12 @@ def confirm_code(scope, actor, data):
             return setup_complete()
         challenge = connection.execute("""
             SELECT * FROM account_verifications
-            WHERE id = ? AND scope = ? AND actor = ? AND delivered = 1
+            WHERE id = ? AND scope = ? AND actor = ? AND delivered = 1 AND verified_at IS NULL
         """, (challenge_id, scope, actor)).fetchone()
         if challenge is None:
             return failure("INVALID_OTP", "Request a new verification code.", 400)
-        if challenge["expires_at"] <= int(time.time()):
+        now = int(time.time())
+        if challenge["expires_at"] <= now:
             return failure("OTP_EXPIRED", "That code has expired. Request a new code.", 400)
         if challenge["attempts"] >= 5:
             return failure("OTP_ATTEMPTS_EXCEEDED", "Too many attempts. Request a new code.", 429)
@@ -94,9 +98,37 @@ def confirm_code(scope, actor, data):
                 return failure("OTP_ATTEMPTS_EXCEEDED", "Too many attempts. Request a new code.", 429)
             return failure("INVALID_OTP", "The verification code is incorrect.", 400)
 
-        user = auth_functions.insert_user(connection, role=scope, creator=actor or None, **json.loads(challenge["details_json"]))
+        if scope == STAFF_EMAIL_SCOPE:
+            connection.execute("""
+                UPDATE account_verifications SET verified_at = ?, expires_at = ?
+                WHERE id = ?
+            """, (now, now + STAFF_PROOF_SECONDS, challenge_id))
+            return success({"challengeId": challenge_id, "email": challenge["email"]},
+                           message="Email verified.")
+
+        user = auth_functions.insert_user(
+            connection, role=scope, creator=actor or None, verified_at=now,
+            **json.loads(challenge["details_json"]),
+        )
         if scope == "owner":
             connection.execute("DELETE FROM account_verifications WHERE scope = 'owner'")
         else:
             connection.execute("DELETE FROM account_verifications WHERE id = ?", (challenge_id,))
     return success(user, 201, "Administrator account created." if scope == "owner" else "Staff account created.")
+
+
+
+def create_verified_staff(challenge_id, actor, details):
+    with transaction() as connection:
+        proof = connection.execute("""
+            SELECT verified_at FROM account_verifications
+            WHERE id = ? AND scope = ? AND actor = ? AND email = ?
+                AND verified_at IS NOT NULL AND expires_at > ?
+        """, (challenge_id, STAFF_EMAIL_SCOPE, actor, details["email"], int(time.time()))).fetchone()
+        if proof is None:
+            return failure("EMAIL_VERIFICATION_REQUIRED", "Verify this email address before creating the account.", 422)
+        user = auth_functions.insert_user(
+            connection, role="staff", creator=actor, verified_at=proof["verified_at"], **details,
+        )
+        connection.execute("DELETE FROM account_verifications WHERE id = ?", (challenge_id,))
+    return success(user, 201, "Staff account created.")

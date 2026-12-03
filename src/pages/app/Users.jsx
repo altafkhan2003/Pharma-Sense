@@ -79,7 +79,12 @@ export function Users() {
                     <td className="table-cell font-semibold">
                       {user.fullName}
                     </td>
-                    <td className="table-cell">{user.email}</td>
+                    <td className="table-cell">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="break-all">{user.email}</span>
+                        <EmailVerificationTag verified={user.emailVerified} />
+                      </div>
+                    </td>
                     <td className="table-cell">{user.phone || "—"}</td>
                     <td className="table-cell">{statusLabel(user.role)}</td>
                     <td className="table-cell">
@@ -137,6 +142,16 @@ export function Users() {
   );
 }
 
+function EmailVerificationTag({ verified }) {
+  return (
+    <span
+      className={`status ${verified ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}
+    >
+      {verified ? "Verified" : "Unverified"}
+    </span>
+  );
+}
+
 const titles = {
   create: "Add staff",
   edit: "Edit account",
@@ -158,6 +173,7 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
   const [dirty, setDirty] = useState(false);
   const [challenge, setChallenge] = useState(null);
   const [otp, setOtp] = useState("");
+  const [verifiedChallengeId, setVerifiedChallengeId] = useState(null);
   const write = useWrite();
   const title = titles[mode];
   const editing = mode === "edit";
@@ -165,41 +181,70 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
   const passwordLabel = creating ? "Initial password" : "New password";
   const removing = mode === "remove";
   const accountPath = user ? `/users/${user.id}` : "/users";
+  const email = form.email.trim().toLowerCase();
+  const canVerify = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
+
+  function clearVerification() {
+    setChallenge(null);
+    setOtp("");
+    setVerifiedChallengeId(null);
+  }
 
   function update(key, value) {
     setDirty(true);
+    if (key === "email" && value.trim().toLowerCase() !== email) {
+      clearVerification();
+      write.setError("");
+    }
     setForm((previous) => ({ ...previous, [key]: value }));
   }
 
-  function submit(event, resend = false) {
-    event?.preventDefault();
+  function sendVerification() {
+    if (!canVerify) return;
+    write.submit(
+      () =>
+        apiRequest("/users/email-verification", {
+          method: "POST",
+          body: { email },
+        }),
+      (result) => {
+        setChallenge({
+          ...result,
+          canResendAt: Date.now() + result.resendAfter * 1000,
+        });
+        setOtp("");
+      },
+    );
+  }
+
+  function confirmVerification() {
+    if (!challenge || !/^[0-9]{6}$/.test(otp)) return;
+    write.submit(
+      () =>
+        apiRequest("/users/email-verification/confirm", {
+          method: "POST",
+          body: { challengeId: challenge.challengeId, otp },
+        }),
+      (result) => {
+        setVerifiedChallengeId(result.challengeId);
+        setChallenge(null);
+        setOtp("");
+      },
+    );
+  }
+
+  function submit(event) {
+    event.preventDefault();
     const { fullName, email, phone, status, permissions, password } = form;
     const profile = { fullName, email, phone };
     if (user?.role !== "owner") profile.permissions = permissions;
     let path = accountPath;
     let options;
-    if (creating && (!challenge || resend)) {
-      write.submit(
-        () =>
-          apiRequest(accountPath, {
-            method: "POST",
-            body: { ...profile, password },
-          }),
-        (result) => {
-          setChallenge({
-            ...result,
-            canResendAt: Date.now() + result.resendAfter * 1000,
-          });
-          setOtp("");
-        },
-      );
-      return;
-    }
     if (creating) {
-      path += "/confirm";
+      if (!verifiedChallengeId) return;
       options = {
         method: "POST",
-        body: { challengeId: challenge.challengeId, otp },
+        body: { ...profile, password, verifiedChallengeId },
       };
     }
     if (editing) options = { method: "PATCH", body: { ...profile, status } };
@@ -209,7 +254,14 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
       options = { method: "POST", body: { password } };
     }
     write.submit(
-      () => apiRequest(path, options),
+      async () => {
+        try {
+          return await apiRequest(path, options);
+        } catch (error) {
+          if (error.code === "EMAIL_VERIFICATION_REQUIRED") clearVerification();
+          throw error;
+        }
+      },
       (account) => {
         const message = {
           create: `${account.fullName} can now sign in.`,
@@ -233,22 +285,7 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
           />
           <div className="dialog-body">
             <fieldset className="mt-4 space-y-4" disabled={write.saving}>
-              {challenge && (
-                <VerificationCode
-                  email={form.email}
-                  otp={otp}
-                  onChange={setOtp}
-                  challenge={challenge}
-                  busy={write.saving}
-                  onResend={() => submit(null, true)}
-                  onEdit={() => {
-                    setChallenge(null);
-                    setOtp("");
-                    write.setError("");
-                  }}
-                />
-              )}
-              {!challenge && (creating || editing) && (
+              {(creating || editing) && (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
                     {[
@@ -261,17 +298,59 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
                         30,
                       ],
                     ].map(([key, label, type, maxLength]) => (
-                      <label className="text-sm font-medium" key={key}>
-                        {label}
-                        <input
-                          className="input mt-1"
-                          type={type}
-                          required={creating || key !== "phone"}
-                          maxLength={maxLength}
-                          value={form[key]}
-                          onChange={(event) => update(key, event.target.value)}
-                        />
-                      </label>
+                      <div
+                        key={key}
+                        className={
+                          key === "email" && creating
+                            ? "sm:col-span-2"
+                            : undefined
+                        }
+                      >
+                        <label className="block text-sm font-medium">
+                          {label}
+                          <input
+                            className="input mt-1"
+                            type={type}
+                            required={creating || key !== "phone"}
+                            maxLength={maxLength}
+                            value={form[key]}
+                            onChange={(event) =>
+                              update(key, event.target.value)
+                            }
+                          />
+                        </label>
+                        {creating && key === "email" && (
+                          <div className="mt-2 space-y-3">
+                            {verifiedChallengeId && (
+                              <div role="status">
+                                <EmailVerificationTag verified />
+                              </div>
+                            )}
+                            {canVerify &&
+                              !challenge &&
+                              !verifiedChallengeId && (
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
+                                  onClick={sendVerification}
+                                >
+                                  Verify email
+                                </button>
+                              )}
+                            {challenge && (
+                              <VerificationCode
+                                email={email}
+                                otp={otp}
+                                onChange={setOtp}
+                                challenge={challenge}
+                                busy={write.saving}
+                                onResend={sendVerification}
+                                onConfirm={confirmVerification}
+                              />
+                            )}
+                          </div>
+                        )}
+                      </div>
                     ))}
                     {editing && (
                       <label className="text-sm font-medium">
@@ -330,7 +409,7 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
                   )}
                 </>
               )}
-              {!challenge && (creating || mode === "password") && (
+              {(creating || mode === "password") && (
                 <div>
                   <label
                     htmlFor={passwordId}
@@ -387,14 +466,12 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
                   ? "btn-primary bg-rose-700 enabled:hover:bg-rose-800"
                   : "btn-primary"
               }
-              disabled={write.saving}
+              disabled={write.saving || (creating && !verifiedChallengeId)}
             >
               {write.saving
                 ? "Saving…"
                 : creating
-                  ? challenge
-                    ? "Verify and create staff"
-                    : "Send verification code"
+                  ? "Create staff"
                   : editing
                     ? "Save changes"
                     : title}

@@ -218,20 +218,58 @@ try {
   const defaults = dialog.getByRole("checkbox");
   assert.equal(await defaults.count(), 10);
   assert.equal(await dialog.locator("input:checked").count(), 10);
-  await dialog.getByLabel("Full name").fill("Smoke Staff");
+  assert.equal(await button(dialog, "Verify email").count(), 0);
+  await dialog.getByLabel("Email address").fill("invalid");
+  assert.equal(await button(dialog, "Verify email").count(), 0);
   await dialog.getByLabel("Email address").fill(staffEmail);
-  await dialog.getByLabel("Initial password", { exact: true }).fill(password);
-  await dialog.getByLabel("Phone", { exact: true }).fill("5550123");
-  await button(dialog, "Send verification code").click();
+  assert.ok(await button(dialog, "Create staff").isDisabled());
+  await button(dialog, "Verify email").click();
   await dialog.getByLabel("Verification code").waitFor();
   await dialog
     .getByLabel("Verification code")
     .fill(await readFile(outbox, "utf8"));
-  await button(dialog, "Verify and create staff").click();
+  await button(dialog, "Confirm code").click();
+  await dialog
+    .getByRole("status")
+    .getByText("Verified", { exact: true })
+    .waitFor();
+  await dialog.getByLabel("Email address").fill("different@example.test");
+  assert.ok(await button(dialog, "Create staff").isDisabled());
+  assert.equal(
+    await dialog
+      .getByRole("status")
+      .getByText("Verified", { exact: true })
+      .count(),
+    0,
+  );
+  const alternateEmail = "verified-smoke-staff@example.test";
+  await dialog.getByLabel("Email address").fill(alternateEmail);
+  await button(dialog, "Verify email").click();
+  await dialog.getByLabel("Verification code").waitFor();
+  await dialog
+    .getByLabel("Verification code")
+    .fill(await readFile(outbox, "utf8"));
+  await button(dialog, "Confirm code").click();
+  await dialog
+    .getByRole("status")
+    .getByText("Verified", { exact: true })
+    .waitFor();
+  await dialog.getByLabel("Full name").fill("Smoke Staff");
+  await dialog.getByLabel("Initial password", { exact: true }).fill(password);
+  await dialog.getByLabel("Phone", { exact: true }).fill("5550123");
+  await button(dialog, "Create staff").click();
   await owner.getByText("Smoke Staff can now sign in.").waitFor();
+  await owner
+    .getByRole("row", { name: /Smoke Staff/ })
+    .getByText("Verified", { exact: true })
+    .waitFor();
+  await owner
+    .getByRole("row", { name: /Nancy/ })
+    .getByText("Unverified", { exact: true })
+    .waitFor();
 
   await staff.goto(`${web}/login`);
-  await signIn(staff, staffEmail);
+  await signIn(staff, alternateEmail);
   const staffToken = await staff.evaluate(() =>
     localStorage.getItem("pharmaSenseAccessToken"),
   );
@@ -239,7 +277,7 @@ try {
   assert.equal(await link(staff, "Users").count(), 0);
   await owner
     .getByRole("searchbox", { name: "Search accounts" })
-    .fill(staffEmail);
+    .fill(alternateEmail);
   await button(owner, "Edit Smoke Staff").click();
   dialog = owner.getByRole("dialog");
   for (const checkbox of await dialog.getByRole("checkbox").all()) {

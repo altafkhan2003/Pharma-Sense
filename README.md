@@ -22,7 +22,7 @@ export PHARMASENSE_DATABASE="$PHARMASENSE_DIR/pharmasense.sqlite3"
 
 Share the project with `backend/database/pharmasense_updated.db` included. Each recipient installs the dependencies and starts the API and frontend as described below. When the API first opens a new store, it imports the bundled medicine catalogue into a local SQLite file. The store starts with zero stock and no accounts or transactions.
 
-Configure the mail sender using [GMAIL_OTP_SETUP.txt](GMAIL_OTP_SETUP.txt). On the computer running PharmaSense, choose **Register** from the landing page, enter a name, email and password of at least eight characters, and confirm the emailed code. Sign in with the verified account. Later launches open Login directly. In **Users**, the owner can add staff with a phone number and email verification.
+Configure the mail sender using [GMAIL_OTP_SETUP.txt](GMAIL_OTP_SETUP.txt). On the computer running PharmaSense, choose **Register** from the landing page, enter a name, email and password of at least eight characters, and confirm the emailed code. Sign in with the verified account. Later launches open Login directly. In **Users**, the owner can add staff with a phone number and email verification. Enter the email in **Add staff**, choose **Verify email**, then confirm the code before creating the account. The **Users** table shows verified and unverified addresses.
 
 The default store location is `%LOCALAPPDATA%\PharmaSense\pharmasense.sqlite3` on Windows and `$XDG_DATA_HOME/pharmasense/pharmasense.sqlite3` on Linux, with `~/.local/share` as the Linux data-directory fallback. An existing legacy store under `backend/database/` is used if no path is configured. Use `PHARMASENSE_DATABASE` for a different store. Share the bundled catalogue and keep the live store file private.
 
@@ -73,7 +73,7 @@ PYTHON
 "$PHARMASENSE_PYTHON" backend/manage.py migrate --database "$PHARMASENSE_DATABASE"
 ```
 
-The migration is repeatable and adds account permissions, session revisions, receipt history, a record of completed write operations, password-reset and provisioning challenge storage, settlement and supplier payment records, and invoice line unit snapshots. Existing accounts, medicine and batch IDs, invoices, orders, and stock movements are preserved. Existing staff keep their default access until an owner changes it. Earlier receipts are shown through recorded stock movements where available. Fresh databases are initialized at the current schema version.
+The migration is repeatable and adds account permissions, session revisions, receipt history, a record of completed write operations, password-reset and provisioning challenge storage, settlement and supplier payment records, invoice line unit snapshots, and email verification status. Existing accounts, medicine and batch IDs, invoices, orders, and stock movements are preserved. Existing staff keep their default access until an owner changes it. Earlier receipts are shown through recorded stock movements where available. Fresh databases are initialized at the current schema version.
 
 ## Optional terminal setup for the first owner
 

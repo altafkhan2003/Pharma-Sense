@@ -3,7 +3,7 @@ import json
 from flask import Blueprint
 
 from functions import auth_functions
-from .verification import confirm_code, request_code
+from .verification import STAFF_EMAIL_SCOPE, confirm_code, create_verified_staff, request_code
 from functions.errors import InvalidDataError
 from functions.permissions import PERMISSIONS
 from .common import (
@@ -36,12 +36,30 @@ def create_user():
     data = get_json_object()
     if data.get("role", "staff") != "staff":
         raise InvalidDataError("Only staff accounts can be added here.")
-    return request_code("staff", current_user_id(), {
+    details = {
         "full_name": required_string(data, "fullName", "Name", 120),
         "email": account_email(data), "password_hash": password_hash(data),
         "phone": required_string(data, "phone", "Phone", 30),
         "permissions": permissions(data) if "permissions" in data else list(PERMISSIONS),
-    })
+    }
+    if "verifiedChallengeId" in data:
+        challenge = required_string(data, "verifiedChallengeId", "Email verification", 64)
+        return create_verified_staff(challenge, current_user_id(), details)
+    return request_code("staff", current_user_id(), details)
+
+
+@bp.post("/email-verification")
+@api_endpoint
+@owner_required
+def request_staff_email_verification():
+    return request_code(STAFF_EMAIL_SCOPE, current_user_id(), {"email": account_email(get_json_object())})
+
+
+@bp.post("/email-verification/confirm")
+@api_endpoint
+@owner_required
+def confirm_staff_email_verification():
+    return confirm_code(STAFF_EMAIL_SCOPE, current_user_id(), get_json_object())
 
 
 @bp.post("/confirm")

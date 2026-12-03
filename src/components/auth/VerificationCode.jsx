@@ -8,6 +8,7 @@ export function VerificationCode({
   busy,
   onResend,
   onEdit,
+  onConfirm,
 }) {
   const [now, setNow] = useState(() => Date.now());
   const seconds = Math.max(0, Math.ceil((challenge.canResendAt - now) / 1000));
@@ -32,12 +33,32 @@ export function VerificationCode({
           maxLength={6}
           required
           value={otp}
+          onKeyDown={
+            onConfirm
+              ? (event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    if (!busy && otp.length === 6) onConfirm();
+                  }
+                }
+              : undefined
+          }
           onChange={(event) =>
             onChange(event.target.value.replace(/[^0-9]/g, "").slice(0, 6))
           }
         />
       </label>
       <div className="flex flex-wrap gap-2">
+        {onConfirm && (
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={busy || otp.length !== 6}
+            onClick={onConfirm}
+          >
+            Confirm code
+          </button>
+        )}
         <button
           type="button"
           className="btn-secondary"
@@ -46,14 +67,16 @@ export function VerificationCode({
         >
           {seconds ? `Resend in ${seconds}s` : "Resend code"}
         </button>
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={busy}
-          onClick={onEdit}
-        >
-          Edit details
-        </button>
+        {onEdit && (
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={busy}
+            onClick={onEdit}
+          >
+            Edit details
+          </button>
+        )}
       </div>
     </div>
   );
