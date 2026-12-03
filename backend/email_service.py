@@ -9,26 +9,23 @@ from flask import current_app
 
 def send_password_reset_otp(recipient: str, otp: str) -> None:
     """Send a password-reset OTP using the configured Gmail account."""
-    username = (current_app.config.get("GMAIL_USERNAME") or "").strip()
-    app_password = (current_app.config.get("GMAIL_APP_PASSWORD") or "").replace(" ", "")
-    sender_name = current_app.config.get("GMAIL_SENDER_NAME", "PharmaSense")
+    send_otp(recipient, otp, "password reset")
 
+
+def send_otp(recipient: str, otp: str, purpose: str) -> None:
+    username = current_app.config["GMAIL_USERNAME"]
+    app_password = current_app.config["GMAIL_APP_PASSWORD"]
     if not username or not app_password:
-        raise RuntimeError(
-            "Gmail SMTP is not configured. Set PHARMASENSE_GMAIL_USERNAME "
-            "and PHARMASENSE_GMAIL_APP_PASSWORD in backend/.env."
-        )
+        raise RuntimeError("Configure the Gmail sender in backend/.env.")
 
     message = EmailMessage()
-    message["Subject"] = "Your PharmaSense password reset code"
-    message["From"] = formataddr((sender_name, username))
+    message["Subject"] = f"Your PharmaSense {purpose} code"
+    message["From"] = formataddr((current_app.config["GMAIL_SENDER_NAME"], username))
     message["To"] = recipient
     message.set_content(
-        f"Hello,\n\n"
-        f"Your PharmaSense password reset OTP is: {otp}\n\n"
+        f"Your PharmaSense {purpose} code is: {otp}\n\n"
         "This code expires in 5 minutes and can be used only once.\n"
-        "If you did not request a password reset, you can ignore this email.\n\n"
-        "PharmaSense Team\n"
+        "If you did not request a code, you can ignore this email.\n"
     )
 
     context = ssl.create_default_context()

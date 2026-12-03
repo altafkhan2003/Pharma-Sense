@@ -142,7 +142,7 @@ export function Suppliers() {
               icon={CircleDollarSign}
               title="Amount Payable"
               value={money(summary?.payable)}
-              note="Current outstanding balances"
+              note="Balances on received orders"
               tone="bg-amber-50 text-amber-600"
             />
           </>
@@ -188,7 +188,7 @@ export function Suppliers() {
                   "Phone/Email",
                   "Categories Supplied",
                   ...(canViewOrders
-                    ? ["Last Order Date", "Outstanding Amount"]
+                    ? ["Last Order Date", "Received Orders Due"]
                     : []),
                   "Status",
                   "Actions",
@@ -401,6 +401,14 @@ export function Suppliers() {
                         ["Phone", detail.data.phone || "—"],
                         ["Email", detail.data.email || "—"],
                         ["Payment terms", detail.data.paymentTerms || "—"],
+                        ...(canViewOrders
+                          ? [
+                              [
+                                "Received orders due",
+                                money(detail.data.outstandingAmount),
+                              ],
+                            ]
+                          : []),
                         ["Address", detail.data.address || "—"],
                         ["Categories", detail.data.categories || "—"],
                         ["GSTIN", detail.data.gstin || "—"],

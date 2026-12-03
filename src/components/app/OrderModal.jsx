@@ -40,18 +40,43 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
     0,
   );
   function add(item) {
-    setLineItems((current) => {
-      const exists = current.find((line) => line.id === item.id);
-      return exists
-        ? current.map((line) =>
-            line.id === item.id
-              ? { ...line, quantity: line.quantity + 1 }
-              : line,
-          )
-        : [...current, { ...item, quantity: 1, unitCost: "" }];
-    });
+    const existing = lineItems.find((line) => line.id === item.id);
+    if (existing) {
+      setLineItems((current) =>
+        current.map((line) =>
+          line.id === item.id ? { ...line, quantity: line.quantity + 1 } : line,
+        ),
+      );
+    } else {
+      const lookup = Symbol();
+      setLineItems((current) => [
+        ...current,
+        { ...item, quantity: 1, unitCost: "", lookup },
+      ]);
+      apiRequest(`/orders/catalogue/${item.id}/purchase-cost`).then(
+        ({ unitCost }) => finishCostLookup(lookup, unitCost),
+        () => finishCostLookup(lookup, null, true),
+      );
+    }
+    setError("");
     setQuery("");
   }
+
+  function finishCostLookup(lookup, cost, failed = false) {
+    setLineItems((current) =>
+      current.map((line) =>
+        line.lookup === lookup
+          ? {
+              ...line,
+              lookup: null,
+              unitCost: cost == null ? "" : String(cost),
+              lookupFailed: failed,
+            }
+          : line,
+      ),
+    );
+  }
+
   function submit(event) {
     event.preventDefault();
     if (saving) return;
@@ -62,6 +87,7 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
     if (
       lineItems.some(
         (item) =>
+          item.lookup ||
           item.unitCost === "" ||
           !Number.isFinite(Number(item.unitCost)) ||
           Number(item.unitCost) < 0,
@@ -236,17 +262,30 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
                         label="Purchase cost per pack (₹)"
                         className="mt-1 text-xs text-slate-600"
                         aria-label={`Purchase cost per pack for ${item.name}`}
+                        placeholder={
+                          item.lookup ? "Looking up last cost…" : undefined
+                        }
                         value={item.unitCost}
                         onValueChange={(unitCost) => {
                           setLineItems((current) =>
                             current.map((line) =>
                               line.id === item.id
-                                ? { ...line, unitCost }
+                                ? {
+                                    ...line,
+                                    unitCost,
+                                    lookup: null,
+                                    lookupFailed: false,
+                                  }
                                 : line,
                             ),
                           );
                         }}
                       />
+                      {item.lookupFailed && (
+                        <p className="mt-1 text-xs text-slate-600">
+                          Could not load the last cost. Enter it manually.
+                        </p>
+                      )}
                     </div>
                     <span className="flex items-center gap-2">
                       <button

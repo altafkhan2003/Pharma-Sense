@@ -2,6 +2,7 @@
 import argparse
 from datetime import date, timedelta
 import getpass
+import json
 from pathlib import Path
 from random import Random
 import re
@@ -14,6 +15,7 @@ from functions.auth_functions import create_user
 from functions.errors import ConflictError, InvalidDataError
 from functions.inventory_functions import insert_batch, pack_size
 from database.db import DatabaseUnavailable, transaction
+from database.demo_import import import_extended_demo
 from database.initialize import SCHEMA, initialize
 from database.migrations import migrate
 
@@ -72,10 +74,14 @@ def main():
     seed = sub.add_parser("initialize")
     seed.add_argument("--database", type=Path, required=True)
     seed.add_argument("--catalogue", type=Path)
+    extended = sub.add_parser("import-extended-demo", help="Create a separate store from the fictional extended catalogue.")
+    extended.add_argument("--database", type=Path, required=True)
+    extended.add_argument("--source", type=Path, required=True)
     account = sub.add_parser("provision")
     account.add_argument("--database", type=Path, required=True)
     account.add_argument("--name", required=True)
     account.add_argument("--email", required=True)
+    account.add_argument("--phone")
     account.add_argument("--role", choices=("owner", "staff"), default="staff")
     demo_stock = sub.add_parser("seed-demo-stock", help="Add synthetic opening stock to a fresh demo store.")
     demo_stock.add_argument("--database", type=Path, required=True)
@@ -89,6 +95,13 @@ def main():
         except (OSError, sqlite3.Error) as error:
             parser.error(str(error))
         print(f"Initialized {args.database}.")
+        return
+    if args.action == "import-extended-demo":
+        try:
+            report = import_extended_demo(args.database.resolve(), args.source.resolve())
+        except (OSError, sqlite3.Error, ValueError, InvalidDataError, ConflictError) as error:
+            parser.error(str(error))
+        print(json.dumps(report, indent=2))
         return
     if not args.database.is_file():
         parser.error("Initialize the database first.")
@@ -117,15 +130,19 @@ def main():
         parser.error("Enter a valid email address.")
     if not 1 <= len(args.name.strip()) <= 120:
         parser.error("Enter a name of 1–120 characters.")
+    phone = args.phone.strip() if args.phone else None
+    if args.role == "staff" and (not phone or len(phone) > 30):
+        parser.error("Provide a staff phone number of 1–30 characters using --phone.")
+    minimum = 8 if args.role == "owner" else 6
     password = getpass.getpass("Password: ")
-    if not 6 <= len(password) <= 256:
-        parser.error("Use a password of 6–256 characters.")
+    if not minimum <= len(password) <= 256:
+        parser.error(f"Use a password of {minimum}–256 characters.")
     if password != getpass.getpass("Confirm password: "):
         parser.error("Passwords do not match.")
     application = create_app({"DATABASE": str(args.database), "AUTO_INITIALIZE_DATABASE": False})
     with application.app_context():
         try:
-            user = create_user(args.name.strip(), args.email, generate_password_hash(password), None, args.role)
+            user = create_user(args.name.strip(), args.email, generate_password_hash(password), phone, args.role)
         except (ConflictError, DatabaseUnavailable, sqlite3.Error) as error:
             parser.error(str(error))
     print(f"Provisioned {user['email']} as {user['role']}.")

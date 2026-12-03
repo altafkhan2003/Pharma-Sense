@@ -4,10 +4,18 @@ export function setupStatus(signal) {
   return apiRequest("/auth/setup", { signal, protectedRequest: false });
 }
 
-export function createAdministrator(details) {
+export function requestAdministratorCode(details) {
   return apiRequest("/auth/setup", {
     method: "POST",
     body: details,
+    protectedRequest: false,
+  });
+}
+
+export function confirmAdministrator(challengeId, otp) {
+  return apiRequest("/auth/setup/confirm", {
+    method: "POST",
+    body: { challengeId, otp },
     protectedRequest: false,
   });
 }

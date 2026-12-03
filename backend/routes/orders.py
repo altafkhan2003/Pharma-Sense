@@ -99,3 +99,32 @@ def receive_order(order_id):
 @require_permissions("orders.create")
 def order_suppliers():
     return success(supplier_functions.list_order_suppliers(query_text(), *pagination_args()))
+
+
+
+@bp.get("/catalogue/<int:medicine_id>/purchase-cost")
+@api_endpoint
+@require_permissions("orders.create")
+def purchase_cost(medicine_id):
+    return success(order_functions.latest_purchase_cost(medicine_id))
+
+
+@bp.patch("/<int:order_id>/status")
+@api_endpoint
+@require_permissions("orders.view", "orders.receive")
+def transition_order(order_id):
+    status = required_string(get_json_object(), "status", "Status", 20)
+    if status not in ("in_transit", "cancelled"):
+        raise InvalidDataError("Choose In Transit or Cancelled.")
+    return success(order_functions.transition_order(order_id, status))
+
+
+@bp.post("/<int:order_id>/payment")
+@api_endpoint
+@require_permissions("orders.view", "suppliers.manage")
+def pay_supplier(order_id):
+    method = required_string(get_json_object(), "method", "Payment method", 10)
+    if method not in ("Cash", "UPI", "Card"):
+        raise InvalidDataError("Choose Cash, UPI or Card.")
+    return success(order_functions.pay_supplier(order_id, method, current_user_id(), operation_key()),
+                   message="Supplier payment recorded.")

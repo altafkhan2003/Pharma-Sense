@@ -48,14 +48,32 @@ export function medicineView(medicine) {
   return {
     ...medicine,
     stockQty: medicine.quantityOnHand,
-    price: medicine.sellingPrice,
+    price: medicine.catalogueOnly ? null : medicine.sellingPrice,
     statusLabel: statusLabel(medicine.status),
     statuses: [...new Set(labels.filter(Boolean))],
   };
 }
 
+export function stockQuantity(record) {
+  const packCount = record.quantityOnHand ?? record.stockQty;
+  if (packCount == null) return "—";
+  const packLabel =
+    record.packageUnit || (packCount > 0 && record.unit) || "pack";
+  const packs = `${packCount.toLocaleString("en-IN")} ${packLabel}${packCount === 1 || packLabel.endsWith("s") ? "" : "s"}`;
+  const loose =
+    record.looseQuantity ??
+    (record.stockInBaseUnits != null
+      ? record.stockInBaseUnits % (record.packageQuantity || 1)
+      : 0);
+  const unit = record.baseUnit || "unit";
+  return loose
+    ? `${packs} + ${loose.toLocaleString("en-IN")} ${unit}${loose === 1 || unit.endsWith("s") ? "" : "s"}`
+    : packs;
+}
+
 export function expiryView(batch) {
   return {
+    ...batch,
     id: batch.batchId ?? batch.id,
     name: batch.medicineName,
     brand: batch.brand,

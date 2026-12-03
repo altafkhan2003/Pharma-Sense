@@ -5,7 +5,7 @@ from .filters import PAYMENT_METHODS, sales_filters
 from functions.errors import RecordNotFound
 from .common import (
     api_endpoint, require_permissions, current_user_id, get_json_object, optional_string,
-    operation_key, pagination_args, positive_int, success,
+    operation_key, pagination_args, positive_int, required_string, success,
 )
 
 bp = Blueprint("sales", __name__, url_prefix="/api/sales")
@@ -27,13 +27,21 @@ def _sale_payload(data):
         if medicine_id in seen:
             raise ValueError("Each medicine should appear only once in the sale items array.")
         seen.add(medicine_id)
+        mode = line.get("quantityMode", "pack")
+        if mode not in ("pack", "loose"):
+            raise ValueError("Choose pack or loose for quantityMode.")
         normalized.append({
+            **({"quantityMode": mode} if mode == "loose" else {}),
             "medicineId": medicine_id,
             "quantity": positive_int(line.get("quantity"), f"items[{index}].quantity"),
         })
+    customer = optional_string(data, "customerName", 160)
+    phone = optional_string(data, "customerPhone", 30)
+    if method == "Credit" and (not customer or not phone):
+        raise ValueError("Customer name and phone are required for Credit.")
     return {
-        "customerName": optional_string(data, "customerName", 160) or "Walk-in customer",
-        "customerPhone": optional_string(data, "customerPhone", 30),
+        "customerName": customer or "Walk-in customer",
+        "customerPhone": phone,
         "paymentMethod": method,
         "notes": optional_string(data, "notes", 1000),
         "items": normalized,
@@ -64,3 +72,15 @@ def get_sale(sale_id):
     if result is None:
         raise RecordNotFound("Invoice not found.")
     return success(result)
+
+
+
+@bp.post("/<int:sale_id>/settlement")
+@api_endpoint
+@require_permissions("sales.view", "sales.create")
+def settle_credit(sale_id):
+    method = required_string(get_json_object(), "method", "Payment method", 10)
+    if method not in ("Cash", "UPI", "Card"):
+        raise ValueError("Choose Cash, UPI or Card.")
+    return success(sales_functions.settle_credit(sale_id, method, current_user_id(), operation_key()),
+                   message="Credit payment recorded.")

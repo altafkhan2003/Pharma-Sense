@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ArrowLeft, CircleDollarSign, FileText } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { PageHeading } from "../../components/AppShell";
@@ -13,7 +14,14 @@ import { useApiData } from "../../hooks/useApiData";
 import { ApiFeedback } from "../../components/app/ApiFeedback";
 import { invoiceView, recordPath } from "../../services/records";
 
+import { PaymentDialog } from "../../components/app/PaymentDialog";
+import { useCurrentUser } from "../../components/auth/Protected";
+import { can } from "../../services/permissions";
+
 export function InvoiceDetails() {
+  const user = useCurrentUser();
+  const [paying, setPaying] = useState(false);
+  const [feedback, setFeedback] = useState("");
   const { invoiceId } = useParams();
   const navigate = useNavigate();
   const path = recordPath("sales", invoiceId);
@@ -38,13 +46,46 @@ export function InvoiceDetails() {
       </Layout>
     );
   }
+  const due = Math.round((invoice.total - invoice.amountPaid) * 100) / 100;
+  const canSettle =
+    can(user, "sales.view") &&
+    can(user, "sales.create") &&
+    invoice.payment === "Credit" &&
+    ["pending", "partial"].includes(invoice.paymentStatus);
   return (
     <Layout>
       <PageHeading
         title={invoice.invoiceNumber}
         description="Review the saved invoice and payment status."
-        action={back}
+        action={
+          <>
+            {back}
+            {canSettle && (
+              <button className="btn-primary" onClick={() => setPaying(true)}>
+                Clear Credit
+              </button>
+            )}
+          </>
+        }
       />
+      {feedback && (
+        <p role="status" className="mb-4 text-sm text-brand-700">
+          {feedback}
+        </p>
+      )}
+      {paying && canSettle && (
+        <PaymentDialog
+          title="Clear Credit"
+          path={`${path}/settlement`}
+          amount={due}
+          close={() => setPaying(false)}
+          onSaved={() => {
+            setPaying(false);
+            setFeedback("Credit payment recorded.");
+            request.refresh();
+          }}
+        />
+      )}
       <div className="split-layout">
         <section className="card space-y-4 p-4 sm:p-5">
           <SectionHeading
@@ -56,10 +97,24 @@ export function InvoiceDetails() {
             items={[
               ["Invoice number", invoice.invoiceNumber],
               ["Customer name", invoice.customer],
+              ["Customer phone", invoice.customerPhone || "—"],
               ["Items", invoice.items],
               ["Payment method", invoice.payment],
               ["Total amount", money(invoice.total)],
               ["Payment status", invoice.status],
+              ...(invoice.payment === "Credit"
+                ? [["Outstanding balance", money(due)]]
+                : []),
+              ...(invoice.settlementMethod
+                ? [
+                    ["Settlement method", invoice.settlementMethod],
+                    ["Settlement amount", money(invoice.settlementAmount)],
+                    [
+                      "Recorded",
+                      `${invoice.settledAt} · ${invoice.settledBy || "—"}`,
+                    ],
+                  ]
+                : []),
             ]}
           />
         </section>
@@ -90,7 +145,7 @@ export function InvoiceDetails() {
           <Table minWidth={460}>
             <thead className="table-head">
               <tr>
-                {["Medicine", "SKU", "Packs", "Line total"].map((label) => (
+                {["Medicine", "SKU", "Quantity", "Line total"].map((label) => (
                   <th scope="col" key={label}>
                     {label}
                   </th>
@@ -104,7 +159,9 @@ export function InvoiceDetails() {
                     {line.medicineName}
                   </td>
                   <td className="table-cell">{line.sku}</td>
-                  <td className="table-cell">{line.quantity}</td>
+                  <td className="table-cell">
+                    {line.quantity} {line.unitSnapshot || "pack"}
+                  </td>
                   <td className="table-cell">{money(line.lineTotal)}</td>
                 </tr>
               ))}

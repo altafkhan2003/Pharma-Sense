@@ -13,6 +13,12 @@ const catalogueFields = [
   ["baseUnit", "Base unit"],
   ["packageQuantity", "Base units per pack", 1],
   ["sellingPrice", "Selling price per pack (₹, GST inclusive)", 0, true],
+  [
+    "unitSellingPrice",
+    "Selling price per loose unit (₹, GST inclusive)",
+    0,
+    true,
+  ],
   ["gstRate", "Verified GST rate (%)", 0, true],
   ["minimumStock", "Minimum stock in packs", 0],
 ];
@@ -39,10 +45,16 @@ export function MedicineMaintenanceDialog({
     : batchFields.filter(([key]) => canAdjust || key !== "quantityOnHand");
   const [initial] = useState(() =>
     Object.fromEntries(
-      fields.map(([key]) => [key, editing ? String(medicine[key] ?? "") : ""]),
+      fields.map(([key]) => [
+        key,
+        editing && !(key === "sellingPrice" && medicine.catalogueOnly)
+          ? String(medicine[key] ?? "")
+          : "",
+      ]),
     ),
   );
   const [values, setValues] = useState(initial);
+  const [loose, setLoose] = useState(Boolean(medicine.looseSaleAllowed));
   const write = useWrite();
 
   function submit(event) {
@@ -54,8 +66,11 @@ export function MedicineMaintenanceDialog({
           unit: values.packageUnit,
           hsnCode: medicine.hsnCode,
           description: medicine.description,
-          looseSaleAllowed: Boolean(medicine.looseSaleAllowed),
-          unitSellingPrice: medicine.unitSellingPrice,
+          looseSaleAllowed: loose,
+          unitSellingPrice:
+            values.unitSellingPrice === ""
+              ? null
+              : Number(values.unitSellingPrice),
           packageQuantity:
             values.packageQuantity === ""
               ? null
@@ -92,7 +107,10 @@ export function MedicineMaintenanceDialog({
       title={title}
       close={close}
       busy={write.saving}
-      dirty={Object.keys(values).some((key) => values[key] !== initial[key])}
+      dirty={
+        loose !== Boolean(medicine.looseSaleAllowed) ||
+        Object.keys(values).some((key) => values[key] !== initial[key])
+      }
     >
       {({ requestClose }) => (
         <form className="dialog-panel max-w-2xl" onSubmit={submit}>
@@ -112,51 +130,65 @@ export function MedicineMaintenanceDialog({
               disabled={write.saving}
               className="grid min-w-0 gap-3 sm:grid-cols-2"
             >
-              {fields.map(([key, label, min, decimal]) =>
-                decimal ? (
-                  <DecimalField
-                    key={key}
-                    label={label}
-                    min={min}
-                    max={key === "gstRate" ? 100 : undefined}
-                    required={key === "sellingPrice"}
-                    value={values[key]}
-                    onValueChange={(value) =>
-                      setValues({ ...values, [key]: value })
-                    }
+              {editing && (
+                <label className="flex items-center gap-2 text-sm font-medium sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={loose}
+                    onChange={(event) => setLoose(event.target.checked)}
                   />
-                ) : (
-                  <label key={key} className="text-sm font-medium">
-                    {label}
-                    <input
-                      className="input mt-1"
-                      type={
-                        min !== undefined
-                          ? "number"
-                          : key === "expiryDate"
-                            ? "date"
-                            : "text"
-                      }
+                  Allow loose unit sales
+                </label>
+              )}
+              {fields
+                .filter(([key]) => key !== "unitSellingPrice" || loose)
+                .map(([key, label, min, decimal]) =>
+                  decimal ? (
+                    <DecimalField
+                      key={key}
+                      label={label}
                       min={min}
-                      step={min !== undefined ? 1 : undefined}
-                      required={!["brand", "category"].includes(key)}
-                      value={values[key]}
-                      onInput={
-                        key === "expiryDate"
-                          ? (event) =>
-                              setValues({
-                                ...values,
-                                [key]: event.currentTarget.value,
-                              })
-                          : undefined
+                      max={key === "gstRate" ? 100 : undefined}
+                      required={
+                        key === "sellingPrice" || key === "unitSellingPrice"
                       }
-                      onChange={(event) =>
-                        setValues({ ...values, [key]: event.target.value })
+                      value={values[key]}
+                      onValueChange={(value) =>
+                        setValues({ ...values, [key]: value })
                       }
                     />
-                  </label>
-                ),
-              )}
+                  ) : (
+                    <label key={key} className="text-sm font-medium">
+                      {label}
+                      <input
+                        className="input mt-1"
+                        type={
+                          min !== undefined
+                            ? "number"
+                            : key === "expiryDate"
+                              ? "date"
+                              : "text"
+                        }
+                        min={min}
+                        step={min !== undefined ? 1 : undefined}
+                        required={!["brand", "category"].includes(key)}
+                        value={values[key]}
+                        onInput={
+                          key === "expiryDate"
+                            ? (event) =>
+                                setValues({
+                                  ...values,
+                                  [key]: event.currentTarget.value,
+                                })
+                            : undefined
+                        }
+                        onChange={(event) =>
+                          setValues({ ...values, [key]: event.target.value })
+                        }
+                      />
+                    </label>
+                  ),
+                )}
             </fieldset>
             {write.error && (
               <p role="alert" className="api-error">

@@ -29,8 +29,8 @@ export function Landing() {
     <div className="public-shell">
       <header className="public-header">
         <AuthBrand subtitle />
-        <Link className="btn-secondary" to="/login">
-          Sign in
+        <Link className="btn-secondary" to="/register">
+          Register
         </Link>
       </header>
       <main className="public-content pb-8">
@@ -44,9 +44,9 @@ export function Landing() {
             <p className="mb-4 mt-3 max-w-xs">
               Manage stock, invoicing, purchase orders and expiry in one place.
             </p>
-            <Link className="btn-primary" to="/login">
+            <Link className="btn-primary" to="/register">
               <ArrowRight size={18} aria-hidden="true" />
-              Login to Dashboard
+              Register
             </Link>
           </div>
           <PharmacyArtwork />

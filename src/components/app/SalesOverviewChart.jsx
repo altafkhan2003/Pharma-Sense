@@ -9,9 +9,9 @@ import {
 } from "recharts";
 import { money } from "./PageLayout";
 
-export default function SalesOverviewChart({ data }) {
+export default function SalesOverviewChart({ data, label, currency }) {
   return (
-    <div className="mt-4 h-48 sm:h-60" aria-label="Weekly sales overview chart">
+    <div className="mt-4 h-48 sm:h-60" aria-label={`${label} chart`}>
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart
           data={data}
@@ -36,6 +36,7 @@ export default function SalesOverviewChart({ data }) {
             dataKey="day"
             axisLine={false}
             tickLine={false}
+            tickFormatter={(day) => day.slice(5)}
             tick={{ fill: "#506381", fontSize: 12 }}
           />
           <YAxis
@@ -43,12 +44,16 @@ export default function SalesOverviewChart({ data }) {
             tickLine={false}
             tick={{ fill: "#506381", fontSize: 12 }}
             tickFormatter={(value) =>
-              value >= 1000 ? `₹${Math.round(value / 100) / 10}k` : `₹${value}`
+              `${currency ? "₹" : ""}${value >= 1000 ? `${Math.round(value / 100) / 10}k` : value}`
             }
+            allowDecimals={currency}
             width={53}
           />
           <Tooltip
-            formatter={(value) => [money(value), "Sales"]}
+            formatter={(value) => [
+              currency ? money(value) : value.toLocaleString("en-IN"),
+              label,
+            ]}
             contentStyle={{
               borderRadius: "12px",
               borderColor: "#dce5f2",
@@ -61,12 +66,7 @@ export default function SalesOverviewChart({ data }) {
             dataKey="amount"
             stroke="var(--action-blue)"
             strokeWidth={3}
-            dot={{
-              r: 3,
-              strokeWidth: 1,
-              stroke: "#fff",
-              fill: "var(--action-blue)",
-            }}
+            dot={data.length <= 7}
             fill="url(#salesArea)"
           />
         </AreaChart>

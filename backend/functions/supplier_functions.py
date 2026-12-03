@@ -10,7 +10,7 @@ FIELDS = {
 }
 SUPPLIERS = """
     SELECT s.*, MAX(o.order_date) AS last_order_date,
-        COALESCE(SUM(CASE WHEN o.status != 'cancelled' THEN o.total_amount - o.amount_paid END),0) AS outstanding_amount,
+        COALESCE(SUM(CASE WHEN o.status = 'received' THEN MAX(o.total_amount - o.amount_paid, 0) END),0) AS outstanding_amount,
         COALESCE(SUM(CASE WHEN o.status != 'cancelled' AND strftime('%Y-%m',o.order_date) = strftime('%Y-%m','now','localtime')
                    THEN o.total_amount END),0) AS monthly_order_value,
         COUNT(CASE WHEN o.status NOT IN ('received','cancelled') THEN 1 END) AS pending_orders

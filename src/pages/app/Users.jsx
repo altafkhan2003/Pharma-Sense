@@ -8,6 +8,7 @@ import { Dialog, DialogHeading } from "../../components/app/Dialog";
 import { useApiPage } from "../../hooks/useApiData";
 import { useWrite } from "../../hooks/useWrite";
 import { apiRequest } from "../../services/api";
+import { VerificationCode } from "../../components/auth/VerificationCode";
 import { statusLabel } from "../../services/records";
 
 export function Users() {
@@ -155,6 +156,8 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
     password: "",
   }));
   const [dirty, setDirty] = useState(false);
+  const [challenge, setChallenge] = useState(null);
+  const [otp, setOtp] = useState("");
   const write = useWrite();
   const title = titles[mode];
   const editing = mode === "edit";
@@ -168,14 +171,37 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
     setForm((previous) => ({ ...previous, [key]: value }));
   }
 
-  function submit(event) {
-    event.preventDefault();
+  function submit(event, resend = false) {
+    event?.preventDefault();
     const { fullName, email, phone, status, permissions, password } = form;
     const profile = { fullName, email, phone };
     if (user?.role !== "owner") profile.permissions = permissions;
     let path = accountPath;
     let options;
-    if (creating) options = { method: "POST", body: { ...profile, password } };
+    if (creating && (!challenge || resend)) {
+      write.submit(
+        () =>
+          apiRequest(accountPath, {
+            method: "POST",
+            body: { ...profile, password },
+          }),
+        (result) => {
+          setChallenge({
+            ...result,
+            canResendAt: Date.now() + result.resendAfter * 1000,
+          });
+          setOtp("");
+        },
+      );
+      return;
+    }
+    if (creating) {
+      path += "/confirm";
+      options = {
+        method: "POST",
+        body: { challengeId: challenge.challengeId, otp },
+      };
+    }
     if (editing) options = { method: "PATCH", body: { ...profile, status } };
     if (removing) options = { method: "DELETE" };
     if (mode === "password") {
@@ -207,20 +233,40 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
           />
           <div className="dialog-body">
             <fieldset className="mt-4 space-y-4" disabled={write.saving}>
-              {(creating || editing) && (
+              {challenge && (
+                <VerificationCode
+                  email={form.email}
+                  otp={otp}
+                  onChange={setOtp}
+                  challenge={challenge}
+                  busy={write.saving}
+                  onResend={() => submit(null, true)}
+                  onEdit={() => {
+                    setChallenge(null);
+                    setOtp("");
+                    write.setError("");
+                  }}
+                />
+              )}
+              {!challenge && (creating || editing) && (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
                     {[
                       ["fullName", "Full name", "text", 120],
                       ["email", "Email address", "email", 254],
-                      ["phone", "Phone (optional)", "tel", 30],
+                      [
+                        "phone",
+                        creating ? "Phone" : "Phone (optional)",
+                        "tel",
+                        30,
+                      ],
                     ].map(([key, label, type, maxLength]) => (
                       <label className="text-sm font-medium" key={key}>
                         {label}
                         <input
                           className="input mt-1"
                           type={type}
-                          required={key !== "phone"}
+                          required={creating || key !== "phone"}
                           maxLength={maxLength}
                           value={form[key]}
                           onChange={(event) => update(key, event.target.value)}
@@ -284,7 +330,7 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
                   )}
                 </>
               )}
-              {(creating || mode === "password") && (
+              {!challenge && (creating || mode === "password") && (
                 <div>
                   <label
                     htmlFor={passwordId}
@@ -346,7 +392,9 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
               {write.saving
                 ? "Saving…"
                 : creating
-                  ? "Create staff account"
+                  ? challenge
+                    ? "Verify and create staff"
+                    : "Send verification code"
                   : editing
                     ? "Save changes"
                     : title}

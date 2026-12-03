@@ -11,8 +11,9 @@ from werkzeug.sansio.utils import host_is_trusted
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from functions import auth_functions
-from functions.errors import InvalidDataError, OwnerAlreadyExists
+from functions.errors import InvalidDataError
 import email_service
+from .verification import confirm_code, request_code, setup_complete
 from .common import (
     account_email, api_endpoint, auth_required, failure, get_json_object, make_access_token,
     password_hash, required_string, success,
@@ -52,17 +53,21 @@ def setup_owner():
     if not local_setup_request():
         return failure("LOCAL_SETUP_REQUIRED", "Open PharmaSense on the computer running it to create the administrator.", 403)
     if auth_functions.owner_exists():
-        return failure("SETUP_COMPLETE", "An administrator account already exists. Sign in to continue.", 409)
+        return setup_complete()
 
     data = get_json_object()
-    try:
-        auth_functions.create_user(
-            required_string(data, "fullName", "Name", 120),
-            account_email(data), password_hash(data, minimum=8), None, "owner",
-        )
-    except OwnerAlreadyExists as error:
-        return failure("SETUP_COMPLETE", str(error), 409)
-    return success({"setupRequired": False}, 201, "Administrator account created.")
+    return request_code("owner", 0, {
+        "full_name": required_string(data, "fullName", "Name", 120),
+        "email": account_email(data), "password_hash": password_hash(data, minimum=8), "phone": None,
+    })
+
+
+@bp.post("/setup/confirm")
+@api_endpoint
+def confirm_owner():
+    if not local_setup_request():
+        return failure("LOCAL_SETUP_REQUIRED", "Open PharmaSense on the computer running it to create the administrator.", 403)
+    return confirm_code("owner", 0, get_json_object())
 
 
 def _otp_digest(email, otp):

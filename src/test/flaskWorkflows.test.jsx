@@ -44,6 +44,13 @@ it("sends strip and sealed-container stock in the approved units, retaining inpu
   const priceLabel = "Selling price per pack (₹, GST inclusive)";
   const price = screen.getByRole("spinbutton", { name: priceLabel });
   change(price, "100");
+  expect(fireEvent.wheel(price, { deltaY: -100 })).toBe(true);
+  expect(price).toHaveValue(100);
+  price.focus();
+  expect(fireEvent.wheel(price, { deltaY: -100 })).toBe(false);
+  expect(price).toHaveValue(101);
+  expect(fireEvent.wheel(price, { deltaY: 100 })).toBe(false);
+  expect(price).toHaveValue(100);
   fireEvent.keyDown(price, { key: "ArrowUp" });
   expect(price).toHaveValue(101);
   fireEvent.click(
@@ -52,6 +59,10 @@ it("sends strip and sealed-container stock in the approved units, retaining inpu
   expect(price).toHaveValue(100);
   change(price, "11.25");
   expect(price).toBeValid();
+  fireEvent.wheel(price, { deltaY: -100 });
+  expect(price).toHaveValue(12.25);
+  fireEvent.wheel(price, { deltaY: 100 });
+  expect(price).toHaveValue(11.25);
   fireEvent.click(
     screen.getByRole("button", { name: `Increase ${priceLabel} by 1` }),
   );

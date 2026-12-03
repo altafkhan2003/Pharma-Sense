@@ -1,4 +1,4 @@
-import { useId, useRef } from "react";
+import { useEffect, useEffectEvent, useId, useRef } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 
 export function DecimalField({
@@ -19,6 +19,29 @@ export function DecimalField({
       100;
     onValueChange(String(Math.min(max ?? Infinity, Math.max(min, next))));
   }
+
+  const onWheel = useEffectEvent((event) => {
+    const field = input.current;
+    if (
+      field.ownerDocument.activeElement !== field ||
+      field.readOnly ||
+      field.matches(":disabled") ||
+      event.ctrlKey ||
+      event.deltaY === 0
+    ) {
+      return;
+    }
+    event.preventDefault();
+    move(event.deltaY < 0 ? 1 : -1);
+  });
+
+  useEffect(() => {
+    const field = input.current;
+    const handleWheel = (event) => onWheel(event);
+    // A non-passive listener can suppress the browser's native decimal step.
+    field.addEventListener("wheel", handleWheel, { passive: false });
+    return () => field.removeEventListener("wheel", handleWheel);
+  }, []);
 
   function onKeyDown(event) {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;

@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { Dialog, DialogHeading } from "../../components/app/Dialog";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Lock, Mail } from "lucide-react";
 import { AuthBrand } from "../../components/auth/AuthBrand";
 import { PharmacyArtwork } from "../../components/auth/PharmacyArtwork";
@@ -32,7 +32,6 @@ function Recovery({ close }) {
     setMessage("");
     try {
       const result = await requestPasswordResetOTP(email);
-      setStage("reset");
       setMessage(result.message || "Check your email for the 6-digit code.");
     } catch (requestError) {
       setError(errorText(requestError));
@@ -85,8 +84,7 @@ function Recovery({ close }) {
             ) : (
               <>
                 <p className="mt-2 text-sm leading-6 text-slate-600">
-                  We will send a 6-digit password reset code to your email
-                  address.
+                  Request a password reset code for your email address.
                 </p>
                 <form
                   onSubmit={stage === "request" ? sendCode : resetPassword}
@@ -100,11 +98,26 @@ function Recovery({ close }) {
                       maxLength={254}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      disabled={stage === "reset"}
+                      readOnly={stage === "reset"}
                       placeholder="Enter your account email"
                       className="input mt-1"
                     />
                   </label>
+                  {stage === "request" && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={busy}
+                      onClick={(event) => {
+                        if (event.currentTarget.form.reportValidity()) {
+                          setError("");
+                          setStage("reset");
+                        }
+                      }}
+                    >
+                      I have a code
+                    </button>
+                  )}
                   {stage === "reset" && (
                     <>
                       <label className="block text-sm font-medium text-slate-700">
@@ -242,11 +255,6 @@ export function Login({ embedded = false, embeddedError } = {}) {
     <div className="public-shell auth-layout">
       <header className="public-header">
         <AuthBrand subtitle />
-        {!embedded && (
-          <Link to="/" className="btn-secondary">
-            Back to landing
-          </Link>
-        )}
       </header>
       <main className="card auth-card">
         <div className="auth-art" aria-hidden="true">

@@ -27,20 +27,24 @@ def owner_exists(connection=None):
 
 def create_user(full_name, email, password_hash, phone, role="owner", permissions=None, creator=None):
     with transaction() as connection:
-        if role == "owner" and owner_exists(connection):
-            raise OwnerAlreadyExists("An administrator account already exists. Sign in to continue.")
-        check_email(connection, email)
-        try:
-            cursor = connection.execute("""
-                INSERT INTO users (full_name, email, password_hash, phone, role, permissions_json, created_by_user_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (full_name, email.lower(), password_hash, phone, role,
-                  None if permissions is None else json.dumps(permissions), creator))
-        except sqlite3.IntegrityError as error:
-            if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
-                raise
-            raise ConflictError("An account already exists for this email.") from error
-        return public_user(get_user_by_id(cursor.lastrowid))
+        return insert_user(connection, full_name, email, password_hash, phone, role, permissions, creator)
+
+
+def insert_user(connection, full_name, email, password_hash, phone, role, permissions=None, creator=None):
+    if role == "owner" and owner_exists(connection):
+        raise OwnerAlreadyExists("An administrator account already exists. Sign in to continue.")
+    check_email(connection, email)
+    try:
+        cursor = connection.execute("""
+            INSERT INTO users (full_name, email, password_hash, phone, role, permissions_json, created_by_user_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (full_name, email.lower(), password_hash, phone, role,
+              None if permissions is None else json.dumps(permissions), creator))
+    except sqlite3.IntegrityError as error:
+        if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+            raise
+        raise ConflictError("An account already exists for this email.") from error
+    return public_user(get_user_by_id(cursor.lastrowid))
 
 
 def check_email(connection, email, user_id=None):

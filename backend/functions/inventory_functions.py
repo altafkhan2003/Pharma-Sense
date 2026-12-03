@@ -4,7 +4,7 @@ import sqlite3
 from .write_operations import replayable_write
 from database.db import get_db_connection, transaction
 from .errors import ConflictError, InsufficientStockError, InvalidDataError, RecordNotFound
-from .records import date_bounds, day, dto, page, rows
+from .records import date_bounds, day, dto, page, rows, search_page
 
 MAX_STOCK = 2_147_483_647
 EXPIRY_SOON_DAYS = 30
@@ -18,32 +18,36 @@ CATALOGUE = {
     "looseSaleAllowed": "loose_sale_allowed", "unitSellingPrice": "unit_selling_price",
 }
 
+SELLABLE = """m.catalogue_only = 0 AND (COALESCE(stock.packs, 0) > 0 OR
+    (m.loose_sale_allowed AND m.unit_selling_price IS NOT NULL AND COALESCE(stock.units, 0) > 0))"""
+
 MEDICINES = f"""
     SELECT m.*, COALESCE(stock.packs, 0) AS quantity_on_hand,
-           CASE WHEN stock.packs > 0 AND stock.packs < m.minimum_stock THEN 1 ELSE 0 END AS is_low_stock,
+           CASE WHEN COALESCE(stock.packs, 0) < m.minimum_stock AND ({SELLABLE})
+                THEN 1 ELSE 0 END AS is_low_stock,
            CASE WHEN b.expiry_date BETWEEN date('now','localtime') AND date('now','localtime','+{EXPIRY_SOON_DAYS} days')
                   THEN 1 ELSE 0 END AS is_expiring_soon,
-           CASE WHEN COALESCE(stock.packs, 0) = 0 THEN 1 ELSE 0 END AS is_out_of_stock,
+           NOT ({SELLABLE}) AS is_out_of_stock,
            COALESCE(stock.units, 0) AS stock_in_base_units,
+           COALESCE(stock.units - stock.packs * COALESCE(NULLIF(m.package_quantity, 0), 1), 0) AS loose_quantity,
            b.batch_number, b.expiry_date,
-           CASE WHEN COALESCE(stock.packs, 0) = 0 AND b.expiry_date < date('now','localtime') THEN 'expired'
-                WHEN COALESCE(stock.packs, 0) = 0 THEN 'out_of_stock'
+           CASE WHEN NOT ({SELLABLE}) AND b.expiry_date < date('now','localtime') THEN 'expired'
+                WHEN NOT ({SELLABLE}) THEN 'out_of_stock'
                 WHEN stock.packs < m.minimum_stock THEN 'low_stock'
                 WHEN b.expiry_date <= date('now','localtime','+{EXPIRY_SOON_DAYS} days') THEN 'expiring_soon'
                 ELSE 'in_stock' END AS status
     FROM medicines AS m
     LEFT JOIN (
-        SELECT medicine_id,
-               SUM(CASE WHEN expiry_date >= date('now','localtime') THEN quantity_on_hand ELSE 0 END) AS packs,
-               SUM(CASE WHEN expiry_date >= date('now','localtime') THEN stock_in_base_units ELSE 0 END) AS units
-        FROM medicine_batches GROUP BY medicine_id
+        SELECT medicine_id, SUM(quantity_on_hand) AS packs, SUM(stock_in_base_units) AS units
+        FROM medicine_batches WHERE expiry_date >= date('now','localtime') GROUP BY medicine_id
     ) AS stock ON stock.medicine_id = m.id
     LEFT JOIN medicine_batches AS b ON b.id = (
         SELECT id FROM medicine_batches
-        WHERE medicine_id = m.id AND quantity_on_hand > 0
+        WHERE medicine_id = m.id AND stock_in_base_units > 0
         ORDER BY expiry_date < date('now','localtime'), expiry_date, id LIMIT 1
     )
 """
+
 
 def list_medicines(filters, number, size):
     status = filters.get("status", "all")
@@ -51,6 +55,7 @@ def list_medicines(filters, number, size):
         SELECT * FROM ({MEDICINES})
         WHERE (? OR is_active = 1) AND (? IS NULL OR category = ?)
           AND CASE ? WHEN 'all' THEN 1 WHEN 'out_of_stock' THEN is_out_of_stock
+                           WHEN 'in_stock' THEN NOT is_out_of_stock
                            WHEN 'low_stock' THEN is_low_stock WHEN 'expiring_soon' THEN is_expiring_soon
                            ELSE status = ? END
           AND (name LIKE ? OR brand LIKE ? OR sku LIKE ?)
@@ -66,27 +71,28 @@ def list_medicines(filters, number, size):
 def inventory_summary(connection):
     counts = connection.execute(f"""
         SELECT COUNT(*), COALESCE(SUM(is_low_stock), 0), COALESCE(SUM(is_expiring_soon), 0),
-               COALESCE(SUM(is_out_of_stock), 0)
+               COALESCE(SUM(is_out_of_stock), 0), COALESCE(SUM(NOT is_out_of_stock), 0)
         FROM ({MEDICINES}) WHERE is_active = 1
     """).fetchone()
-    return dict(zip(("totalMedicines", "lowStockCount", "expiringSoonCount", "outOfStockCount"), counts))
+    return dict(zip(("totalMedicines", "lowStockCount", "expiringSoonCount", "outOfStockCount", "inStockCount"), counts))
 
 
 def list_sale_catalogue(query, number, size):
-    text = f"%{query}%"
-    return page(get_db_connection(), f"""
-        SELECT id, name, sku, brand, unit, quantity_on_hand, selling_price, gst_rate, status FROM ({MEDICINES})
-        WHERE is_active = 1 AND quantity_on_hand > 0 AND (name LIKE ? OR brand LIKE ? OR sku LIKE ?)
-        ORDER BY name COLLATE NOCASE, id
-    """, (text, text, text), number, size)
+    source = f"""
+        SELECT id, name, sku, brand, unit, package_unit, package_quantity, base_unit, quantity_on_hand,
+               stock_in_base_units, loose_quantity, loose_sale_allowed, unit_selling_price,
+               selling_price, gst_rate, status, is_active, is_out_of_stock FROM ({MEDICINES})
+    """
+    return search_page(get_db_connection(), source,
+                       "is_active = 1 AND is_out_of_stock = 0 AND gst_rate BETWEEN 0 AND 100",
+                       ("name", "sku", "brand"), query, number, size)
 
 
 def list_order_catalogue(query, number, size):
-    text = f"%{query}%"
-    return page(get_db_connection(), """
-        SELECT id, name, sku, brand, unit FROM medicines WHERE is_active = 1 AND package_unit IS NOT NULL
-          AND (name LIKE ? OR brand LIKE ? OR sku LIKE ?) ORDER BY name COLLATE NOCASE, id
-    """, (text, text, text), number, size)
+    return search_page(get_db_connection(), """
+        SELECT id, name, sku, brand, unit, package_unit, is_active, catalogue_only FROM medicines
+    """, "is_active = 1 AND package_unit IS NOT NULL AND catalogue_only = 0",
+        ("name", "sku", "brand"), query, number, size)
 
 
 def get_medicine(medicine_id):
@@ -117,7 +123,7 @@ def insert_batch(connection, medicine, payload, user_id, *, opened_on=None):
     opening_day = opened_on.isoformat() if opened_on else day()
     opened_at = f"{opening_day} 00:00:00" if opened_on else None
     packs, units = payload["quantityOnHand"], payload["stockInBaseUnits"]
-    if packs and not medicine["package_unit"]:
+    if packs and (not medicine["package_unit"] or medicine["catalogue_only"]):
         raise InvalidDataError("Set the package unit before adding stock.")
     if packs and payload["expiryDate"] < opening_day:
         raise InvalidDataError("Opening stock cannot have an expired batch.")
@@ -212,10 +218,13 @@ def list_expiry_alerts(filters, number, size):
     days = filters.get("days")
     source = """
         SELECT b.id, b.id AS batch_id, m.id AS medicine_id, m.name AS medicine_name, m.brand,
-               b.batch_number, b.expiry_date, b.quantity_on_hand,
+               b.batch_number, b.expiry_date, b.quantity_on_hand, b.stock_in_base_units,
+               b.stock_in_base_units % COALESCE(NULLIF(m.package_quantity, 0), 1) AS loose_quantity,
+               m.package_unit, m.base_unit, supplier.name AS supplier_name,
                CAST(julianday(b.expiry_date) - julianday(date('now','localtime')) AS INTEGER) AS days_remaining
         FROM medicine_batches AS b JOIN medicines AS m ON m.id = b.medicine_id
-        WHERE m.is_active = 1 AND b.quantity_on_hand > 0 AND
+        LEFT JOIN suppliers supplier ON supplier.id = b.supplier_id
+        WHERE m.is_active = 1 AND b.stock_in_base_units > 0 AND
               (m.name LIKE ? OR m.brand LIKE ? OR b.batch_number LIKE ?)
     """
     flagged = f"""SELECT *, CASE WHEN days_remaining < 0 THEN 'expired'
@@ -247,7 +256,7 @@ def _create_stock_adjustment(connection, payload, user_id):
         raise RecordNotFound("Batch not found.")
     medicine = require_medicine(connection, batch["medicine_id"])
     size = pack_size(medicine)
-    if batch["stock_in_base_units"] != batch["quantity_on_hand"] * size:
+    if batch["stock_in_base_units"] // size != batch["quantity_on_hand"]:
         raise ConflictError("The batch has inconsistent pack and base-unit quantities.")
     if "quantityChangePacks" in payload:
         delta = payload["quantityChangePacks"] * size
@@ -258,10 +267,10 @@ def _create_stock_adjustment(connection, payload, user_id):
         raise InsufficientStockError("This adjustment would make stock negative.")
     if units > MAX_STOCK:
         raise InvalidDataError("The adjustment exceeds the maximum supported batch quantity.")
-    if delta > 0 and (batch["expiry_date"] < day() or not medicine["package_unit"]):
+    if delta > 0 and (batch["expiry_date"] < day() or not medicine["package_unit"] or medicine["catalogue_only"]):
         raise InvalidDataError("Adding stock requires an unexpired batch and a configured pack unit.")
-    if delta % size:
-        raise InvalidDataError("Adjustments must be in whole packs.")
+    if delta % size and not (medicine["loose_sale_allowed"] or batch["stock_in_base_units"] % size):
+        raise InvalidDataError("Base-unit adjustments require a medicine configured for loose sales or an opened batch.")
     connection.execute("""
         UPDATE medicine_batches SET stock_in_base_units = ?, quantity_on_hand = ?, updated_at = datetime('now')
         WHERE id = ?

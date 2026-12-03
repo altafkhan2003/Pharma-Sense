@@ -21,6 +21,8 @@ import { useCurrentUser } from "../../components/auth/Protected";
 import { useApiData } from "../../hooks/useApiData";
 import { useOperation } from "../../hooks/useOperation";
 import { useWrite } from "../../hooks/useWrite";
+import { PaymentDialog } from "../../components/app/PaymentDialog";
+import { apiRequest } from "../../services/api";
 import { can } from "../../services/permissions";
 import {
   displayDate,
@@ -36,6 +38,9 @@ export function OrderDetails() {
   const order = request.data;
   const status = order?.workflowStatus ?? order?.status;
   const user = useCurrentUser();
+  const [paying, setPaying] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const statusWrite = useWrite();
   const [receiving, setReceiving] = useState(false);
   const [feedback, setFeedback] = useState("");
   const canReceive =
@@ -43,6 +48,38 @@ export function OrderDetails() {
     order &&
     !["received", "cancelled"].includes(status) &&
     order.lines.some((line) => line.quantityRemaining > 0);
+
+  const canTransition =
+    canReceive &&
+    ["processing", "in_transit"].includes(status) &&
+    !order.lines.some((line) => line.quantityReceived > 0);
+  const due = order
+    ? Math.round((order.totalAmount - order.amountPaid) * 100) / 100
+    : 0;
+  const canPay =
+    can(user, "orders.view") &&
+    can(user, "suppliers.manage") &&
+    status === "received" &&
+    due > 0;
+
+  function transition(nextStatus) {
+    statusWrite.submit(
+      () =>
+        apiRequest(`${path}/status`, {
+          method: "PATCH",
+          body: { status: nextStatus },
+        }),
+      () => {
+        setCancelling(false);
+        setFeedback(
+          nextStatus === "cancelled"
+            ? "Purchase order cancelled."
+            : "Purchase order marked In Transit.",
+        );
+        request.refresh();
+      },
+    );
+  }
 
   return (
     <Layout>
@@ -54,6 +91,29 @@ export function OrderDetails() {
             <Link className="btn-secondary" to="/orders">
               <ArrowLeft size={18} aria-hidden="true" /> Back to orders
             </Link>
+            {canTransition && status === "processing" && (
+              <button
+                className="btn-secondary"
+                disabled={statusWrite.saving}
+                onClick={() => transition("in_transit")}
+              >
+                Mark In Transit
+              </button>
+            )}
+            {canTransition && (
+              <button
+                className="btn-secondary"
+                disabled={statusWrite.saving}
+                onClick={() => setCancelling(true)}
+              >
+                Cancel order
+              </button>
+            )}
+            {canPay && (
+              <button className="btn-primary" onClick={() => setPaying(true)}>
+                Record supplier payment
+              </button>
+            )}
             {canReceive && (
               <button
                 className="btn-primary"
@@ -69,6 +129,62 @@ export function OrderDetails() {
         <p role="status" className="mb-4 text-sm text-brand-700">
           {feedback}
         </p>
+      )}
+      {statusWrite.error && !cancelling && (
+        <p role="alert" className="api-error">
+          {statusWrite.error}
+        </p>
+      )}
+      {paying && canPay && (
+        <PaymentDialog
+          title="Record supplier payment"
+          path={`${path}/payment`}
+          amount={due}
+          close={() => setPaying(false)}
+          onSaved={() => {
+            setPaying(false);
+            setFeedback("Supplier payment recorded.");
+            request.refresh();
+          }}
+        />
+      )}
+      {cancelling && canTransition && (
+        <Dialog
+          title="Cancel purchase order?"
+          close={() => setCancelling(false)}
+          busy={statusWrite.saving}
+        >
+          {({ requestClose }) => (
+            <section className="dialog-panel max-w-md">
+              <DialogHeading
+                title="Cancel purchase order?"
+                onClose={requestClose}
+                description={order.orderNumber}
+              />
+              {statusWrite.error && (
+                <p role="alert" className="api-error m-4">
+                  {statusWrite.error}
+                </p>
+              )}
+              <div className="dialog-actions">
+                <button
+                  className="btn-secondary"
+                  disabled={statusWrite.saving}
+                  onClick={requestClose}
+                >
+                  Keep order
+                </button>
+                <button
+                  className="btn-primary"
+                  disabled={statusWrite.saving}
+                  onClick={() => transition("cancelled")}
+                >
+                  Cancel order
+                </button>
+              </div>
+            </section>
+          )}
+        </Dialog>
       )}
       {!path && (
         <p role="alert" className="api-error">
@@ -103,6 +219,18 @@ export function OrderDetails() {
                 ["Supplier", order.supplierName],
                 ["Expected delivery", displayDate(order.expectedDeliveryDate)],
                 ["Total amount", money(order.totalAmount)],
+                ...(status === "received"
+                  ? [["Supplier balance due", money(due)]]
+                  : []),
+                ...(order.supplierPaymentMethod
+                  ? [
+                      ["Payment method", order.supplierPaymentMethod],
+                      [
+                        "Payment recorded",
+                        `${order.supplierPaidAt} · ${order.supplierPaidBy || "—"}`,
+                      ],
+                    ]
+                  : []),
                 [
                   "Remaining packs",
                   order.lines.reduce(

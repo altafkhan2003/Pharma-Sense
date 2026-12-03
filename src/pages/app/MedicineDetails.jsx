@@ -1,3 +1,4 @@
+import { stockQuantity } from "../../services/records";
 import { useState } from "react";
 import { ArrowLeft, Boxes } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -106,12 +107,7 @@ export function MedicineDetails() {
               ["Brand", medicine.brand || "—"],
               ["SKU", medicine.sku],
               ["Category", medicine.category || "—"],
-              [
-                "Available stock",
-                medicine.stockQty == null
-                  ? "—"
-                  : `${medicine.stockQty.toLocaleString("en-IN")} ${medicine.unit}`,
-              ],
+              ["Available stock", stockQuantity(medicine)],
               ["Type", medicine.dosageForm || medicine.unit],
               ["Package quantity", medicine.packageQuantity ?? "—"],
               ["Selling price per pack", money(medicine.price)],
@@ -147,8 +143,11 @@ export function MedicineDetails() {
                   <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 tabular-nums">
                     <strong>{batch.batchNumber}</strong>
                     <span>
-                      {batch.quantityOnHand} packs · {batch.stockInBaseUnits}{" "}
-                      {medicine.baseUnit || medicine.unit}
+                      {stockQuantity({
+                        ...medicine,
+                        ...batch,
+                        looseQuantity: undefined,
+                      })}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">

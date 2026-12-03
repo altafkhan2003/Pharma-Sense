@@ -3,9 +3,9 @@ from datetime import date, timedelta
 
 from database.db import get_db_connection
 from .inventory_functions import inventory_summary, list_expiry_alerts, list_medicines
-from .order_functions import list_purchase_orders
-from .records import amount, date_bounds
-from .sales_functions import list_sales
+from .order_functions import ORDERS, list_purchase_orders
+from .records import amount, date_bounds, page
+from .sales_functions import filtered_invoices, list_sales
 
 
 def get_dashboard_summary(filters, permissions):
@@ -40,9 +40,94 @@ def get_dashboard_summary(filters, permissions):
     return {**result, "salesTotal": float(amount(sales_total)), "weeklySales": weekly_sales}
 
 
-def get_report(report_type, filters, page, page_size):
+def get_report(report_type, filters, page_number, page_size, detail=False):
     fetch = {
         "inventory": list_medicines, "expiry": list_expiry_alerts,
-        "orders": list_purchase_orders, "sales": list_sales,
+        "orders": list_purchase_orders, "sales": list_sales, "credit": credit_report,
     }[report_type]
-    return fetch(filters, page, page_size)
+    if detail:
+        fetch = {"inventory": stock_report, "orders": purchase_line_report, "sales": sales_line_report}.get(report_type, fetch)
+    return fetch(filters, page_number, page_size)
+
+
+def dashboard_chart(days, metric, permissions):
+    sources = {
+        "sales": ("sales.view", "sales", "sale_date", "SUM(total_amount)"),
+        "invoices": ("sales.view", "sales", "sale_date", "COUNT(*)"),
+        "movements": ("inventory.view", "stock_movements", "created_at", "COUNT(*)"),
+    }
+    permission, table, date_field, aggregate = sources[metric]
+    if permission not in permissions:
+        return None
+    today = date.today()
+    start = today - timedelta(days=days - 1)
+    counts = dict(get_db_connection().execute(f"""
+        SELECT date({date_field}), {aggregate} FROM {table}
+        WHERE date({date_field}) BETWEEN ? AND ? GROUP BY date({date_field})
+    """, (start.isoformat(), today.isoformat())))
+    return [{"day": when.isoformat(), "amount": float(amount(counts.get(when.isoformat(), 0)))}
+            for when in (start + timedelta(days=offset) for offset in range(days))]
+
+
+def stock_report(filters, number, size):
+    return page(get_db_connection(), """
+        SELECT m.id AS medicine_id, m.name AS medicine_name, m.sku, m.category,
+            supplier.name AS supplier_name, b.batch_number, b.expiry_date,
+            COALESCE(b.quantity_on_hand, 0) AS quantity_on_hand,
+            COALESCE(b.stock_in_base_units, 0) AS stock_in_base_units,
+            COALESCE(b.stock_in_base_units % COALESCE(NULLIF(m.package_quantity, 0), 1), 0) AS loose_quantity,
+            m.package_unit, m.base_unit
+        FROM medicines m LEFT JOIN medicine_batches b ON b.medicine_id = m.id
+        LEFT JOIN suppliers supplier ON supplier.id = b.supplier_id
+        WHERE (:includeInactive OR m.is_active = 1)
+            AND (:category IS NULL OR lower(m.category) = lower(:category))
+            AND (:supplier = '' OR instr(lower(supplier.name), lower(:supplier)))
+            AND (:q = '' OR instr(lower(m.name), lower(:q)) OR instr(lower(m.sku), lower(:q))
+                 OR instr(lower(b.batch_number), lower(:q)))
+            AND (:inStock IS NULL OR
+                (COALESCE(b.expiry_date >= date('now','localtime') AND b.stock_in_base_units > 0, 0)) = :inStock)
+        ORDER BY m.name COLLATE NOCASE, m.id, b.expiry_date, b.id
+    """, filters, number, size)
+
+
+def sales_line_report(filters, number, size):
+    invoices, args = filtered_invoices(filters)
+    return page(get_db_connection(), f"""
+        SELECT invoice.id AS sale_id, invoice.invoice_number, invoice.sale_date, invoice.customer_name,
+            line.medicine_name_snapshot AS medicine_name, line.quantity, line.unit_snapshot,
+            line.line_total, invoice.payment_method, invoice.settlement_method, invoice.payment_status
+        FROM ({invoices}) invoice JOIN sale_items line ON line.sale_id = invoice.id
+        WHERE (:medicineId IS NULL OR line.medicine_id = :medicineId)
+            AND (:medicine = '' OR instr(lower(line.medicine_name_snapshot), lower(:medicine))
+                 OR instr(lower(line.sku_snapshot), lower(:medicine)))
+        ORDER BY invoice.id DESC, line.id
+    """, args, number, size)
+
+
+def credit_report(filters, number, size):
+    invoices, args = filtered_invoices(filters)
+    return page(get_db_connection(), f"""
+        SELECT id, invoice_number, sale_date, customer_name, customer_phone,
+            ROUND(total_amount - amount_paid, 2) AS amount_due
+        FROM ({invoices}) WHERE lower(payment_method) = 'credit'
+          AND lower(payment_status) IN ('pending', 'partial') AND total_amount > amount_paid
+        ORDER BY id DESC
+    """, args, number, size)
+
+
+def purchase_line_report(filters, number, size):
+    start, end = date_bounds(filters)
+    return page(get_db_connection(), f"""
+        SELECT o.order_number, o.order_date, o.supplier_name, m.name AS medicine_name,
+            line.quantity_ordered, line.quantity_received, m.package_unit, line.unit_cost,
+            line.line_total, o.status, o.display_status
+        FROM ({ORDERS}) o JOIN purchase_order_items line ON line.purchase_order_id = o.id
+        JOIN medicines m ON m.id = line.medicine_id
+        WHERE (:q = '' OR instr(lower(o.order_number), lower(:q))
+            OR instr(lower(o.supplier_name), lower(:q)) OR instr(lower(m.name), lower(:q)))
+            AND (:status = 'all' OR :status IN (o.status, o.display_status))
+            AND (:supplierId IS NULL OR o.supplier_id = :supplierId)
+            AND (:supplier = '' OR instr(lower(o.supplier_name), lower(:supplier)))
+            AND (:start IS NULL OR o.order_date >= :start) AND (:end IS NULL OR o.order_date <= :end)
+        ORDER BY o.id DESC, line.id
+    """, {**filters, "start": start, "end": end}, number, size)

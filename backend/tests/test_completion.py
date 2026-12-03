@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -52,15 +53,22 @@ class CompletionTests(unittest.TestCase):
         return result["accessToken"] if status == 200 else result
 
     def staff(self, permissions):
-        return self.request("POST", "/users", {
-            "fullName": "Staff", "email": STAFF, "password": PASSWORD, "permissions": permissions,
-        }, 201)
+        with patch("email_service.send_otp") as send:
+            challenge = self.request("POST", "/users", {
+                "fullName": "Staff", "email": STAFF, "password": PASSWORD,
+                "phone": "5550100", "permissions": permissions,
+            }, 202)
+        self.login(STAFF, status=401)
+        body = {"challengeId": challenge["challengeId"], "otp": send.call_args.args[1]}
+        user = self.request("POST", "/users/confirm", body, 201)
+        self.request("POST", "/users/confirm", body, 400)
+        return user
 
-    def medicine(self, sku="MED-1", quantity=0, gst=12):
+    def medicine(self, sku="MED-1", quantity=0, gst=12, **extras):
         return self.request("POST", "/medicines", {
             "name": f"Fixture {sku}", "sku": sku, "unit": "strip", "packageUnit": "strip",
             "baseUnit": "tablet", "packageQuantity": 10, "sellingPrice": 112, "gstRate": gst,
-            "minimumStock": 4,
+            "minimumStock": 4, **extras,
             "initialBatch": {
                 "batchNumber": "OPEN", "expiryDate": self.expiry, "quantityOnHand": quantity,
                 "stockInBaseUnits": quantity * 10,
@@ -131,7 +139,7 @@ class CompletionTests(unittest.TestCase):
     def test_password_reset_disable_reactivation_and_last_owner(self):
         staff = self.staff(["sales.create"])
         self.request("POST", "/users", {
-            "fullName": "Duplicate", "email": STAFF.upper(), "password": PASSWORD,
+            "fullName": "Duplicate", "email": STAFF.upper(), "password": PASSWORD, "phone": "5550100",
         }, 409)
         self.request("POST", f"/users/{staff['id']}/password", {"password": "12345"}, 422)
         old_token = self.login(STAFF)
@@ -364,6 +372,76 @@ class CompletionTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/reports/sales?status=paid&paymentMethod=Cash&q=Receipt")["summary"]["totalAmount"], 112)
         self.assertEqual(self.request("GET", "/reports/sales?status=paid&paymentMethod=UPI")["total"], 0)
 
+    def test_loose_credit_sale_reports_and_receipt_into_opened_batch(self):
+        medicine_id = self.medicine(looseSaleAllowed=True, unitSellingPrice=11.20)
+        order = self.order(medicine_id)
+        order_id = order["id"]
+        self.assertEqual(self.request("GET", f"/orders/catalogue/{medicine_id}/purchase-cost")["unitCost"], 75)
+        self.assertEqual(self.request("PATCH", f"/orders/{order_id}/status", {"status": "in_transit"})["workflowStatus"], "in_transit")
+        receive = f"/orders/{order_id}/receive"
+        self.request("POST", receive, {"items": [self.receipt_line(order, quantity=1)]}, key="first-receipt")
+        self.request("PATCH", f"/orders/{order_id}/status", {"status": "cancelled"}, 409)
+        body = {"paymentMethod": "Credit", "items": [{"medicineId": medicine_id, "quantity": 2, "quantityMode": "loose"}]}
+        self.request("POST", "/sales", body, 422, key="missing-contact")
+        body.update(customerName="Loose Customer", customerPhone="5550134")
+        invoice = self.request("POST", "/sales", body, 201, key="loose-credit-sale")
+        self.assertEqual((invoice["totalAmount"], invoice["lines"][0]["unitSnapshot"]), (22.4, "tablet"))
+        batch = next(b for b in self.batches(medicine_id) if b["batchNumber"] == "DELIVERY")
+        self.assertEqual((batch["quantityOnHand"], batch["stockInBaseUnits"]), (0, 8))
+        self.assertEqual(self.request("GET", "/dashboard/summary?days=30&metric=invoices")["chart"][-1]["amount"], 1)
+        self.assertEqual(self.request("GET", "/dashboard/summary")["inStockCount"], 1)
+        self.assertEqual(self.request("GET", "/expiry")["items"][0]["looseQuantity"], 8)
+        self.assertEqual(self.request("GET", "/reports/inventory?detail=true&supplier=Fixture&inStock=true")["items"][0]["looseQuantity"], 8)
+        self.assertEqual(self.request("GET", "/reports/credit?customer=Loose")["items"][0]["amountDue"], 22.4)
+        query = "/reports/sales?detail=true&medicine=MED-1&minAmount=22&maxAmount=23&pageSize=1"
+        self.assertEqual(self.request("GET", query)["items"][0]["quantity"], 2)
+        self.request("POST", "/sales", {"items": [{"medicineId": medicine_id, "quantity": 1}]}, 409, key="no-full-packs")
+        self.request("POST", "/sales", {"items": [{"medicineId": medicine_id, "quantity": 9, "quantityMode": "loose"}]}, 409,
+                     key="insufficient-loose")
+        settlement = f"/sales/{invoice['id']}/settlement"
+        staff = self.staff(["sales.view", "orders.view"])
+        token = self.login(staff["email"])
+        self.request("POST", settlement, {"method": "UPI"}, 403, key="restricted-settlement", token=token)
+        paid = self.request("POST", settlement, {"method": "UPI"}, key="settle-credit")
+        self.assertEqual((paid["paymentMethod"], paid["paymentStatus"], paid["settlementMethod"]), ("Credit", "paid", "UPI"))
+        self.assertEqual(self.request("POST", settlement, {"method": "UPI"}, key="settle-credit"), paid)
+        self.request("POST", settlement, {"method": "Cash"}, 409, key="duplicate-payment")
+        self.assertEqual(self.request("GET", "/reports/credit")["total"], 0)
+        self.assertEqual(self.request("GET", "/sales?paymentMethod=UPI&customer=Loose")["total"], 1)
+        self.assertEqual(self.batches(medicine_id)[-1]["stockInBaseUnits"], 8)
+
+        payment = f"/orders/{order_id}/payment"
+        self.request("POST", payment, {"method": "Card"}, 409, key="before-receipt")
+        self.request("POST", receive, {"items": [self.receipt_line(order, quantity=5)]}, key="rest-of-receipt")
+        self.assertEqual(self.batches(medicine_id)[-1]["stockInBaseUnits"], 58)
+        self.assertEqual(self.request("GET", "/suppliers")["summary"]["payable"], 450)
+        self.request("POST", payment, {"method": "Card"}, 403, key="restricted-payment", token=token)
+        paid_order = self.request("POST", payment, {"method": "Card"}, key="paid-supplier")
+        self.assertEqual((paid_order["supplierPaymentAmount"], paid_order["supplierPaidByUserId"]), (450, self.owner_id))
+        self.assertEqual(self.request("POST", payment, {"method": "Card"}, key="paid-supplier"), paid_order)
+        self.request("POST", payment, {"method": "Cash"}, 409, key="duplicate-supplier")
+        self.assertEqual(self.request("GET", "/suppliers")["summary"]["payable"], 0)
+        self.assertEqual(self.request("GET", "/reports/orders?detail=true&supplier=Fixture")["items"][0]["quantityReceived"], 6)
+
+    def test_catalogue_ranking_and_zero_purchase_cost(self):
+        exact = self.medicine("ONE", quantity=1, name="Test")
+        prefix = self.medicine("TWO", quantity=1, name="Test Plus")
+        partial = self.medicine("THREE", quantity=1, name="A Test")
+        for path in ("/sales/catalogue", "/orders/catalogue"):
+            for page, expected in enumerate((exact, prefix, partial), start=1):
+                row = self.request("GET", f"{path}?q=Test&pageSize=1&page={page}")["items"][0]
+                self.assertEqual(row["id"], expected)
+        self.assertEqual([row["id"] for row in self.request("GET", "/search?q=Test")["items"]], [exact, prefix, partial])
+        path = f"/orders/catalogue/{exact}/purchase-cost"
+        self.assertIsNone(self.request("GET", path)["unitCost"])
+        supplier = self.request("POST", "/suppliers", {"name": "Zero cost supplier"}, 201)
+        order = self.request("POST", "/orders", {"supplierId": supplier["id"], "expectedDeliveryDate": self.expiry,
+            "items": [{"medicineId": exact, "quantity": 1, "unitCost": 0}]}, 201)
+        self.assertEqual(self.request("GET", path)["unitCost"], 0)
+        self.request("PATCH", f"/orders/{order['id']}/status", {"status": "cancelled"})
+        self.assertIsNone(self.request("GET", path)["unitCost"])
+
+
 
 class MigrationTests(unittest.TestCase):
     def test_preserves_legacy_records_and_opt_in_demo_accounts(self):
@@ -387,6 +465,21 @@ class MigrationTests(unittest.TestCase):
                     INSERT INTO stock_movements (medicine_batch_id, movement_type, quantity_change, performed_by_user_id)
                     VALUES (33, 'opening', 3, 17)
                 """)
+                connection.execute("""
+                    INSERT INTO sales (id, invoice_number, sale_date, payment_method, payment_status,
+                        subtotal, total_amount, created_by_user_id)
+                    VALUES (41, 'LEGACY-INV', '2025-01-01', 'Credit', 'pending', 6, 6, 17)
+                """)
+                connection.execute("""
+                    INSERT INTO sale_items (sale_id, medicine_id, medicine_batch_id, medicine_name_snapshot,
+                        batch_number_snapshot, quantity, unit_price, line_total)
+                    VALUES (41, 32, 33, 'Legacy', 'PREVIOUS', 1, 6, 6)
+                """)
+                connection.execute("INSERT INTO suppliers (id, supplier_code, name) VALUES (29, 'OLD', 'Old Supplier')")
+                connection.execute("""
+                    INSERT INTO purchase_orders (id, order_number, supplier_id, order_date, status, total_amount)
+                    VALUES (23, 'OLD-PO', 29, '2025-01-01', 'received', 12)
+                """)
             app = create_app({"TESTING": True, "DATABASE": str(path), "SECRET_KEY": "migration-test"})
             self.assertEqual(app.test_client().get("/api/health").status_code, 503)
             migrate(path)
@@ -403,5 +496,12 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual(connection.execute(
                     "SELECT quantity_change, performed_by_user_id FROM stock_movements"
                 ).fetchone(), (3, 17))
+                self.assertEqual(connection.execute(
+                    "SELECT quantity, unit_snapshot, quantity_mode FROM sale_items WHERE sale_id=41"
+                ).fetchone(), (1, "strip", "pack"))
+                self.assertEqual(connection.execute(
+                    "SELECT order_number, total_amount FROM purchase_orders WHERE id=23"
+                ).fetchone(), ("OLD-PO", 12))
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
             session = app.test_client().post("/api/auth/login", json={"email": "altaf@example.test", "password": PASSWORD})
             self.assertEqual(session.get_json()["data"]["user"]["permissions"], list(PERMISSIONS))

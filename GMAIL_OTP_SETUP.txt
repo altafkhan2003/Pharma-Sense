@@ -1,49 +1,30 @@
-PHARMASENSE - GMAIL PASSWORD RESET OTP PATCH
+PHARMASENSE EMAIL VERIFICATION
 
-SCOPE
-- Adds Gmail SMTP delivery for the Forgot Password flow.
-- Leaves the existing login behavior unchanged.
-- Keeps public registration blocked; accounts remain administrator-provisioned.
-- Uses SQLite to store a keyed OTP hash, not the plaintext OTP.
-- OTP expires after 5 minutes, allows at most 5 attempts, and has a 60-second resend cooldown.
-- No additional Python package is required; SMTP and email handling use Python's standard library.
+Configure Gmail before registering the first administrator, adding staff from
+Users, or demonstrating password recovery.
 
-APPLY THE PATCH
-1. Extract this ZIP directly into the existing Pharma Main project folder.
-2. Allow the changed files to be overwritten.
-3. Copy backend/.env.example to backend/.env.
-4. Open backend/.env and fill in the values below.
+1. Copy backend/.env.example to backend/.env.
+2. Set PHARMASENSE_GMAIL_USERNAME to the sender account.
+3. Set PHARMASENSE_GMAIL_APP_PASSWORD to that account's Google App Password.
+   Google account instructions: https://support.google.com/mail/answer/185833
+4. Set PHARMASENSE_SECRET_KEY to a long random value and keep it stable across
+   restarts. Generate one with Python:
+     python -c "import secrets; print(secrets.token_urlsafe(48))"
+5. Restart Flask after editing backend/.env. Keep the file out of Git.
 
-GMAIL CONFIGURATION
-- PHARMASENSE_GMAIL_USERNAME: the Gmail account that sends OTP emails.
-- PHARMASENSE_GMAIL_APP_PASSWORD: a Google App Password for that sender account, not its normal Gmail password.
-- PHARMASENSE_SECRET_KEY: a long, random, stable secret. Generate one with:
-    .\backend\.venv-win\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
-- App Passwords require 2-Step Verification on the Google account. See:
-  https://support.google.com/mail/answer/185833
+PharmaSense sends mail through smtp.gmail.com:587 over STARTTLS. The recipient
+can use any email provider. Codes expire after 5 minutes, with a 60-second
+resend cooldown and up to 5 attempts. If initial registration or staff
+verification mail fails, the form stays on the account details step. The API
+log shows the delivery error. Check the sending account's settings, then retry.
 
-DATABASE MIGRATION (PowerShell from the project root)
-    $env:PHARMASENSE_DATABASE = Join-Path $env:LOCALAPPDATA "PharmaSense\pharmasense.sqlite3"
-    .\backend\.venv-win\Scripts\python.exe .\backend\manage.py migrate --database "$env:PHARMASENSE_DATABASE"
+First launch: open PharmaSense on the computer running Flask, choose Register,
+enter your details, and confirm the code from the recipient inbox. Sign in
+after verification.
 
-DEMO ACCOUNT
-The recipient email must already belong to an active PharmaSense user. If the Gmail inbox you will demonstrate with is not already an account, provision it once as an administrator (replace the sample values):
-    .\backend\.venv-win\Scripts\python.exe .\backend\manage.py provision --database "$env:PHARMASENSE_DATABASE" --name "OTP Demo User" --email "YOUR_GMAIL@gmail.com" --role staff
+New staff: sign in as the owner, open Users, enter staff details including
+phone and permissions, and confirm the code from the staff member's inbox.
 
-RUN
-Start the backend and frontend as usual. After changing backend/.env, restart the backend.
-1. Open Login -> Forgot Password.
-2. Enter the email address of an active PharmaSense account.
-3. Click Send Gmail OTP and check that Gmail inbox (also check Spam).
-4. Enter the 6-digit OTP and a new password of at least 8 characters.
-5. Sign in with the new password.
-
-TESTS
-From the backend folder:
-    .\.venv-win\Scripts\python.exe -m unittest discover -s tests -v
-
-SECURITY
-- Never commit backend/.env or share the App Password.
-- The OTP is emailed through smtp.gmail.com:587 using STARTTLS.
-- If Gmail delivery fails, the API logs the SMTP failure in the backend terminal and removes the OTP record.
-- Gmail is the sending provider; the recipient address is not restricted to @gmail.com, but the recipient must match an active PharmaSense account.
+Password recovery: choose Forgot Password, send a reset code, then select
+I have a code. Both known and unknown addresses receive the same on-screen
+request message. For an active account, check the inbox and Spam folder.

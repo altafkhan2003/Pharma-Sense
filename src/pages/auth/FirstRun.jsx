@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { Lock, Mail, User } from "lucide-react";
-import { Outlet, useNavigate } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { AuthBrand } from "../../components/auth/AuthBrand";
 import { Field } from "../../components/auth/Field";
-import { errorText } from "../../services/api";
-import { createAdministrator, setupStatus } from "../../services/auth";
+import { accessToken, errorText } from "../../services/api";
+import {
+  confirmAdministrator,
+  requestAdministratorCode,
+  setupStatus,
+} from "../../services/auth";
+
+import { VerificationCode } from "../../components/auth/VerificationCode";
 
 export function FirstRun() {
-  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [status, setStatus] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -24,11 +30,24 @@ export function FirstRun() {
     return () => controller.abort();
   }, [attempt]);
 
-  if (status?.setupRequired === false) return <Outlet />;
+  if (status?.setupRequired === false) {
+    if (accessToken()) return <Navigate to="/dashboard" replace />;
+    return pathname === "/login" ? (
+      <Outlet />
+    ) : (
+      <Navigate
+        to="/login"
+        replace
+        state={{ setupMessage: status.setupMessage }}
+      />
+    );
+  }
+  if (status?.setupRequired && pathname === "/") return <Outlet />;
+  if (status?.setupRequired && pathname === "/login")
+    return <Navigate to="/" replace />;
 
   function finish(setupMessage) {
-    setStatus({ setupRequired: false });
-    navigate("/login", { replace: true, state: { setupMessage } });
+    setStatus({ setupRequired: false, setupMessage });
   }
 
   return (
@@ -79,11 +98,13 @@ function AdministratorForm({ finish }) {
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState("");
+  const [challenge, setChallenge] = useState(null);
+  const [otp, setOtp] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const inFlight = useRef(false);
 
-  async function submit(event) {
-    event.preventDefault();
+  async function submit(event, resend = false) {
+    event?.preventDefault();
     if (inFlight.current) return;
     if (password !== confirmation) {
       setError("The passwords do not match.");
@@ -93,8 +114,21 @@ function AdministratorForm({ finish }) {
     setSubmitting(true);
     setError("");
     try {
-      await createAdministrator({ fullName, email, password });
-      finish("Administrator account created. Sign in to continue.");
+      if (!challenge || resend) {
+        const result = await requestAdministratorCode({
+          fullName,
+          email,
+          password,
+        });
+        setChallenge({
+          ...result,
+          canResendAt: Date.now() + result.resendAfter * 1000,
+        });
+        setOtp("");
+      } else {
+        await confirmAdministrator(challenge.challengeId, otp);
+        finish("Administrator account created. Sign in to continue.");
+      }
     } catch (requestError) {
       if (requestError.code === "SETUP_COMPLETE") {
         finish(requestError.message);
@@ -115,53 +149,75 @@ function AdministratorForm({ finish }) {
         characters.
       </p>
       <form className="mt-5 space-y-4" onSubmit={submit}>
-        <Field
-          icon={User}
-          name="fullName"
-          placeholder="Full name"
-          autoComplete="name"
-          maxLength={120}
-          value={fullName}
-          onChange={(event) => setFullName(event.target.value)}
-        />
-        <Field
-          icon={Mail}
-          name="email"
-          placeholder="Email"
-          type="email"
-          maxLength={254}
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-        <Field
-          icon={Lock}
-          name="password"
-          placeholder="Password"
-          type="password"
-          autoComplete="new-password"
-          minLength={8}
-          maxLength={256}
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-        <Field
-          icon={Lock}
-          name="confirmation"
-          placeholder="Confirm password"
-          type="password"
-          autoComplete="new-password"
-          minLength={8}
-          maxLength={256}
-          value={confirmation}
-          onChange={(event) => setConfirmation(event.target.value)}
-        />
+        {challenge ? (
+          <VerificationCode
+            email={email}
+            otp={otp}
+            onChange={setOtp}
+            challenge={challenge}
+            busy={submitting}
+            onResend={() => submit(null, true)}
+            onEdit={() => {
+              setChallenge(null);
+              setOtp("");
+              setError("");
+            }}
+          />
+        ) : (
+          <fieldset className="space-y-4" disabled={submitting}>
+            <Field
+              icon={User}
+              name="fullName"
+              placeholder="Full name"
+              autoComplete="name"
+              maxLength={120}
+              value={fullName}
+              onChange={(event) => setFullName(event.target.value)}
+            />
+            <Field
+              icon={Mail}
+              name="email"
+              placeholder="Email"
+              type="email"
+              maxLength={254}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+            <Field
+              icon={Lock}
+              name="password"
+              placeholder="Password"
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              maxLength={256}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            <Field
+              icon={Lock}
+              name="confirmation"
+              placeholder="Confirm password"
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              maxLength={256}
+              value={confirmation}
+              onChange={(event) => setConfirmation(event.target.value)}
+            />
+          </fieldset>
+        )}
         {error && (
           <p role="alert" className="api-error">
             {error}
           </p>
         )}
         <button disabled={submitting} className="btn-primary w-full">
-          {submitting ? "Creating account…" : "Create administrator account"}
+          {submitting
+            ? "Please wait…"
+            : challenge
+              ? "Verify and create administrator"
+              : "Send verification code"}
         </button>
       </form>
     </>

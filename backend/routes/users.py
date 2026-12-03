@@ -3,6 +3,7 @@ import json
 from flask import Blueprint
 
 from functions import auth_functions
+from .verification import confirm_code, request_code
 from functions.errors import InvalidDataError
 from functions.permissions import PERMISSIONS
 from .common import (
@@ -35,12 +36,19 @@ def create_user():
     data = get_json_object()
     if data.get("role", "staff") != "staff":
         raise InvalidDataError("Only staff accounts can be added here.")
-    result = auth_functions.create_user(
-        required_string(data, "fullName", "Name", 120), account_email(data), password_hash(data),
-        optional_string(data, "phone", 30), "staff",
-        permissions(data) if "permissions" in data else list(PERMISSIONS), current_user_id(),
-    )
-    return success(result, 201, "Staff account created.")
+    return request_code("staff", current_user_id(), {
+        "full_name": required_string(data, "fullName", "Name", 120),
+        "email": account_email(data), "password_hash": password_hash(data),
+        "phone": required_string(data, "phone", "Phone", 30),
+        "permissions": permissions(data) if "permissions" in data else list(PERMISSIONS),
+    })
+
+
+@bp.post("/confirm")
+@api_endpoint
+@owner_required
+def confirm_staff():
+    return confirm_code("staff", current_user_id(), get_json_object())
 
 
 @bp.patch("/<int:user_id>")

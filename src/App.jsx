@@ -23,6 +23,7 @@ export default function App() {
     <Routes>
       <Route element={<FirstRun />}>
         <Route path="/" element={<Landing />} />
+        <Route path="/register" element={null} />
         <Route path="/login" element={<Login />} />
       </Route>
       <Route element={<Protected />}>

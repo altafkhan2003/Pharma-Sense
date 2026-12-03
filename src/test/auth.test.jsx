@@ -94,11 +94,8 @@ describe("Flask authentication", () => {
     expect(
       screen.queryByRole("button", { name: /create account/i }),
     ).not.toBeInTheDocument();
-    fireEvent.click(
-      await screen.findByRole("link", { name: "Login to Dashboard" }),
-    );
     expect(
-      screen.getByRole("button", { name: "Login to Dashboard" }),
+      await screen.findByRole("button", { name: "Login to Dashboard" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("link", { name: /register/i }),
@@ -113,15 +110,24 @@ describe("Flask authentication", () => {
       .mockResolvedValueOnce(
         success({ setupRequired: true, setupAvailable: true }),
       )
-      .mockResolvedValueOnce(success({ setupRequired: false }));
+      .mockResolvedValueOnce(
+        failure("OTP_DELIVERY_FAILED", "Mail could not be sent.", 503),
+      )
+      .mockResolvedValueOnce(
+        success({ challengeId: "example-challenge", resendAfter: 60 }),
+      )
+      .mockResolvedValueOnce(success(user));
     vi.stubGlobal("fetch", fetch);
     render(
       <MemoryRouter initialEntries={["/"]}>
         <App />
       </MemoryRouter>,
     );
+    fireEvent.click(
+      (await screen.findAllByRole("link", { name: "Register" }))[0],
+    );
     const submit = await screen.findByRole("button", {
-      name: "Create administrator account",
+      name: "Send verification code",
     });
     const password = "setup-only-password";
     const confirmation = screen.getByPlaceholderText("Confirm password", {
@@ -149,12 +155,30 @@ describe("Flask authentication", () => {
     fireEvent.change(confirmation, { target: { value: password } });
     fireEvent.click(submit);
     expect(
+      await screen.findByText(/Mail could not be sent/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Verification code"),
+    ).not.toBeInTheDocument();
+    fireEvent.click(submit);
+    fireEvent.change(await screen.findByLabelText("Verification code"), {
+      target: { value: "012345" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Verify and create administrator" }),
+    );
+    expect(
       await screen.findByRole("heading", { name: "Sign in" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(
       "Administrator account created.",
     );
     const [url, options] = fetch.mock.calls[1];
+    expect(fetch.mock.calls[3][0]).toMatch(/\/api\/auth\/setup\/confirm$/);
+    expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({
+      challengeId: "example-challenge",
+      otp: "012345",
+    });
     expect(url).toMatch(/\/api\/auth\/setup$/);
     expect(options.method).toBe("POST");
     expect(JSON.parse(options.body)).toEqual({
@@ -185,6 +209,11 @@ describe("Flask authentication", () => {
       target: { value: user.email },
     });
     fireEvent.click(dialog.getByRole("button", { name: "Send reset code" }));
+    await dialog.findByText("Check your email.");
+    expect(
+      dialog.queryByLabelText("New password", { exact: true }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(dialog.getByRole("button", { name: "I have a code" }));
 
     const password = await dialog.findByLabelText("New password", {
       exact: true,

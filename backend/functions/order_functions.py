@@ -6,13 +6,17 @@ from .inventory_functions import MAX_STOCK, insert_batch, pack_size, require_med
 from .records import amount, bounded_total, date_bounds, day, dto, next_number, page, rows
 
 ORDERS = """
-    SELECT o.*, s.name AS supplier_name,
+    SELECT o.*, s.name AS supplier_name, payment.method AS supplier_payment_method,
+           payment.amount AS supplier_payment_amount, payment.recorded_at AS supplier_paid_at,
+           payment.user_id AS supplier_paid_by_user_id, staff.full_name AS supplier_paid_by,
            COALESCE((SELECT SUM(quantity_ordered) FROM purchase_order_items WHERE purchase_order_id = o.id),0)
                AS item_count,
            CASE WHEN o.status IN ('processing','partially_received')
                      AND o.expected_delivery_date < date('now','localtime') THEN 'delayed'
                 ELSE o.status END AS display_status
     FROM purchase_orders o JOIN suppliers s ON s.id = o.supplier_id
+    LEFT JOIN supplier_payments payment ON payment.order_id = o.id
+    LEFT JOIN users staff ON staff.id = payment.user_id
 """
 
 
@@ -100,7 +104,7 @@ def create_purchase_order(payload, user_id):
         for item in payload["items"]:
             medicine_id = item["medicineId"]
             medicine = require_medicine(conn, medicine_id)
-            if not medicine["package_unit"]:
+            if not medicine["package_unit"] or medicine["catalogue_only"]:
                 raise InvalidDataError("Set the pack unit before ordering this medicine.")
             if medicine_id in seen:
                 raise InvalidDataError("Each medicine can appear only once on an order.")
@@ -158,7 +162,7 @@ def _receive_purchase_order(conn, order_id, payload, user_id):
             raise InvalidDataError("Expired batches cannot be received.")
         medicine = require_medicine(conn, line["medicine_id"])
         purchase_price = item["purchasePrice"] if item["purchasePrice"] is not None else line["unit_cost"]
-        if not medicine["package_unit"]:
+        if not medicine["package_unit"] or medicine["catalogue_only"]:
             raise InvalidDataError("Set the pack unit before receiving this medicine.")
         batches = conn.execute("""
             SELECT * FROM medicine_batches WHERE medicine_id = ? AND batch_number = ? COLLATE NOCASE
@@ -168,7 +172,7 @@ def _receive_purchase_order(conn, order_id, payload, user_id):
             raise ConflictError("This batch number already has a different expiry date for the medicine.")
         units = packs * pack_size(medicine)
         if batch:
-            if batch["stock_in_base_units"] != batch["quantity_on_hand"] * pack_size(medicine):
+            if batch["stock_in_base_units"] // pack_size(medicine) != batch["quantity_on_hand"]:
                 raise ConflictError("The batch has inconsistent pack and base-unit quantities.")
             batch_cost = batch["purchase_price_per_pack"]
             if batch_cost is None:
@@ -205,3 +209,61 @@ def _receive_purchase_order(conn, order_id, payload, user_id):
             supplier_invoice_number = COALESCE(?, supplier_invoice_number), updated_at = datetime('now') WHERE id = ?
     """, ("partially_received" if pending else "received", not pending, payload["supplierInvoiceNumber"], order_id))
     return get_purchase_order(order_id)
+
+
+
+def latest_purchase_cost(medicine_id):
+    conn = get_db_connection()
+    require_medicine(conn, medicine_id)
+    row = conn.execute("""
+        SELECT cost FROM (
+            SELECT line.purchase_price AS cost, receipt.created_at AS recorded_at, 0 AS priority, line.id
+            FROM purchase_receipt_items line JOIN purchase_receipts receipt ON receipt.id = line.receipt_id
+            JOIN purchase_order_items order_line ON order_line.id = line.order_item_id
+            WHERE order_line.medicine_id = ?
+            UNION ALL
+            SELECT COALESCE(purchase_price_per_pack, purchase_price), created_at, 1, id
+            FROM medicine_batches WHERE medicine_id = ?
+            UNION ALL
+            SELECT line.unit_cost, o.created_at, 2, line.id
+            FROM purchase_order_items line JOIN purchase_orders o ON o.id = line.purchase_order_id
+            WHERE line.medicine_id = ? AND o.status <> 'cancelled'
+        ) WHERE cost IS NOT NULL ORDER BY recorded_at DESC, priority, id DESC LIMIT 1
+    """, (medicine_id, medicine_id, medicine_id)).fetchone()
+    return {"unitCost": row["cost"] if row else None}
+
+
+def transition_order(order_id, status):
+    with transaction() as conn:
+        order = conn.execute("SELECT status FROM purchase_orders WHERE id = ?", (order_id,)).fetchone()
+        if order is None:
+            raise RecordNotFound("Purchase order not found.")
+        if order["status"] == status:
+            return get_purchase_order(order_id)
+        allowed = ("processing",) if status == "in_transit" else ("processing", "in_transit")
+        received = conn.execute("""
+            SELECT 1 FROM purchase_order_items WHERE purchase_order_id = ? AND quantity_received > 0
+        """, (order_id,)).fetchone()
+        if order["status"] not in allowed or received:
+            raise ConflictError("This order can no longer move to that status.")
+        conn.execute("UPDATE purchase_orders SET status = ?, updated_at = datetime('now','localtime') WHERE id = ?",
+                     (status, order_id))
+        return get_purchase_order(order_id)
+
+
+def pay_supplier(order_id, method, user_id, operation_key):
+    def record():
+        order = conn.execute("SELECT * FROM purchase_orders WHERE id = ?", (order_id,)).fetchone()
+        if order is None:
+            raise RecordNotFound("Purchase order not found.")
+        due = amount(order["total_amount"]) - amount(order["amount_paid"])
+        if order["status"] != "received" or due <= 0:
+            raise ConflictError("Only fully received orders with a balance can be paid.")
+        conn.execute("INSERT INTO supplier_payments (order_id, amount, method, user_id) VALUES (?, ?, ?, ?)",
+                     (order_id, str(due), method, user_id))
+        conn.execute("UPDATE purchase_orders SET amount_paid = total_amount, updated_at = datetime('now','localtime') WHERE id = ?",
+                     (order_id,))
+        return get_purchase_order(order_id)
+
+    with transaction() as conn:
+        return replayable_write(conn, user_id, operation_key, f"supplier-payment:{order_id}", {"method": method}, record)

@@ -30,6 +30,26 @@ import { useWrite } from "../../hooks/useWrite";
 import { invoiceView, medicineView } from "../../services/records";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 
+import { InvoiceFilters } from "../../components/app/InvoiceFilters";
+
+function looseAvailable(medicine) {
+  return Boolean(
+    medicine.looseSaleAllowed &&
+    medicine.baseUnit &&
+    medicine.unitSellingPrice != null,
+  );
+}
+
+function stockFor(medicine, mode) {
+  return mode === "loose" ? medicine?.stockInBaseUnits : medicine?.stockQty;
+}
+
+function priceFor(medicine) {
+  return medicine.quantityMode === "loose"
+    ? medicine.unitSellingPrice
+    : medicine.price;
+}
+
 export function Sales() {
   const user = useCurrentUser();
   const canCreate = can(user, "sales.create");
@@ -43,7 +63,8 @@ export function Sales() {
   const [savedInvoice, setSavedInvoice] = useState(null);
   const [feedback, setFeedback] = useState("");
   const { submit: write, saving, error, setError } = useWrite();
-  const sales = useApiPage(canView ? "/sales" : null, {}, 6);
+  const [filters, setFilters] = useState({});
+  const sales = useApiPage(canView ? "/sales" : null, filters, 6);
   const recents = sales.items.map(invoiceView);
   const summary = sales.data?.summary;
   const medicines = useApiData(
@@ -53,39 +74,58 @@ export function Sales() {
   );
   const matches = (medicines.data?.items || [])
     .map(medicineView)
-    .filter(
-      (medicine) =>
-        medicine.stockQty >
-          (cart.find((line) => line.id === medicine.id)?.quantity || 0) &&
-        medicine.statusLabel !== "Expired" &&
-        medicine.price != null,
-    )
+    .filter((medicine) => {
+      const line = cart.find((item) => item.id === medicine.id);
+      const mode =
+        line?.quantityMode || (medicine.stockQty > 0 ? "pack" : "loose");
+      return (
+        (mode === "pack" ? medicine.price != null : looseAvailable(medicine)) &&
+        stockFor(medicine, mode) > (line?.quantity || 0)
+      );
+    })
     .slice(0, 6);
   const estimate = cart.reduce(
-    (sum, item) => sum + item.price * item.quantity,
+    (sum, item) => sum + priceFor(item) * item.quantity,
     0,
   );
   function add(item) {
     setSavedInvoice(null);
     setError("");
-    const current = cart.find((x) => x.id === item.id)?.quantity || 0;
-    if (current >= item.stockQty)
-      return setFeedback(`Only ${item.stockQty} ${item.name} are available.`);
-    setCart((c) => {
-      const found = c.find((x) => x.id === item.id);
-      return found
-        ? c.map((x) =>
-            x.id === item.id ? { ...x, quantity: x.quantity + 1 } : x,
-          )
-        : [...c, { ...item, quantity: 1 }];
+    setFeedback("");
+    setCart((current) => {
+      const found = current.find((line) => line.id === item.id);
+      if (found) {
+        return current.map((line) =>
+          line.id === item.id
+            ? {
+                ...line,
+                quantity: Math.min(
+                  line.quantity + 1,
+                  stockFor(item, line.quantityMode),
+                ),
+              }
+            : line,
+        );
+      }
+      return [
+        ...current,
+        {
+          ...item,
+          quantity: 1,
+          quantityMode: item.stockQty > 0 ? "pack" : "loose",
+        },
+      ];
     });
     setQuery("");
   }
   function quantity(id, delta) {
     const current = cart.find((x) => x.id === id);
-    if (delta > 0 && current?.quantity >= current?.stockQty)
+    if (
+      delta > 0 &&
+      current?.quantity >= stockFor(current, current?.quantityMode)
+    )
       return setFeedback(
-        `Only ${current.stockQty} ${current.name} are available.`,
+        `Only ${stockFor(current, current?.quantityMode)} ${current.name} are available.`,
       );
     setCart((c) =>
       c
@@ -125,15 +165,20 @@ export function Sales() {
   function complete() {
     if (!cart.length || saving) return;
     setFeedback("");
+    if (payment === "Credit" && (!customer.trim() || !customerPhone.trim())) {
+      setError("Customer name and phone are required for Credit.");
+      return;
+    }
     write(
       () =>
         send("/sales", {
           customerName: customer,
           customerPhone,
           paymentMethod: payment,
-          items: cart.map(({ id, quantity }) => ({
+          items: cart.map(({ id, quantity, quantityMode }) => ({
             medicineId: id,
             quantity,
+            ...(quantityMode === "loose" ? { quantityMode } : {}),
           })),
         }),
       (sale) => {
@@ -148,7 +193,7 @@ export function Sales() {
       },
     );
   }
-  const packCount = cart.reduce((count, line) => count + line.quantity, 0);
+  const itemCount = cart.reduce((count, line) => count + line.quantity, 0);
   return (
     <Layout>
       <PageHeading
@@ -219,16 +264,21 @@ export function Sales() {
                   Customer name
                   <input
                     className="input mt-1"
+                    required={payment === "Credit"}
                     value={customer}
                     onChange={(e) => setCustomer(e.target.value)}
-                    placeholder="Walk-in customer"
+                    placeholder={
+                      payment === "Credit" ? undefined : "Walk-in customer"
+                    }
                   />
                 </label>
                 <label className="text-sm font-medium">
-                  Customer phone (optional)
+                  Customer phone{" "}
+                  {payment === "Credit" ? "(required)" : "(optional)"}
                   <input
                     className="input mt-1"
                     type="tel"
+                    required={payment === "Credit"}
                     value={customerPhone}
                     onChange={(event) => setCustomerPhone(event.target.value)}
                   />
@@ -237,6 +287,7 @@ export function Sales() {
                   Payment method
                   <select
                     className="input mt-1"
+                    aria-label="Payment method"
                     value={payment}
                     onChange={(e) => setPayment(e.target.value)}
                   >
@@ -284,8 +335,9 @@ export function Sales() {
                               <b>{x.name}</b> · {x.brand}
                             </span>
                             <small>
-                              {x.stockQty} packs in stock · {money(x.price)} per
-                              pack
+                              {x.stockQty} packs · {money(x.price)} per pack
+                              {looseAvailable(x) &&
+                                ` · ${x.stockInBaseUnits} ${x.baseUnit} available loose`}
                             </small>
                           </button>
                         ))}
@@ -317,7 +369,7 @@ export function Sales() {
               <Table minWidth={500}>
                 <thead className="table-head">
                   <tr>
-                    {["Medicine", "Price per pack", "Packs", "Total", ""].map(
+                    {["Medicine", "Unit price", "Quantity", "Total", ""].map(
                       (x) => (
                         <th className="px-3 py-3" key={x}>
                           {x}
@@ -335,7 +387,37 @@ export function Sales() {
                           {x.brand} · {x.sku}
                         </span>
                       </td>
-                      <td className="table-cell">{money(x.price)}</td>
+                      <td className="table-cell">
+                        {looseAvailable(x) && x.stockQty > 0 ? (
+                          <select
+                            className="input mb-1"
+                            aria-label={`Sale unit for ${x.name}`}
+                            value={x.quantityMode}
+                            onChange={(event) => {
+                              const quantityMode = event.target.value;
+                              setCart((current) =>
+                                current.map((line) =>
+                                  line.id === x.id
+                                    ? { ...line, quantityMode, quantity: 1 }
+                                    : line,
+                                ),
+                              );
+                            }}
+                          >
+                            <option value="pack">
+                              {x.packageUnit || "Pack"}
+                            </option>
+                            <option value="loose">{x.baseUnit} (loose)</option>
+                          </select>
+                        ) : (
+                          <span className="block text-xs text-slate-600">
+                            {x.quantityMode === "loose"
+                              ? x.baseUnit
+                              : x.packageUnit || "Pack"}
+                          </span>
+                        )}
+                        {money(priceFor(x))}
+                      </td>
                       <td className="table-cell">
                         <button
                           aria-label={`Decrease ${x.name} quantity`}
@@ -347,7 +429,7 @@ export function Sales() {
                         {x.quantity}
                         <button
                           aria-label={`Increase ${x.name} quantity`}
-                          disabled={x.quantity >= x.stockQty}
+                          disabled={x.quantity >= stockFor(x, x.quantityMode)}
                           onClick={() => quantity(x.id, 1)}
                           className="quantity-button disabled:opacity-30"
                         >
@@ -355,7 +437,7 @@ export function Sales() {
                         </button>
                       </td>
                       <td className="table-cell">
-                        {money(x.price * x.quantity)}
+                        {money(priceFor(x) * x.quantity)}
                       </td>
                       <td className="table-cell">
                         <button
@@ -383,15 +465,12 @@ export function Sales() {
               </Table>
               <div className="flex flex-wrap justify-between gap-2 border-t border-slate-200 px-4 py-3 text-sm text-slate-600">
                 <span>
-                  {packCount} {packCount === 1 ? "item" : "items"}
+                  {itemCount} {itemCount === 1 ? "item" : "items"}
                 </span>
                 <button
                   onClick={() => {
-                    if (
-                      cart.length &&
-                      mayDiscard("Clear this unfinished sale?")
-                    )
-                      setCart([]);
+                    if (shouldConfirmDiscard()) setConfirmNew(true);
+                    else resetDraft();
                   }}
                   disabled={!cart.length}
                   className="font-semibold text-brand-600"
@@ -405,8 +484,8 @@ export function Sales() {
             <SectionHeading icon={FileText} title="Invoice summary" />
             <dl className="mt-4 space-y-3 text-sm tabular-nums">
               <div className="flex flex-wrap justify-between gap-2">
-                <dt>Medicine packs</dt>
-                <dd className="font-semibold">{packCount}</dd>
+                <dt>Items</dt>
+                <dd className="font-semibold">{itemCount}</dd>
               </div>
               <div className="flex flex-wrap justify-between gap-2">
                 <dt>Payment method</dt>
@@ -479,6 +558,15 @@ export function Sales() {
               Review saved invoices and payment status.
             </p>
           </div>
+          <div className="grid gap-3 px-4 pb-4 sm:grid-cols-2 lg:grid-cols-4">
+            <InvoiceFilters
+              values={filters}
+              paymentLabel="Filter by payment method"
+              onChange={(key, value) =>
+                setFilters((current) => ({ ...current, [key]: value }))
+              }
+            />
+          </div>
           <ApiFeedback request={sales} loadingText="Loading invoices…" />
           <Table>
             <thead className="table-head">
@@ -512,7 +600,11 @@ export function Sales() {
                   <td className="table-cell">
                     {x.items} {x.items === 1 ? "item" : "items"}
                   </td>
-                  <td className="table-cell">{x.payment}</td>
+                  <td className="table-cell">
+                    {x.payment}
+                    {x.settlementMethod &&
+                      ` · settled via ${x.settlementMethod}`}
+                  </td>
                   <td className="table-cell">{money(x.total)}</td>
                   <td className="table-cell">
                     <InvoiceStatus status={x.paymentStatus} />
@@ -522,7 +614,7 @@ export function Sales() {
               {!sales.loading && !sales.error && !recents.length && (
                 <tr>
                   <td colSpan={6} className="empty-message">
-                    No invoices yet.
+                    No invoices match.
                   </td>
                 </tr>
               )}

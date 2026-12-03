@@ -5,22 +5,25 @@ import { useOperation } from "../../hooks/useOperation";
 
 export function StockAdjustmentDialog({ batch, medicine, close, onSaved }) {
   const [quantity, setQuantity] = useState("");
+  const [mode, setMode] = useState("packs");
   const [reason, setReason] = useState("");
   const write = useWrite();
   const send = useOperation();
 
   function submit(event) {
     event.preventDefault();
-    const packs = Number(quantity);
-    if (!Number.isInteger(packs) || packs === 0 || !reason.trim()) {
-      write.setError("Enter a nonzero whole-pack change and a reason.");
+    const change = Number(quantity);
+    if (!Number.isInteger(change) || change === 0 || !reason.trim()) {
+      write.setError("Enter a nonzero whole-number change and a reason.");
       return;
     }
     write.submit(
       () =>
         send("/stock/adjustments", {
           batchId: batch.id,
-          quantityChangePacks: packs,
+          [mode === "packs"
+            ? "quantityChangePacks"
+            : "quantityChangeBaseUnits"]: change,
           reason,
         }),
       onSaved,
@@ -43,8 +46,25 @@ export function StockAdjustmentDialog({ batch, medicine, close, onSaved }) {
           />
           <div className="dialog-body">
             <fieldset className="space-y-4" disabled={write.saving}>
+              {(medicine.looseSaleAllowed ||
+                batch.stockInBaseUnits % (medicine.packageQuantity || 1) >
+                  0) && (
+                <label className="block text-sm font-medium">
+                  Adjust by
+                  <select
+                    className="input mt-1"
+                    value={mode}
+                    onChange={(event) => setMode(event.target.value)}
+                  >
+                    <option value="packs">Packs</option>
+                    <option value="loose">
+                      {medicine.baseUnit || "Base units"}
+                    </option>
+                  </select>
+                </label>
+              )}
               <label className="block text-sm font-medium">
-                Quantity change in packs
+                Quantity change
                 <input
                   className="input mt-1"
                   type="number"

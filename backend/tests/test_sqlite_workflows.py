@@ -109,7 +109,7 @@ class SqliteWorkflowTests(unittest.TestCase):
         self.assertEqual(self.call("GET", f"/medicines/{med_id}")["stockInBaseUnits"], 60)
         self.call("POST", f"/medicines/{med_id}/batches", {"batchNumber":"THIRD", "expiryDate":second,
             "quantityOnHand":1,"stockInBaseUnits":10},201)
-        sale = self.call("POST", "/sales", {"paymentMethod": "Credit", "items": [{"medicineId": med_id, "quantity": 3}]}, 201)
+        sale = self.call("POST", "/sales", {"paymentMethod": "Credit", "customerName": "Credit customer", "customerPhone": "5550102", "items": [{"medicineId": med_id, "quantity": 3}]}, 201)
         self.assertEqual(sale["totalAmount"], 336)
         self.assertEqual(sale["taxAmount"], 36)
         self.assertEqual(sale["paymentStatus"], "pending")

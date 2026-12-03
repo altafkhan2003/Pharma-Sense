@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 from threading import Barrier
 import unittest
+from unittest.mock import patch
 from app import create_app
 from manage import initialize
 
@@ -70,7 +71,13 @@ class PharmaSenseRouteShellTests(unittest.TestCase):
             self.assertEqual(self.client.post("/api/auth/setup", json=owner, headers=headers).status_code, 403)
         remote = self.client.post("/api/auth/setup", json=owner, environ_base={"REMOTE_ADDR": "192.0.2.10"})
         self.assertEqual(remote.status_code, 403)
-        self.assertEqual(self.client.post("/api/auth/setup", json=owner).status_code, 201)
+        with patch("email_service.send_otp") as deliver:
+            response = self.client.post("/api/auth/setup", json=owner)
+        self.assertEqual(response.status_code, 202)
+        self.assertTrue(self.client.get("/api/auth/setup").get_json()["data"]["setupRequired"])
+        confirmation = {"challengeId": response.get_json()["data"]["challengeId"], "otp": deliver.call_args.args[1]}
+        self.assertEqual(self.client.post("/api/auth/setup/confirm", json=confirmation).status_code, 201)
+        self.assertEqual(self.client.post("/api/auth/setup/confirm", json=confirmation).status_code, 409)
         self.assertFalse(self.client.get("/api/auth/setup").get_json()["data"]["setupRequired"])
 
         reopened = create_app({**self.app.config, "AUTO_INITIALIZE_DATABASE": True}).test_client()
@@ -87,17 +94,49 @@ class PharmaSenseRouteShellTests(unittest.TestCase):
     def test_concurrent_first_run_requests_create_one_owner(self):
         self.app.config["AUTO_INITIALIZE_DATABASE"] = True
         barrier = Barrier(2)
-
-        def submit(number):
-            with self.app.test_client() as client:
-                barrier.wait(timeout=5)
-                return client.post("/api/auth/setup", json={
+        confirmations = []
+        for number in (1, 2):
+            with patch("email_service.send_otp") as deliver:
+                response = self.client.post("/api/auth/setup", json={
                     "fullName": f"Admin {number}", "email": f"admin{number}@example.test",
                     "password": "setup-only-password",
-                }).status_code
+                })
+            self.assertEqual(response.status_code, 202)
+            confirmations.append({"challengeId": response.get_json()["data"]["challengeId"], "otp": deliver.call_args.args[1]})
+
+        def submit(confirmation):
+            with self.app.test_client() as client:
+                barrier.wait(timeout=5)
+                return client.post("/api/auth/setup/confirm", json=confirmation).status_code
 
         with ThreadPoolExecutor(max_workers=2) as executor:
-            self.assertEqual(sorted(executor.map(submit, (1, 2))), [201, 409])
+            self.assertEqual(sorted(executor.map(submit, confirmations)), [201, 409])
+
+    def test_verification_delivery_failure_cooldown_expiry_and_attempt_limit(self):
+        self.app.config["AUTO_INITIALIZE_DATABASE"] = True
+        owner = {"fullName": "Owner", "email": "owner@example.test", "password": "setup-only-password"}
+        with patch("routes.verification.time.time", return_value=1000):
+            with patch("email_service.send_otp", side_effect=RuntimeError("SMTP unavailable")):
+                failed = self.client.post("/api/auth/setup", json=owner)
+            self.assertEqual(failed.status_code, 503)
+            self.assertNotIn("challengeId", failed.get_json())
+            self.assertEqual(self.client.post("/api/auth/setup", json=owner).status_code, 429)
+        with patch("routes.verification.time.time", return_value=1060), patch("email_service.send_otp") as send:
+            result = self.client.post("/api/auth/setup", json=owner)
+        self.assertEqual(result.status_code, 202)
+        confirmation = {"challengeId": result.get_json()["data"]["challengeId"], "otp": send.call_args.args[1]}
+        with patch("routes.verification.time.time", return_value=1360):
+            expired = self.client.post("/api/auth/setup/confirm", json=confirmation)
+            self.assertEqual(expired.get_json()["error"]["code"], "OTP_EXPIRED")
+        with patch("routes.verification.time.time", return_value=1400), patch("email_service.send_otp") as send:
+            result = self.client.post("/api/auth/setup", json=owner)
+            correct = send.call_args.args[1]
+            body = {"challengeId": result.get_json()["data"]["challengeId"], "otp": "000000" if correct != "000000" else "999999"}
+            for _ in range(4):
+                self.assertEqual(self.client.post("/api/auth/setup/confirm", json=body).status_code, 400)
+            self.assertEqual(self.client.post("/api/auth/setup/confirm", json=body).status_code, 429)
+            self.assertEqual(self.client.post("/api/auth/setup/confirm", json={**body, "otp": correct}).status_code, 429)
+        self.assertTrue(self.client.get("/api/auth/setup").get_json()["data"]["setupRequired"])
 
     def test_unknown_route_has_json_error(self):
         response = self.client.get("/api/does-not-exist")

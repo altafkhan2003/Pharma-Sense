@@ -21,7 +21,11 @@ def rows(cursor):
 
 def page(connection, query, args, number, size):
     total = connection.execute(f"SELECT COUNT(*) FROM ({query})", args).fetchone()[0]
-    items = rows(connection.execute(f"{query} LIMIT ? OFFSET ?", (*args, size, (number - 1) * size)))
+    offset = (number - 1) * size
+    if isinstance(args, dict):
+        items = rows(connection.execute(f"{query} LIMIT :limit OFFSET :offset", {**args, "limit": size, "offset": offset}))
+    else:
+        items = rows(connection.execute(f"{query} LIMIT ? OFFSET ?", (*args, size, offset)))
     return {"items": items, "total": total}
 
 
@@ -51,3 +55,23 @@ def bounded_total(value, label):
 def next_number(connection, table, prefix):
     sequence = connection.execute("SELECT seq FROM sqlite_sequence WHERE name = ?", (table,)).fetchone()
     return f"{prefix}-{(sequence[0] if sequence else 0) + 1:06d}"
+
+
+def match_rank(*fields):
+    """Case-insensitive literal match rank using the bound :search parameter."""
+    exact = " OR ".join(f"lower({field}) = lower(:search)" for field in fields)
+    prefix = " OR ".join(f"instr(lower({field}), lower(:search)) = 1" for field in fields)
+    partial = " OR ".join(f"instr(lower({field}), lower(:search)) > 0" for field in fields)
+    return f"CASE WHEN ({exact}) THEN 0 WHEN ({prefix}) THEN 1 WHEN ({partial}) THEN 2 ELSE 3 END"
+
+
+def search_page(connection, source, where, fields, query, number, size):
+    rank = match_rank(*fields)
+    args = {"search": query, "limit": size, "offset": (number - 1) * size}
+    base = f"FROM ({source}) WHERE ({where}) AND ({rank}) < 3"
+    return {
+        "items": rows(connection.execute(f"""
+            SELECT * {base} ORDER BY {rank}, name COLLATE NOCASE, id LIMIT :limit OFFSET :offset
+        """, args)),
+        "total": connection.execute(f"SELECT COUNT(*) {base}", args).fetchone()[0],
+    }

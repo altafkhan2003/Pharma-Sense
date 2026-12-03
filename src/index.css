@@ -381,6 +381,11 @@
     background: var(--surface-soft);
   }
 
+  .data-table tbody tr.stock-activity-row:hover,
+  .data-table tbody tr.stock-activity-row:focus-within {
+    background: #e8eff6;
+  }
+
   .data-table tbody tr:last-child > td {
     border-bottom: 0;
   }

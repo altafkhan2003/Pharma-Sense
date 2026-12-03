@@ -3,50 +3,35 @@ import { Download, SlidersHorizontal } from "lucide-react";
 import { PageHeading } from "../../components/AppShell";
 import {
   Layout,
-  InventoryStatuses,
-  InvoiceStatus,
   SectionHeading,
   Table,
   money,
 } from "../../components/app/PageLayout";
+import { InvoiceFilters } from "../../components/app/InvoiceFilters";
 import { exportCsv } from "../../services/export";
 import { useApiPage } from "../../hooks/useApiData";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
-import {
-  fetchAllPages,
-  expiryView,
-  invoiceView,
-  medicineView,
-  orderView,
-  statusLabel,
-} from "../../services/records";
+import { fetchAllPages, statusLabel } from "../../services/records";
 import { useCurrentUser } from "../../components/auth/Protected";
 import { can } from "../../services/permissions";
 import { useWrite } from "../../hooks/useWrite";
 
 const reports = {
   inventory: {
-    label: "Inventory",
+    label: "Stock",
     permission: "inventory.view",
-    statuses: [
-      "in_stock",
-      "low_stock",
-      "out_of_stock",
-      "expiring_soon",
-      "expired",
+    columns: [
+      ["Medicine", "medicineName"],
+      ["SKU", "sku"],
+      ["Category", "category"],
+      ["Batch", "batchNumber"],
+      ["Expiry date", "expiryDate"],
+      ["Supplier", "supplierName"],
+      ["Pack quantity", "quantityOnHand"],
+      ["Pack unit", "packageUnit"],
+      ["Loose quantity", "looseQuantity"],
+      ["Base unit", "baseUnit"],
     ],
-    headers: ["Medicine", "SKU", "Brand", "Stock", "Status", "Expiry"],
-    row: (record) => {
-      const x = medicineView(record);
-      return [
-        x.name,
-        x.sku,
-        x.brand,
-        x.stockQty,
-        x.statuses.map(statusLabel).join(" · "),
-        x.expiryDate,
-      ];
-    },
   },
   expiry: {
     label: "Expiry",
@@ -54,47 +39,50 @@ const reports = {
     statuses: [
       ["week", "Due in 7 days"],
       ["month", "Due in 8–30 days"],
-      ["expiring_soon", "Expiring soon"],
+      "expiring_soon",
       "expired",
       "safe",
     ],
-    headers: [
-      "Medicine",
-      "Brand",
-      "Batch",
-      "Expiry date",
-      "Days left",
-      "State",
+    columns: [
+      ["Medicine", "medicineName"],
+      ["Brand", "brand"],
+      ["Batch", "batchNumber"],
+      ["Expiry date", "expiryDate"],
+      ["Days left", "daysRemaining"],
+      ["Supplier", "supplierName"],
+      ["Pack quantity", "quantityOnHand"],
+      ["Pack unit", "packageUnit"],
+      ["Loose quantity", "looseQuantity"],
+      ["Base unit", "baseUnit"],
+      ["Status", "status", statusLabel],
     ],
-    row: (record) => {
-      const x = expiryView(record);
-      return [
-        x.name,
-        x.brand,
-        x.batch,
-        x.date,
-        x.days,
-        { week: "Due in 7 days", month: "Due in 8–30 days" }[x.state] ||
-          statusLabel(x.state),
-      ];
-    },
   },
   sales: {
     label: "Sales",
     permission: "sales.view",
-    statuses: ["paid", "pending", "partial", "refunded", "cancelled"],
-    headers: ["Invoice", "Customer", "Items", "Payment", "Amount", "Status"],
-    row: (record) => {
-      const x = invoiceView(record);
-      return [
-        x.invoiceNumber,
-        x.customer,
-        x.items,
-        x.payment,
-        x.total,
-        x.status,
-      ];
-    },
+    columns: [
+      ["Invoice", "invoiceNumber"],
+      ["Invoice date", "saleDate"],
+      ["Customer", "customerName"],
+      ["Medicine", "medicineName"],
+      ["Quantity", "quantity"],
+      ["Unit", "unitSnapshot"],
+      ["Line total", "lineTotal", null, money],
+      ["Payment method", "paymentMethod"],
+      ["Settlement method", "settlementMethod"],
+      ["Status", "paymentStatus", statusLabel],
+    ],
+  },
+  credit: {
+    label: "Credit due",
+    permission: "sales.view",
+    columns: [
+      ["Invoice", "invoiceNumber"],
+      ["Invoice date", "saleDate"],
+      ["Customer", "customerName"],
+      ["Phone", "customerPhone"],
+      ["Amount due", "amountDue", null, money],
+    ],
   },
   orders: {
     label: "Purchase orders",
@@ -107,20 +95,19 @@ const reports = {
       "received",
       "cancelled",
     ],
-    headers: ["Order", "Supplier", "Items", "Expected", "Amount", "Status"],
-    row: (record) => {
-      const x = orderView(record);
-      return [
-        x.orderNumber,
-        x.supplier,
-        x.items,
-        x.expectedDeliveryDate,
-        x.amount,
-        x.deliveryStatus === "Delayed" && x.status !== "Delayed"
-          ? `${x.status} · Delayed`
-          : x.status,
-      ];
-    },
+    columns: [
+      ["Order", "orderNumber"],
+      ["Date", "orderDate"],
+      ["Supplier", "supplierName"],
+      ["Medicine", "medicineName"],
+      ["Ordered quantity", "quantityOrdered"],
+      ["Received quantity", "quantityReceived"],
+      ["Unit", "packageUnit"],
+      ["Cost per pack", "unitCost", null, money],
+      ["Line total", "lineTotal", null, money],
+      ["Status", "status", statusLabel],
+      ["Delivery status", "displayStatus", statusLabel],
+    ],
   },
 };
 
@@ -137,19 +124,24 @@ export function Reports() {
   const currentFilters = filters.kind === kind ? filters.values : {};
   const [status, setStatus] = useState("");
   const path = kind ? `/reports/${kind}` : null;
-  const request = useApiPage(path, currentFilters);
+  const query = { ...currentFilters, detail: true };
+  const request = useApiPage(path, query);
   const report = reports[kind];
-  const rows = report ? request.items.map(report.row) : [];
+  const columns = report?.columns || [];
   const { submit: downloadRequest, saving, error, setError } = useWrite();
   function download() {
     setStatus("");
     downloadRequest(
       async () => {
-        const records = await fetchAllPages(path, currentFilters);
+        const records = await fetchAllPages(path, query);
         exportCsv(
           `pharma-sense-${kind}.csv`,
-          report.headers,
-          records.map(report.row),
+          columns.map(([label]) => label),
+          records.map((record) =>
+            columns.map(([, key, format]) =>
+              format ? format(record[key]) : record[key],
+            ),
+          ),
         );
       },
       () => setStatus(`${report.label} CSV download started.`),
@@ -227,29 +219,39 @@ export function Reports() {
                   onChange={(event) => updateFilter("q", event.target.value)}
                 />
               </label>
-              <label className="text-sm font-medium">
-                Status
-                <select
-                  className="input mt-1"
-                  value={currentFilters.status || "all"}
-                  onChange={(event) =>
-                    updateFilter("status", event.target.value)
-                  }
-                >
-                  <option value="all">All</option>
-                  {report.statuses.map((entry) => {
-                    const [value, label] = Array.isArray(entry)
-                      ? entry
-                      : [entry, statusLabel(entry)];
-                    return (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
-              {["sales", "orders"].includes(kind) &&
+              {report.statuses && (
+                <label className="text-sm font-medium">
+                  Status
+                  <select
+                    className="input mt-1"
+                    value={currentFilters.status || "all"}
+                    onChange={(event) =>
+                      updateFilter("status", event.target.value)
+                    }
+                  >
+                    <option value="all">All</option>
+                    {report.statuses.map((entry) => {
+                      const [value, label] = Array.isArray(entry)
+                        ? entry
+                        : [entry, statusLabel(entry)];
+                      return (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              )}
+              {["sales", "credit"].includes(kind) && (
+                <InvoiceFilters
+                  values={currentFilters}
+                  onChange={updateFilter}
+                  statusKey="status"
+                  creditOnly={kind === "credit"}
+                />
+              )}
+              {kind === "orders" &&
                 [
                   ["from", "From date"],
                   ["to", "To date"],
@@ -266,21 +268,17 @@ export function Reports() {
                     />
                   </label>
                 ))}
-              {kind === "sales" && (
+              {["orders", "inventory"].includes(kind) && (
                 <label className="text-sm font-medium">
-                  Payment method
-                  <select
+                  Supplier
+                  <input
                     className="input mt-1"
-                    value={currentFilters.paymentMethod || ""}
+                    maxLength={120}
+                    value={currentFilters.supplier || ""}
                     onChange={(event) =>
-                      updateFilter("paymentMethod", event.target.value)
+                      updateFilter("supplier", event.target.value)
                     }
-                  >
-                    <option value="">All</option>
-                    {["Cash", "UPI", "Card", "Credit"].map((value) => (
-                      <option key={value}>{value}</option>
-                    ))}
-                  </select>
+                  />
                 </label>
               )}
               {kind === "inventory" && (
@@ -295,6 +293,20 @@ export function Reports() {
                         updateFilter("category", event.target.value)
                       }
                     />
+                  </label>
+                  <label className="text-sm font-medium">
+                    Stock availability
+                    <select
+                      className="input mt-1"
+                      value={currentFilters.inStock || ""}
+                      onChange={(event) =>
+                        updateFilter("inStock", event.target.value)
+                      }
+                    >
+                      <option value="">All</option>
+                      <option value="true">In stock</option>
+                      <option value="false">No unexpired stock</option>
+                    </select>
                   </label>
                   <label className="flex items-center gap-2 text-sm font-medium">
                     <input
@@ -348,11 +360,11 @@ export function Reports() {
                 {status}
               </p>
             )}
-            {rows.length ? (
+            {request.items.length ? (
               <Table>
                 <thead className="table-head">
                   <tr>
-                    {report.headers.map((h) => (
+                    {columns.map(([h]) => (
                       <th scope="col" className="px-4 py-3" key={h}>
                         {h}
                       </th>
@@ -360,25 +372,12 @@ export function Reports() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row, i) => (
-                    <tr key={i}>
-                      {row.map((cell, j) => (
-                        <td className="table-cell" key={j}>
-                          {report.headers[j] === "Amount" ? (
-                            money(cell)
-                          ) : kind === "inventory" &&
-                            report.headers[j] === "Status" ? (
-                            <InventoryStatuses
-                              statuses={medicineView(request.items[i]).statuses}
-                            />
-                          ) : kind === "sales" &&
-                            report.headers[j] === "Status" ? (
-                            <InvoiceStatus
-                              status={request.items[i].paymentStatus}
-                            />
-                          ) : (
-                            String(cell ?? "")
-                          )}
+                  {request.items.map((record, index) => (
+                    <tr key={index}>
+                      {columns.map(([label, key, format, display]) => (
+                        <td className="table-cell" key={label}>
+                          {(display || format)?.(record[key]) ??
+                            String(record[key] ?? "")}
                         </td>
                       ))}
                     </tr>

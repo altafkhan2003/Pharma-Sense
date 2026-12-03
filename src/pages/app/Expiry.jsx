@@ -1,3 +1,4 @@
+import { stockQuantity } from "../../services/records";
 import { FilterBar } from "../../components/app/FilterBar";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -6,12 +7,10 @@ import {
   Boxes,
   CalendarClock,
   FileText,
-  Plus,
   Zap,
 } from "lucide-react";
 import { PageHeading, StatCard } from "../../components/AppShell";
 import { Layout, SectionHeading, Table } from "../../components/app/PageLayout";
-import { MedicineModal } from "../../components/app/MedicineModal";
 import { exportCsv } from "../../services/export";
 import { useApiPage } from "../../hooks/useApiData";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
@@ -35,10 +34,8 @@ const expiryTone = {
 
 export function Expiry() {
   const user = useCurrentUser();
-  const canChange = can(user, "inventory.change");
   const [query, setQuery] = useState("");
   const [state, setState] = useState("all");
-  const [modal, setModal] = useState(false);
   const [feedback, setFeedback] = useState("");
   const navigate = useNavigate();
   const request = useApiPage("/expiry", { q: query.trim(), status: state });
@@ -57,13 +54,28 @@ export function Expiry() {
         const alerts = records.map(expiryView);
         exportCsv(
           "pharma-sense-expiry.csv",
-          ["Medicine", "Brand", "Batch", "Expiry date", "Days left", "Status"],
+          [
+            "Medicine",
+            "Brand",
+            "Batch",
+            "Expiry date",
+            "Days left",
+            "Pack quantity",
+            "Pack unit",
+            "Loose quantity",
+            "Base unit",
+            "Status",
+          ],
           alerts.map((x) => [
             x.name,
             x.brand,
             x.batch,
             x.date,
             x.days,
+            x.quantityOnHand,
+            x.packageUnit,
+            x.looseQuantity,
+            x.baseUnit,
             labels[x.state],
           ]),
         );
@@ -139,6 +151,7 @@ export function Expiry() {
                   "Batch",
                   "Expiry date",
                   "Days left",
+                  "Stock",
                   "Status",
                 ].map((x) => (
                   <th scope="col" key={x}>
@@ -149,12 +162,13 @@ export function Expiry() {
             </thead>
             <tbody>
               {rows.map((x) => (
-                <tr key={x.id}>
+                <tr className="stock-activity-row" key={x.id}>
                   <td className="table-cell font-semibold">{x.name}</td>
                   <td className="table-cell">{x.brand}</td>
                   <td className="table-cell">{x.batch}</td>
                   <td className="table-cell">{x.date}</td>
                   <td className="table-cell">{x.days}</td>
+                  <td className="table-cell">{stockQuantity(x)}</td>
                   <td className="table-cell">
                     <span className={`status ${expiryTone[x.state] || ""}`}>
                       {labels[x.state] || "—"}
@@ -164,7 +178,7 @@ export function Expiry() {
               ))}
               {!request.loading && !request.error && !rows.length && (
                 <tr>
-                  <td colSpan="6" className="empty-message">
+                  <td colSpan="7" className="empty-message">
                     {query || state !== "all"
                       ? "No expiry records match. Clear filters to see all dates."
                       : "No medicines with expiry dates recorded yet."}
@@ -178,14 +192,6 @@ export function Expiry() {
         <aside className="space-y-5">
           <section className="card space-y-3 p-5">
             <SectionHeading icon={Zap} title="Quick Actions" />
-            {canChange && (
-              <button
-                className="btn-secondary w-full"
-                onClick={() => setModal(true)}
-              >
-                <Plus size={17} /> Add Medicine
-              </button>
-            )}
             <button
               className="btn-secondary w-full"
               onClick={() => navigate("/stock")}
@@ -220,16 +226,6 @@ export function Expiry() {
           </section>
         </aside>
       </div>
-      {modal && canChange && (
-        <MedicineModal
-          canAdjust={can(user, "stock.adjust")}
-          close={() => setModal(false)}
-          onSaved={() => {
-            request.refresh();
-            setFeedback("Medicine saved.");
-          }}
-        />
-      )}
     </Layout>
   );
 }

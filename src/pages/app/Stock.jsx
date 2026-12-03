@@ -1,3 +1,4 @@
+import { stockQuantity } from "../../services/records";
 import { FilterBar } from "../../components/app/FilterBar";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -26,6 +27,7 @@ import { displayDate, medicineView, recordPath } from "../../services/records";
 
 const stockFilters = [
   ["all", "All Medicines"],
+  ["in_stock", "In Stock"],
   ["low_stock", "Low Stock"],
   ["expired", "Expired"],
   ["expiring_soon", "Expiring Soon"],
@@ -132,7 +134,6 @@ export function Stock() {
                 "Brand",
                 "Category",
                 "Stock Qty",
-                "Unit",
                 "Expiry Date",
                 "Status",
                 ...(canChange ? ["Actions"] : []),
@@ -145,7 +146,7 @@ export function Stock() {
           </thead>
           <tbody>
             {shown.map((x) => (
-              <tr key={x.id}>
+              <tr className="stock-activity-row" key={x.id}>
                 <td className="table-cell font-semibold">
                   <Link className="workspace-link" to={`/stock/${x.id}`}>
                     {x.name}
@@ -153,10 +154,7 @@ export function Stock() {
                 </td>
                 <td className="table-cell">{x.brand}</td>
                 <td className="table-cell">{x.category}</td>
-                <td className="table-cell">
-                  {x.stockQty?.toLocaleString("en-IN") ?? "—"}
-                </td>
-                <td className="table-cell">{x.unit}</td>
+                <td className="table-cell">{stockQuantity(x)}</td>
                 <td className="table-cell">
                   {displayDate(x.expiryDate, {
                     month: "short",
@@ -194,7 +192,7 @@ export function Stock() {
             ))}
             {!request.loading && !request.error && !shown.length && (
               <tr>
-                <td colSpan={canChange ? 8 : 7} className="empty-message">
+                <td colSpan={canChange ? 7 : 6} className="empty-message">
                   {query || filter !== "all"
                     ? "No medicines match. Clear filters to see all records."
                     : "No medicine records yet. Add one to start your inventory."}
