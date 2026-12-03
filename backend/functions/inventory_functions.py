@@ -77,6 +77,12 @@ def inventory_summary(connection):
     return dict(zip(("totalMedicines", "lowStockCount", "expiringSoonCount", "outOfStockCount", "inStockCount"), counts))
 
 
+def list_medicine_name_matches(query, number, size):
+    if not query:
+        return {"items": [], "total": 0}
+    return search_page(get_db_connection(), "SELECT * FROM medicines", "1", ("name",), query, number, size)
+
+
 def list_sale_catalogue(query, number, size, *, include_unavailable=False):
     source = f"""
         SELECT id, name, sku, brand, unit, package_unit, package_quantity, base_unit, quantity_on_hand,

@@ -220,6 +220,10 @@ export function Stock() {
         <MedicineModal
           canAdjust={can(user, "stock.adjust")}
           close={() => setModal(false)}
+          onEdited={() => {
+            request.refresh();
+            setFeedback("Catalogue entry saved.");
+          }}
           onSaved={() => {
             request.refresh();
             setFeedback(

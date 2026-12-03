@@ -33,10 +33,14 @@ afterEach(() => {
 });
 
 it("sends strip and sealed-container stock in the approved units, retaining inputs on 501", async () => {
-  const fetch = vi.fn(async () =>
+  const write = vi.fn(async () =>
     failure("DATA_LAYER_PENDING", "Medicine writes pending.", 501),
   );
-  vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal("fetch", (url, options) =>
+    options.method === "POST"
+      ? write(url, options)
+      : success({ items: [], total: 0 }),
+  );
   render(<MedicineModal close={vi.fn()} />);
   change(screen.getByLabelText("Medicine Name"), medicine.name);
   change(screen.getByLabelText("Opening stock (strips)"), "4");
@@ -70,14 +74,14 @@ it("sends strip and sealed-container stock in the approved units, retaining inpu
   expect(price).toHaveValue(12.25);
   fireEvent.keyDown(price, { key: "ArrowDown" });
   expect(price).toHaveValue(11.25);
-  expect(fetch).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
   change(screen.getByLabelText("Batch Number"), "B1");
   fireEvent.submit(screen.getByLabelText("Medicine Name").closest("form"));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "DATA_LAYER_PENDING · Medicine writes pending.",
   );
   expect(screen.getByLabelText("Medicine Name")).toHaveValue(medicine.name);
-  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+  expect(JSON.parse(write.mock.calls[0][1].body)).toMatchObject({
     packageQuantity: 10,
     packageUnit: "strip",
     sellingPrice: 11.25,
@@ -94,7 +98,7 @@ it("sends strip and sealed-container stock in the approved units, retaining inpu
   change(screen.getByLabelText("Quantity (in ml)"), "60");
   fireEvent.submit(screen.getByLabelText("Medicine Name").closest("form"));
   await screen.findByRole("alert");
-  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
+  expect(JSON.parse(write.mock.calls[1][1].body)).toMatchObject({
     packageQuantity: 1,
     packageUnit: "bottle",
     baseUnit: "bottle",

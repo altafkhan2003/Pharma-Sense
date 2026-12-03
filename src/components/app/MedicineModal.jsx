@@ -1,10 +1,12 @@
-import { localDate } from "../../services/records";
+import { localDate, recordPath } from "../../services/records";
 import { Dialog, DialogHeading } from "./Dialog";
 import { useState } from "react";
 import { generateSku } from "../../services/inventory";
 import { apiRequest } from "../../services/api";
 import { useWrite } from "../../hooks/useWrite";
 import { DecimalField } from "../DecimalField";
+import { MedicineMaintenanceDialog } from "./MedicineMaintenanceDialog";
+import { MedicineNameField } from "./MedicineNameField";
 
 const typeDetails = {
   tablets: {
@@ -44,7 +46,7 @@ function FieldError({ name, errors }) {
   ) : null;
 }
 
-export function MedicineModal({ close, onSaved, canAdjust = true }) {
+export function MedicineModal({ close, onSaved, onEdited, canAdjust = true }) {
   const [data, setData] = useState({
     name: "",
     sku: "",
@@ -61,6 +63,7 @@ export function MedicineModal({ close, onSaved, canAdjust = true }) {
   });
   const [skuEdited, setSkuEdited] = useState(false);
   const [errors, setErrors] = useState({});
+  const [editing, setEditing] = useState(null);
   const { submit: write, saving, error: err } = useWrite();
   const packaging = typeDetails[data.type];
   const totalPrice = Number(data.price || 0) * Number(data.stockQty || 0);
@@ -148,6 +151,21 @@ export function MedicineModal({ close, onSaved, canAdjust = true }) {
       },
     );
   }
+  if (editing) {
+    return (
+      <MedicineMaintenanceDialog
+        medicine={editing}
+        path={recordPath("medicines", editing.id)}
+        mode="catalogue"
+        close={() => setEditing(null)}
+        onSaved={(medicine) => {
+          onEdited?.(medicine);
+          close();
+        }}
+      />
+    );
+  }
+
   return (
     <Dialog
       title="Add Medicine"
@@ -166,23 +184,13 @@ export function MedicineModal({ close, onSaved, canAdjust = true }) {
           />
           <div className="dialog-body">
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
-              {[["name", "Medicine Name"]].map(([key, label]) => (
-                <label className="text-sm font-medium" key={key}>
-                  {label}
-                  <input
-                    required
-                    type="text"
-                    value={data[key]}
-                    onChange={(e) => update(key, e.target.value)}
-                    aria-invalid={Boolean(errors[key])}
-                    aria-describedby={
-                      errors[key] ? `medicine-${key}-error` : undefined
-                    }
-                    className="input mt-1"
-                  />
-                  <FieldError name={key} errors={errors} />
-                </label>
-              ))}
+              <MedicineNameField
+                value={data.name}
+                onChange={(name) => update("name", name)}
+                onSelect={setEditing}
+                error={errors.name}
+                disabled={saving}
+              />
               <label className="text-sm font-medium">
                 SKU
                 <input

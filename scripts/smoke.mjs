@@ -330,6 +330,26 @@ try {
   await owner.getByText("1–20 of 1310").waitFor();
   await button(owner, "Add Medicine").click();
   dialog = owner.getByRole("dialog");
+  await dialog.getByLabel("Medicine Name").fill("a");
+  const nameMatches = owner.getByRole("region", { name: "Matching medicines" });
+  await nameMatches.getByRole("button").nth(11).waitFor();
+  assert.equal(await nameMatches.getByRole("button").count(), 12);
+  const firstNameMatch = await nameMatches
+    .getByRole("button")
+    .first()
+    .textContent();
+  const nextNamePage = owner.waitForResponse((response) =>
+    response.url().includes("/medicines/name-matches?q=a&page=2&pageSize=12"),
+  );
+  await nameMatches.evaluate((results) => {
+    results.scrollTop = results.scrollHeight;
+  });
+  assert.ok((await nextNamePage).ok());
+  await nameMatches.getByRole("button").nth(23).waitFor();
+  assert.equal(
+    await nameMatches.getByRole("button").first().textContent(),
+    firstNameMatch,
+  );
   await dialog.getByLabel("Medicine Name").fill(medicine);
   await dialog.getByLabel("SKU").fill("SMOKE-MED");
   await dialog.getByLabel("Opening stock (strips)").fill("0");
@@ -356,12 +376,38 @@ try {
   await button(dialog, "Save").click();
   await dialog.waitFor({ state: "detached" });
   await owner.getByText("Requires verification").waitFor();
-  await button(owner, "Edit catalogue entry").click();
-  dialog = owner.getByRole("dialog");
-  await dialog.getByLabel("Verified GST rate (%)", { exact: true }).fill("12");
-  await button(dialog, "Save").click();
-  await owner.getByText("12%", { exact: true }).waitFor();
   const medicineId = Number(owner.url().split("/").at(-1));
+  await link(
+    owner.getByRole("navigation", { name: "Workspace pages" }),
+    "Stock Management",
+  ).click();
+  await button(owner, "Add Medicine").click();
+  const addMedicine = owner.getByRole("dialog", { name: "Add Medicine" });
+  const editMatch = owner.getByRole("dialog", { name: "Edit catalogue entry" });
+  await addMedicine.getByLabel("Brand", { exact: true }).fill("Draft brand");
+  await addMedicine.getByLabel("Medicine Name").fill(medicine);
+  await button(nameMatches, /SMOKE-MED/).click();
+  await addMedicine.waitFor({ state: "detached" });
+  assert.equal(await editMatch.getByLabel("SKU").inputValue(), "SMOKE-MED");
+  await button(editMatch, "Cancel").click();
+  assert.equal(
+    await addMedicine.getByLabel("Medicine Name").inputValue(),
+    medicine,
+  );
+  assert.equal(
+    await addMedicine.getByLabel("Brand", { exact: true }).inputValue(),
+    "Draft brand",
+  );
+  await button(nameMatches, /SMOKE-MED/).click();
+  await editMatch
+    .getByLabel("Verified GST rate (%)", { exact: true })
+    .fill("12");
+  await button(editMatch, "Save").click();
+  await owner.getByText("Catalogue entry saved.", { exact: true }).waitFor();
+  await owner.getByRole("textbox", { name: "Search medicines" }).fill(medicine);
+  await link(owner, medicine).click();
+  await owner.getByText("12%", { exact: true }).waitFor();
+  assert.equal(Number(owner.url().split("/").at(-1)), medicineId);
 
   const saleSearch = owner.getByRole("textbox", {
     name: "Search medicines for sale",

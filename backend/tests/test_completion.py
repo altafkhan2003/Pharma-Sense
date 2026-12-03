@@ -466,6 +466,17 @@ class CompletionTests(unittest.TestCase):
         self.request("PATCH", f"/orders/{order['id']}/status", {"status": "cancelled"})
         self.assertIsNone(self.request("GET", path)["unitCost"])
 
+        inactive = self.medicine("FOUR", name="Test")
+        self.request("DELETE", f"/medicines/{inactive}")
+        path = "/medicines/name-matches"
+        first = self.request("GET", f"{path}?q=tEsT&pageSize=2")
+        second = self.request("GET", f"{path}?q=tEsT&pageSize=2&page=2")
+        self.assertEqual(first["total"], 4)
+        self.assertEqual([row["id"] for row in first["items"]], [exact, inactive])
+        self.assertFalse(first["items"][1]["isActive"])
+        self.assertEqual([row["id"] for row in second["items"]], [prefix, partial])
+        self.assertEqual(self.request("GET", f"{path}?q=ONE")["total"], 0)
+
 
 
 class MigrationTests(unittest.TestCase):

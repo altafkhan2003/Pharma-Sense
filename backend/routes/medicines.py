@@ -57,6 +57,13 @@ def list_medicines():
     return success(result)
 
 
+@bp.get("/medicines/name-matches")
+@api_endpoint
+@require_permissions("inventory.view", "inventory.change")
+def medicine_name_matches():
+    return success(inventory_functions.list_medicine_name_matches(query_text(), *pagination_args()))
+
+
 @bp.post("/medicines")
 @api_endpoint
 @require_permissions("inventory.view", "inventory.change")
