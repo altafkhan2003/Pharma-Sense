@@ -77,14 +77,16 @@ def inventory_summary(connection):
     return dict(zip(("totalMedicines", "lowStockCount", "expiringSoonCount", "outOfStockCount", "inStockCount"), counts))
 
 
-def list_sale_catalogue(query, number, size):
+def list_sale_catalogue(query, number, size, *, include_unavailable=False):
     source = f"""
         SELECT id, name, sku, brand, unit, package_unit, package_quantity, base_unit, quantity_on_hand,
                stock_in_base_units, loose_quantity, loose_sale_allowed, unit_selling_price,
                selling_price, gst_rate, status, is_active, is_out_of_stock FROM ({MEDICINES})
     """
-    return search_page(get_db_connection(), source,
-                       "is_active = 1 AND is_out_of_stock = 0 AND gst_rate BETWEEN 0 AND 100",
+    where = "is_active = 1"
+    if not include_unavailable:
+        where += " AND is_out_of_stock = 0 AND gst_rate BETWEEN 0 AND 100"
+    return search_page(get_db_connection(), source, where,
                        ("name", "sku", "brand"), query, number, size)
 
 

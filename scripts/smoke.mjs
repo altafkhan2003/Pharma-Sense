@@ -363,6 +363,49 @@ try {
   await owner.getByText("12%", { exact: true }).waitFor();
   const medicineId = Number(owner.url().split("/").at(-1));
 
+  const saleSearch = owner.getByRole("textbox", {
+    name: "Search medicines for sale",
+  });
+  const saleResults = owner.getByRole("region", {
+    name: "Medicine search results",
+  });
+  await link(owner, "Sales & Invoicing").click();
+  const firstCataloguePage = owner.waitForResponse((response) =>
+    response
+      .url()
+      .includes("/sales/catalogue?includeUnavailable=true&page=1&pageSize=12"),
+  );
+  await saleSearch.click();
+  await firstCataloguePage;
+  await saleResults.getByRole("button").nth(11).waitFor();
+  const firstResult = await saleResults
+    .getByRole("button")
+    .first()
+    .textContent();
+  const nextCataloguePage = owner.waitForResponse((response) =>
+    response
+      .url()
+      .includes("/sales/catalogue?includeUnavailable=true&page=2&pageSize=12"),
+  );
+  await saleResults.evaluate((results) => {
+    results.scrollTop = results.scrollHeight;
+  });
+  await nextCataloguePage;
+  await saleResults.getByRole("button").nth(23).waitFor();
+  assert.equal(
+    await saleResults.getByRole("button").first().textContent(),
+    firstResult,
+  );
+  await saleSearch.fill("SMOKE-MED");
+  const unavailableMedicine = button(saleResults, new RegExp(medicine));
+  await unavailableMedicine.waitFor();
+  assert.equal(await unavailableMedicine.isDisabled(), true);
+  assert.match(
+    await unavailableMedicine.textContent(),
+    /No stock available for sale/,
+  );
+  await button(owner, "Clear").click();
+
   await link(owner, "Suppliers").click();
   await button(owner, "Add Supplier").click();
   dialog = owner.getByRole("dialog");
@@ -582,13 +625,8 @@ try {
     "Dashboard",
   ).click();
   await dashboard.getByRole("link", { name: /^Expiring Soon/ }).click();
-  assert.equal(
-    new URL(owner.url()).searchParams.get("status"),
-    "expiring_soon",
-  );
-  await link(owner, medicine).waitFor();
-
-  await link(owner, "Expiry Alerts").click();
+  await owner.waitForURL(`${web}/expiry`);
+  await heading(owner, "Expiry Alerts").waitFor();
   await button(owner, "Expiring Soon").click();
   const expiryCell = owner.getByRole("cell", { name: "SMOKE-BATCH" });
   await expiryCell.waitFor();

@@ -4,7 +4,7 @@ from functions import inventory_functions
 from .filters import expiry_filters, inventory_filters
 from .common import (
     api_endpoint, require_permissions, get_json_object, optional_bool, optional_string, pagination_args,
-    positive_int, positive_number, query_text, required_string, success, iso_date,
+    positive_int, positive_number, query_bool, query_text, required_string, success, iso_date,
 )
 
 bp = Blueprint("medicines", __name__, url_prefix="/api")
@@ -148,7 +148,9 @@ def expiry_alerts():
 @api_endpoint
 @require_permissions("sales.create")
 def sale_catalogue():
-    result = inventory_functions.list_sale_catalogue(query_text(), *pagination_args())
+    result = inventory_functions.list_sale_catalogue(
+        query_text(), *pagination_args(), include_unavailable=query_bool("includeUnavailable", False),
+    )
     return success(result)
 
 

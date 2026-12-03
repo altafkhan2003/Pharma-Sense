@@ -32,6 +32,8 @@ import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 
 import { InvoiceFilters } from "../../components/app/InvoiceFilters";
 
+const MEDICINE_PAGE_SIZE = 12;
+
 function looseAvailable(medicine) {
   return Boolean(
     medicine.looseSaleAllowed &&
@@ -50,13 +52,36 @@ function priceFor(medicine) {
     : medicine.price;
 }
 
+function saleAvailability(medicine, line) {
+  const mode = line?.quantityMode || (medicine.stockQty > 0 ? "pack" : "loose");
+  const hasStock = !medicine.isOutOfStock && stockFor(medicine, mode) > 0;
+  const hasGst =
+    Number.isFinite(medicine.gstRate) &&
+    medicine.gstRate >= 0 &&
+    medicine.gstRate <= 100;
+  if (!hasStock && !hasGst) return "No stock · GST rate required";
+  if (!hasStock) return "No stock available for sale";
+  if (!hasGst) return "GST rate required";
+  if (mode === "pack" ? medicine.price == null : !looseAvailable(medicine))
+    return "Sale price or unit required";
+  if (stockFor(medicine, mode) <= (line?.quantity || 0))
+    return "Available stock already in invoice";
+  return "";
+}
+
 export function Sales() {
   const user = useCurrentUser();
   const canCreate = can(user, "sales.create");
   const canView = can(user, "sales.view");
   const send = useOperation();
   const [cart, setCart] = useState([]);
-  const [query, setQuery] = useState("");
+  const [medicineSearch, setMedicineSearch] = useState({
+    query: "",
+    page: 1,
+    previous: [],
+  });
+  const [searchOpen, setSearchOpen] = useState(false);
+  const { query, page, previous } = medicineSearch;
   const [customer, setCustomer] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [payment, setPayment] = useState("Cash");
@@ -68,22 +93,47 @@ export function Sales() {
   const recents = sales.items.map(invoiceView);
   const summary = sales.data?.summary;
   const medicines = useApiData(
-    canCreate && query.trim()
-      ? queryPath("/sales/catalogue", { q: query.trim(), pageSize: 12 })
+    canCreate && searchOpen
+      ? queryPath("/sales/catalogue", {
+          q: query.trim(),
+          includeUnavailable: true,
+          page,
+          pageSize: MEDICINE_PAGE_SIZE,
+        })
       : null,
   );
-  const matches = (medicines.data?.items || [])
-    .map(medicineView)
-    .filter((medicine) => {
-      const line = cart.find((item) => item.id === medicine.id);
-      const mode =
-        line?.quantityMode || (medicine.stockQty > 0 ? "pack" : "loose");
-      return (
-        (mode === "pack" ? medicine.price != null : looseAvailable(medicine)) &&
-        stockFor(medicine, mode) > (line?.quantity || 0)
-      );
-    })
-    .slice(0, 6);
+  const matches = previous
+    .concat(medicines.data?.items || [])
+    .map(medicineView);
+
+  function setQuery(next) {
+    setMedicineSearch({ query: next, page: 1, previous: [] });
+  }
+
+  function closeMedicineSearch() {
+    setQuery("");
+    setSearchOpen(false);
+  }
+
+  function loadMoreMedicines(event) {
+    const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
+    if (
+      !medicines.data ||
+      page * MEDICINE_PAGE_SIZE >= medicines.data.total ||
+      scrollHeight - scrollTop - clientHeight > 48
+    )
+      return;
+    setMedicineSearch((current) =>
+      current === medicineSearch
+        ? {
+            query,
+            page: page + 1,
+            previous: previous.concat(medicines.data.items),
+          }
+        : current,
+    );
+  }
+
   const estimate = cart.reduce(
     (sum, item) => sum + priceFor(item) * item.quantity,
     0,
@@ -116,7 +166,7 @@ export function Sales() {
         },
       ];
     });
-    setQuery("");
+    closeMedicineSearch();
   }
   function quantity(id, delta) {
     const current = cart.find((x) => x.id === id);
@@ -154,7 +204,7 @@ export function Sales() {
     setPayment("Cash");
     setSavedInvoice(null);
     setError("");
-    setQuery("");
+    closeMedicineSearch();
     setFeedback("");
   }
 
@@ -186,7 +236,7 @@ export function Sales() {
         setCart([]);
         setCustomer("");
         setCustomerPhone("");
-        setQuery("");
+        closeMedicineSearch();
         setPayment("Cash");
         sales.refresh();
         medicines.refresh();
@@ -301,16 +351,32 @@ export function Sales() {
                     className="block text-sm font-medium"
                     htmlFor="sale-medicine-search"
                   >
-                    Search stocked medicines
+                    Search medicines for sale
                   </label>
-                  <div className="search-field mt-1">
+                  <div
+                    className="search-field mt-1"
+                    onBlur={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget))
+                        setSearchOpen(false);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") setSearchOpen(false);
+                    }}
+                  >
                     <Search aria-hidden="true" size={15} />
                     <input
                       id="sale-medicine-search"
                       aria-label="Search medicines for sale"
                       className="input pr-14"
                       value={query}
-                      onChange={(e) => setQuery(e.target.value)}
+                      autoComplete="off"
+                      maxLength={200}
+                      onFocus={() => setSearchOpen(true)}
+                      onClick={() => setSearchOpen(true)}
+                      onChange={(event) => {
+                        setQuery(event.target.value);
+                        setSearchOpen(true);
+                      }}
                       placeholder="Name, brand or SKU…"
                     />
                     {query && (
@@ -322,44 +388,69 @@ export function Sales() {
                         Clear
                       </button>
                     )}
-                    {matches.length > 0 && (
-                      <div className="absolute z-10 mt-1 w-full rounded-lg border bg-white shadow-lg">
-                        {matches.map((x) => (
-                          <button
-                            type="button"
-                            onClick={() => add(x)}
-                            className="flex w-full flex-wrap justify-between gap-2 break-words px-4 py-3 text-left text-sm hover:bg-brand-50"
-                            key={x.id}
+                    {searchOpen && (
+                      <div
+                        role="region"
+                        aria-label="Medicine search results"
+                        className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto overscroll-contain rounded-lg border bg-white shadow-lg"
+                        tabIndex={0}
+                        onScroll={loadMoreMedicines}
+                        key={query}
+                      >
+                        {matches.map((item) => {
+                          const unavailable = saleAvailability(
+                            item,
+                            cart.find((line) => line.id === item.id),
+                          );
+                          return (
+                            <button
+                              type="button"
+                              disabled={Boolean(unavailable)}
+                              onClick={() => add(item)}
+                              className="block w-full break-words px-4 py-3 text-left text-sm enabled:hover:bg-brand-50 disabled:cursor-default"
+                              key={item.id}
+                            >
+                              <b>{item.name}</b>
+                              <span className="block text-xs text-slate-600">
+                                {[item.brand, item.sku]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                              <small className="block">
+                                {unavailable || (
+                                  <>
+                                    {item.stockQty > 0 &&
+                                      `${item.stockQty} packs · ${money(item.price)} per pack`}
+                                    {looseAvailable(item) &&
+                                      `${item.stockQty > 0 ? " · " : ""}${item.stockInBaseUnits} ${item.baseUnit} available loose`}
+                                  </>
+                                )}
+                              </small>
+                            </button>
+                          );
+                        })}
+                        {(medicines.loading || medicines.error) && (
+                          <div className="px-3 py-2">
+                            <ApiFeedback
+                              request={medicines}
+                              loadingText="Searching medicines…"
+                            />
+                          </div>
+                        )}
+                        {medicines.data && !matches.length && (
+                          <p
+                            role="status"
+                            className="px-4 py-3 text-sm text-slate-600"
                           >
-                            <span>
-                              <b>{x.name}</b> · {x.brand}
-                            </span>
-                            <small>
-                              {x.stockQty} packs · {money(x.price)} per pack
-                              {looseAvailable(x) &&
-                                ` · ${x.stockInBaseUnits} ${x.baseUnit} available loose`}
-                            </small>
-                          </button>
-                        ))}
+                            {query.trim()
+                              ? "No medicines match your search."
+                              : "No medicines in the catalogue."}
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>
                 </div>
-              </div>
-              <div className="break-words">
-                <ApiFeedback
-                  request={medicines}
-                  loadingText="Searching medicines…"
-                />
-                {query.trim() &&
-                  !medicines.loading &&
-                  !medicines.error &&
-                  !matches.length && (
-                    <p className="mt-2 text-sm text-slate-500">
-                      No available medicines match “{query}”. Clear the search
-                      to try again.
-                    </p>
-                  )}
               </div>
             </section>
             <section className="card overflow-hidden">

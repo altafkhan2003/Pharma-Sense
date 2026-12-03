@@ -16,6 +16,7 @@ const medicine = {
   name: "Test medicine",
   brand: "Test brand",
   sellingPrice: 11.25,
+  gstRate: 12,
   quantityOnHand: 3,
   status: "in_stock",
 };

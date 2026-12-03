@@ -94,7 +94,7 @@ export function Dashboard() {
           <StatCard
             icon={CalendarClock}
             title="Expiring Soon"
-            to="/stock?status=expiring_soon"
+            to="/expiry"
             value={summary?.expiringSoonCount ?? "—"}
             note="Within 30 days"
             tone="bg-rose-50 text-rose-600"
