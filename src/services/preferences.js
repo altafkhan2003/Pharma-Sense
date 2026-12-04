@@ -1,10 +1,18 @@
-export function shouldConfirmDiscard() {
+const key = "pharmaSensePreferences";
+const defaults = { compact: false, confirmDiscard: true };
+
+export function readPreferences() {
   try {
-    return (
-      JSON.parse(localStorage.getItem("pharmaSensePreferences") || "{}")
-        .confirmDiscard !== false
-    );
+    return { ...defaults, ...JSON.parse(localStorage.getItem(key) || "{}") };
   } catch {
-    return true;
+    return { ...defaults };
   }
+}
+
+export function savePreferences(preferences) {
+  localStorage.setItem(key, JSON.stringify(preferences));
+}
+
+export function shouldConfirmDiscard() {
+  return readPreferences().confirmDiscard !== false;
 }

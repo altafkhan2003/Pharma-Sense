@@ -9,16 +9,10 @@ import {
   SectionHeading,
 } from "../../components/app/PageLayout";
 import { useCurrentUser } from "../../components/auth/Protected";
-const KEY = "pharmaSensePreferences";
-const defaults = { compact: false, confirmDiscard: true };
+import { readPreferences, savePreferences } from "../../services/preferences";
+
 export function Settings() {
-  const [prefs, setPrefs] = useState(() => {
-    try {
-      return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
-    } catch {
-      return defaults;
-    }
-  });
+  const [prefs, setPrefs] = useState(readPreferences);
   const [message, setMessage] = useState("");
   useEffect(() => {
     document.body.classList.toggle("compact-tables", prefs.compact);
@@ -26,7 +20,7 @@ export function Settings() {
   function change(key, value) {
     const next = { ...prefs, [key]: value };
     try {
-      localStorage.setItem(KEY, JSON.stringify(next));
+      savePreferences(next);
       setPrefs(next);
       setMessage("Preference saved in this browser.");
     } catch {
