@@ -4,9 +4,9 @@ from datetime import date, timedelta
 from database.business_time import business_date
 from database.db import get_db_connection
 from .inventory_functions import inventory_summary, list_expiry_alerts, list_medicines
-from .order_functions import ORDERS, list_purchase_orders
+from .order_functions import ORDERS, SUPPLIER_DUE, list_purchase_orders
 from .records import amount, date_bounds, page, range_conditions
-from .sales_functions import filtered_invoices, list_sales
+from .sales_functions import CREDIT_DUE, INVOICE_AGE, filtered_invoices, list_sales
 
 
 def get_dashboard_summary(filters, permissions):
@@ -44,6 +44,7 @@ def get_report(report_type, filters, page_number, page_size, detail=False):
     fetch = {
         "inventory": list_medicines, "expiry": list_expiry_alerts,
         "orders": list_purchase_orders, "sales": list_sales, "credit": credit_report,
+        "supplier-due": supplier_due_report,
     }[report_type]
     if detail:
         fetch = {"inventory": stock_report, "orders": purchase_line_report, "sales": sales_line_report}.get(report_type, fetch)
@@ -108,11 +109,31 @@ def credit_report(filters, number, size):
     invoices, args = filtered_invoices(filters)
     return page(get_db_connection(), f"""
         SELECT id, invoice_number, sale_date, customer_name, customer_phone,
-            ROUND(total_amount - amount_paid, 2) AS amount_due
-        FROM ({invoices}) WHERE lower(payment_method) = 'credit'
-          AND lower(payment_status) IN ('pending', 'partial') AND total_amount > amount_paid
+            ROUND(total_amount - amount_paid, 2) AS amount_due, {INVOICE_AGE} AS age_days
+        FROM ({invoices}) WHERE {CREDIT_DUE}
         ORDER BY id DESC
     """, args, number, size)
+
+
+def supplier_due_report(filters, number, size):
+    start, end = date_bounds(filters)
+    conditions = f"""
+        FROM ({ORDERS})
+        WHERE {SUPPLIER_DUE}
+          AND (:q = '' OR instr(lower(order_number), lower(:q)) OR instr(lower(supplier_name), lower(:q)))
+          AND (:supplierId IS NULL OR supplier_id = :supplierId)
+          AND (:supplier = '' OR instr(lower(supplier_name), lower(:supplier)))
+          AND {range_conditions('order_date', start, end)}
+    """
+    args = {**filters, "start": start, "end": end}
+    conn = get_db_connection()
+    total, balance = conn.execute(f"SELECT COUNT(*), COALESCE(SUM(payable_balance), 0) {conditions}", args).fetchone()
+    result = page(conn, f"""
+        SELECT id, order_number, supplier_name, order_date, status, payable_amount, amount_paid,
+               payable_balance AS amount_due, payable_approved_at, days_since_approval
+        {conditions} ORDER BY id DESC
+    """, args, number, size, total=total)
+    return {**result, "summary": {"amountDue": float(amount(balance))}}
 
 
 def purchase_line_report(filters, number, size):

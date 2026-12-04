@@ -30,6 +30,8 @@ def create_app(test_config=None):
     if test_config:
         app.config.update(test_config)
 
+    if app.config["PHASE5_PAYMENT_POLICY"] not in ("legacy", "prepare", "enforce"):
+        raise ValueError("PHARMASENSE_PHASE5_PAYMENT_POLICY must be legacy, prepare, or enforce.")
     app.config["BUSINESS_ZONE"] = configure_business_timezone(app.config["BUSINESS_TIMEZONE"])
     app.config["TRUSTED_PROXIES"] = frozenset(ip_address(value) for value in app.config["TRUSTED_PROXIES"])
     app.teardown_appcontext(close_db_connection)

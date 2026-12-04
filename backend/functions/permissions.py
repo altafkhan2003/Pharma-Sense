@@ -15,6 +15,13 @@ PERMISSIONS = {
 }
 
 
+PAYMENT_PERMISSIONS = {
+    "payments.credit": "Record full customer credit settlements",
+    "payments.supplier": "Record full approved supplier payments",
+}
+ALL_PERMISSIONS = {**PERMISSIONS, **PAYMENT_PERMISSIONS}
+
+
 def effective_permissions(user):
     if user["role"] == "owner" or user["permissions_json"] is None:
         return list(PERMISSIONS)

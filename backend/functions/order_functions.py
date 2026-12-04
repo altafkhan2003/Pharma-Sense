@@ -4,10 +4,14 @@ from database.db import get_db_connection, transaction
 from .admin_audit import record_event
 from .errors import ConflictError, DomainConflict, InvalidDataError, RecordNotFound
 from .inventory_functions import MAX_STOCK, insert_batch, pack_size, require_medicine, stock_movement
+from .payment_access import require_payment_access
+from .pilot import payment_policy
 from .records import amount, bounded_total, date_bounds, day, dto, next_number, page, rows
 
 OPEN_STATUSES = ("processing", "in_transit", "partially_received")
 RECEIVED_STATUSES = ("received", "short_closed")
+SUPPLIER_DUE = "status IN ('received','short_closed') AND payable_balance > 0"
+SUPPLIER_APPROVAL_AGE = "MAX(0, CAST(julianday(business_day()) - julianday(event_day(payable_approved_at)) AS INTEGER))"
 LATE_ORDER = """(o.status IN ('processing','in_transit','partially_received')
     AND o.expected_delivery_date < business_day() AND EXISTS (
         SELECT 1 FROM purchase_order_items i WHERE i.purchase_order_id = o.id
@@ -15,7 +19,7 @@ LATE_ORDER = """(o.status IN ('processing','in_transit','partially_received')
     ))"""
 
 ORDERS = f"""
-    SELECT o.*, f.payable_approval_id, f.payable_amount, f.payable_basis, f.payable_source_reference,
+    SELECT o.*, {SUPPLIER_APPROVAL_AGE} AS days_since_approval, f.payable_approval_id, f.payable_amount, f.payable_basis, f.payable_source_reference,
            f.payable_approved_by, f.payable_approved_at, f.received_amount, f.payable_balance,
            s.name AS supplier_name, payment.method AS supplier_payment_method,
            payment.amount AS supplier_payment_amount, payment.recorded_at AS supplier_paid_at,
@@ -38,7 +42,7 @@ def list_purchase_orders(filters, number, size):
     connection = get_db_connection()
     result = page(connection, f"""
         SELECT * FROM ({ORDERS})
-        WHERE (order_number LIKE ? OR supplier_name LIKE ?) AND (? = 'all' OR status = ? OR display_status = ? OR (? = 'unpaid_received' AND status IN ('received','short_closed') AND payable_balance > 0))
+        WHERE (order_number LIKE ? OR supplier_name LIKE ?) AND (? = 'all' OR status = ? OR display_status = ? OR (? = 'unpaid_received' AND ({SUPPLIER_DUE})))
           AND (? IS NULL OR supplier_id = ?) AND (? IS NULL OR order_date >= ?) AND (? IS NULL OR order_date <= ?)
         ORDER BY id DESC
     """, (text, text, status, status, status, status, supplier, supplier, start, start, end, end), number, size)
@@ -50,7 +54,7 @@ def list_purchase_orders(filters, number, size):
                COUNT(CASE WHEN display_status = 'delayed' THEN 1 END),
                COUNT(CASE WHEN status = 'received' THEN 1 END),
                COALESCE(SUM(CASE WHEN status NOT IN ('received','short_closed','cancelled') THEN total_amount - amount_paid END),0),
-               ROUND(COALESCE(SUM(CASE WHEN status IN ('received','short_closed') AND payable_balance > 0 THEN payable_balance END),0),2),
+               ROUND(COALESCE(SUM(CASE WHEN {SUPPLIER_DUE} THEN payable_balance END),0),2),
                COUNT(CASE WHEN status IN ('received','short_closed') AND payable_approval_id IS NULL THEN 1 END),
                ROUND(COALESCE(SUM(CASE WHEN status IN ('received','short_closed') AND payable_balance < 0 THEN -payable_balance END),0),2)
         FROM ({ORDERS})
@@ -419,7 +423,13 @@ def pay_supplier(order_id, payload, user_id, operation_key):
                      (order_id, str(due), payload["method"], user_id))
         conn.execute("UPDATE purchase_orders SET amount_paid = ?, updated_at = utc_now() WHERE id = ?",
                      (order["payable_amount"], order_id))
+        if payment_policy() != "legacy":
+            record_event(conn, user_id, "payment.supplier_paid", "purchase_order", order_id,
+                         before={"amountDue": str(due), "approvalId": order["payable_approval_id"]},
+                         after={"amountDue": "0.00", "approvalId": order["payable_approval_id"],
+                                "method": payload["method"], "amount": str(due)})
         return get_purchase_order(order_id)
 
     with transaction() as conn:
+        require_payment_access(conn, user_id, "payments.supplier")
         return replayable_write(conn, user_id, operation_key, f"supplier-payment:{order_id}", payload, record)

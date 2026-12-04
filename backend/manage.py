@@ -14,7 +14,7 @@ from app import create_app
 from functions.auth_functions import create_user
 from functions.errors import ConflictError, InvalidDataError
 from functions.inventory_functions import insert_batch, pack_size
-from functions.permissions import PERMISSIONS
+from functions.permissions import ALL_PERMISSIONS
 from database.business_time import business_date
 from database.db import DatabaseUnavailable, transaction
 from database.demo_import import import_extended_demo
@@ -92,7 +92,7 @@ def main():
     account.add_argument("--email", required=True)
     account.add_argument("--phone")
     account.add_argument("--role", choices=("owner", "staff"), default="staff")
-    account.add_argument("--grant", action="append", choices=PERMISSIONS, default=None,
+    account.add_argument("--grant", action="append", choices=ALL_PERMISSIONS, default=None,
                          help="Repeat to grant staff capabilities.")
     account.add_argument("--no-grants", action="store_true", help="Explicitly create staff without capabilities.")
     for command, path_option in (("backup", "--backup"), ("restore", "--database")):

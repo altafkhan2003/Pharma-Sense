@@ -13,6 +13,7 @@ from database.db import DatabaseUnavailable
 
 from functions import auth_functions
 from functions.errors import (
+    PermissionDenied,
     ConflictError,
     InsufficientStockError,
     InvalidDataError,
@@ -245,6 +246,8 @@ def current_user_id():
 
 
 def handle_data_error(error):
+    if isinstance(error, PermissionDenied):
+        return failure("FORBIDDEN", str(error), 403)
     if isinstance(error, RecordNotFound):
         return failure("NOT_FOUND", str(error) or "Record not found.", 404)
     if isinstance(error, ConflictError):
@@ -269,7 +272,7 @@ def api_endpoint(fn):
             return failure("REQUEST_TOO_LARGE", "The request exceeds the supported size.", 413)
         except Exception as error:
             if isinstance(error, (RecordNotFound, ConflictError,
-                                  InsufficientStockError, InvalidDataError)):
+                                  InsufficientStockError, InvalidDataError, PermissionDenied)):
                 return handle_data_error(error)
             if isinstance(error, DatabaseUnavailable):
                 return failure("DATABASE_UNAVAILABLE", str(error), 503)

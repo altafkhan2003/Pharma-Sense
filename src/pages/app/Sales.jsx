@@ -87,7 +87,14 @@ export function Sales() {
   const [feedback, setFeedback] = useState("");
   const { submit: write, saving, error, setError } = useWrite();
   const [filters, setFilters] = useState({});
-  const sales = useApiPage(canView ? "/sales" : null, filters, 6);
+  const [dueOnly, setDueOnly] = useState(false);
+  const stagedPayments = user?.paymentPolicy && user.paymentPolicy !== "legacy";
+  const creditDue = Boolean(stagedPayments && dueOnly);
+  const sales = useApiPage(
+    canView ? "/sales" : null,
+    { ...filters, creditDue },
+    6,
+  );
   const recents = sales.items.map(invoiceView);
   const summary = sales.data?.summary;
   function draftIdentity() {
@@ -389,7 +396,30 @@ export function Sales() {
       {canView && (
         <section className="card mt-6 overflow-hidden">
           <div className="panel-toolbar">
-            <SectionHeading title="Recent invoices" />
+            <SectionHeading
+              title={creditDue ? "Credit due" : "Recent invoices"}
+              action={
+                stagedPayments && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={dueOnly}
+                      onChange={(event) => {
+                        setDueOnly(event.target.checked);
+                        setFilters(
+                          ({
+                            paymentMethod: _method,
+                            paymentStatus: _status,
+                            ...current
+                          }) => current,
+                        );
+                      }}
+                    />
+                    Credit due only
+                  </label>
+                )
+              }
+            />
             <p className="mt-1 text-sm text-slate-500">
               Review saved invoices and payment status.
             </p>
@@ -398,6 +428,7 @@ export function Sales() {
             <InvoiceFilters
               values={filters}
               paymentLabel="Filter by payment method"
+              creditOnly={creditDue}
               onChange={(key, value) =>
                 setFilters((current) => ({ ...current, [key]: value }))
               }
@@ -412,7 +443,8 @@ export function Sales() {
                   "Customer",
                   "Items",
                   "Payment",
-                  "Amount",
+                  creditDue ? "Outstanding" : "Amount",
+                  ...(creditDue ? ["Days since invoice"] : []),
                   "Status",
                 ].map((x) => (
                   <th className="px-4 py-3" key={x}>
@@ -441,7 +473,12 @@ export function Sales() {
                     {x.settlementMethod &&
                       ` · settled via ${x.settlementMethod}`}
                   </td>
-                  <td className="table-cell">{money(x.total)}</td>
+                  <td className="table-cell">
+                    {money(creditDue ? x.amountDue : x.total)}
+                  </td>
+                  {creditDue && (
+                    <td className="table-cell">{x.ageDays ?? "—"}</td>
+                  )}
                   <td className="table-cell">
                     <InvoiceStatus status={x.paymentStatus} />
                   </td>
@@ -449,7 +486,7 @@ export function Sales() {
               ))}
               {!sales.loading && !sales.error && !recents.length && (
                 <tr>
-                  <td colSpan={6} className="empty-message">
+                  <td colSpan={creditDue ? 7 : 6} className="empty-message">
                     No invoices match.
                   </td>
                 </tr>

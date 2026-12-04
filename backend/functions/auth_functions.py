@@ -10,9 +10,9 @@ from werkzeug.security import generate_password_hash
 
 from database.db import get_db_connection, row_to_dict, store_identity, transaction
 from .admin_audit import record_event
-from .errors import ConflictError, OwnerAlreadyExists, RecordNotFound
+from .errors import ConflictError, InvalidDataError, OwnerAlreadyExists, RecordNotFound
 from .pilot import payment_policy, phase5_enabled
-from .permissions import PERMISSIONS, effective_permissions
+from .permissions import ALL_PERMISSIONS, PAYMENT_PERMISSIONS, effective_permissions
 from .records import page
 
 PUBLIC_COLUMNS = "id, full_name, email, phone, role, status, permissions_json, email_verified_at"
@@ -43,6 +43,7 @@ def insert_user(connection, full_name, email, password_hash, phone, role, permis
         raise OwnerAlreadyExists("An administrator account already exists. Sign in to continue.")
     if role == "staff" and permissions is None:
         permissions = []
+    validate_payment_grant_change(permissions or (), ())
     check_email(connection, email)
     try:
         cursor = connection.execute("""
@@ -146,13 +147,19 @@ def list_users(query, number, size):
     return result
 
 
+def validate_payment_grant_change(grants, previous):
+    additions = set(grants) - set(previous)
+    if additions.intersection(PAYMENT_PERMISSIONS) and payment_policy() == "legacy":
+        raise InvalidDataError("Payment grants can be assigned during pilot payment preparation or enforcement.")
+
+
 def account_summary(user):
     return {
         "role": user["role"], "status": user["status"].lower(),
         "grantMode": "owner" if user["role"] == "owner" else (
             "legacy-full" if user["permissions_json"] is None else "explicit"
         ),
-        "permissions": [name for name in PERMISSIONS if name in effective_permissions(user)],
+        "permissions": [name for name in ALL_PERMISSIONS if name in effective_permissions(user)],
         "emailVerified": user["email_verified_at"] is not None,
     }
 
@@ -166,8 +173,17 @@ def update_user(user_id, changes, actor=None):
             check_email(connection, changes["email"], user_id)
             if changes["email"].lower() != user["email"].lower():
                 changes = {**changes, "email_verified_at": None}
-        if "permissions_json" in changes and user["role"] == "owner":
-            raise ConflictError("Owners always have all permissions.")
+        if "permissions_json" in changes:
+            if user["role"] == "owner":
+                raise ConflictError("Owners always have all permissions.")
+            grants = json.loads(changes["permissions_json"])
+            previous = effective_permissions(user)
+            validate_payment_grant_change(grants, previous)
+            if payment_policy() == "legacy":
+                # Keep grants staged for the pilot even if the legacy interface is in use.
+                preserved = set(previous).intersection(PAYMENT_PERMISSIONS)
+                changes = {**changes, "permissions_json": json.dumps([name for name in ALL_PERMISSIONS
+                           if name in grants or name in preserved])}
         disabling = changes.get("status") == "inactive" and user["status"].lower() == "active"
         if disabling and user["role"] == "owner" and not connection.execute("""
             SELECT 1 FROM users WHERE role = 'owner' AND lower(status) = 'active' AND id <> ? LIMIT 1

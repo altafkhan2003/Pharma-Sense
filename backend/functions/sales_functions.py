@@ -12,8 +12,14 @@ from database.db import get_db_connection, transaction
 from .admin_audit import record_event
 from .errors import ConflictError, DomainConflict, InsufficientStockError, InvalidDataError, RecordNotFound
 from .inventory_functions import pack_size, require_medicine, stock_movement
+from .payment_access import require_payment_access
+from .pilot import payment_policy
 from .records import amount, bounded_total, date_bounds, day, dto, next_number, page, range_conditions, rows
 from .settings_functions import invoice_profile
+
+CREDIT_DUE = """lower(payment_method) = 'credit' AND lower(payment_status) IN ('pending', 'partial')
+    AND ROUND(total_amount - amount_paid, 2) > 0"""
+INVOICE_AGE = "MAX(0, CAST(julianday(business_day()) - julianday(date(sale_date)) AS INTEGER))"
 
 INVOICES = """
     SELECT s.*, settlement.method AS settlement_method, settlement.amount AS settlement_amount,
@@ -56,11 +62,14 @@ def filtered_invoices(filters):
 def list_sales(filters, number, size):
     conn = get_db_connection()
     query, args = filtered_invoices(filters)
+    if filters.get("creditDue"):
+        query = f"SELECT * FROM ({query}) WHERE {CREDIT_DUE}"
     totals = conn.execute(f"""
         SELECT COUNT(*), COALESCE(SUM(total_amount),0), COALESCE(AVG(total_amount),0),
                COALESCE(SUM(total_amount - amount_paid),0) FROM ({query})
     """, args).fetchone()
-    result = page(conn, f"{query} ORDER BY id DESC", args, number, size, total=totals[0])
+    timed = f"SELECT invoice.*, {INVOICE_AGE} AS age_days, ROUND(total_amount - amount_paid, 2) AS amount_due FROM ({query}) invoice"
+    result = page(conn, f"{timed} ORDER BY id DESC", args, number, size, total=totals[0])
     return {**result, "summary": dict(zip(("totalAmount", "averageInvoice", "amountDue"),
                                          (float(amount(value)) for value in totals[1:])))}
 
@@ -320,10 +329,17 @@ def settle_credit(sale_id, method, user_id, operation_key):
         due = amount(invoice["total_amount"]) - amount(invoice["amount_paid"])
         if due < 0:
             raise ConflictError("This invoice has an invalid outstanding balance.")
+        if due == 0 and payment_policy() == "enforce":
+            raise ConflictError("Only invoices with a positive outstanding Credit balance can be settled.")
         conn.execute("INSERT INTO invoice_settlements (sale_id, amount, method, user_id, recorded_at) VALUES (?, ?, ?, ?, utc_now())",
                      (sale_id, str(due), method, user_id))
         conn.execute("UPDATE sales SET amount_paid = total_amount, payment_status = 'paid' WHERE id = ?", (sale_id,))
+        if payment_policy() != "legacy":
+            record_event(conn, user_id, "payment.credit_settled", "sale", sale_id,
+                         before={"amountDue": str(due), "status": invoice["payment_status"]},
+                         after={"amountDue": "0.00", "status": "paid", "method": method, "amount": str(due)})
         return get_sale(sale_id)
 
     with transaction() as conn:
+        require_payment_access(conn, user_id, "payments.credit")
         return replayable_write(conn, user_id, operation_key, f"settle-credit:{sale_id}", {"method": method}, record)

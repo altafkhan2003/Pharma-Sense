@@ -21,6 +21,8 @@ const actions = {
   "lot.price_approved": "Lot price approved",
   "supplier.created": "Supplier added",
   "supplier.updated": "Supplier updated",
+  "payment.credit_settled": "Customer credit settled",
+  "payment.supplier_paid": "Supplier payment recorded",
   "order.received": "Purchase order receipt status changed",
   "order.transitioned": "Purchase order status changed",
   "order.short_closed": "Purchase order short closed",

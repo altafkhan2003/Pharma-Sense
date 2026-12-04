@@ -5,7 +5,8 @@ from flask import Blueprint
 from functions import auth_functions
 from .verification import STAFF_EMAIL_SCOPE, confirm_code, create_verified_staff, request_code
 from functions.errors import InvalidDataError
-from functions.permissions import PERMISSIONS
+from functions.permissions import ALL_PERMISSIONS, PERMISSIONS
+from functions.pilot import payment_policy
 from .common import (
     account_email, api_endpoint, current_user_id, get_json_object, optional_string,
     owner_required, pagination_args, password_hash, query_text, required_string, success,
@@ -18,9 +19,9 @@ def permissions(data):
     if "permissions" not in data:
         raise InvalidDataError("Provide an explicit permission list. Use an empty list for no grants.")
     value = data["permissions"]
-    if not isinstance(value, list) or any(not isinstance(key, str) or key not in PERMISSIONS for key in value):
+    if not isinstance(value, list) or any(not isinstance(key, str) or key not in ALL_PERMISSIONS for key in value):
         raise InvalidDataError("Choose valid account permissions.")
-    return [key for key in PERMISSIONS if key in value]
+    return [key for key in ALL_PERMISSIONS if key in value]
 
 
 @bp.get("")
@@ -28,7 +29,7 @@ def permissions(data):
 @owner_required
 def list_users():
     result = auth_functions.list_users(query_text(), *pagination_args())
-    return success({**result, "permissionOptions": PERMISSIONS, "defaultPermissions": []})
+    return success({**result, "permissionOptions": ALL_PERMISSIONS if payment_policy() != "legacy" else PERMISSIONS, "defaultPermissions": []})
 
 
 @bp.post("")

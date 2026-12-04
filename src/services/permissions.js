@@ -21,3 +21,16 @@ export function canOpen(user, page) {
     !pagePermissions[page] || pagePermissions[page].some((p) => can(user, p))
   );
 }
+
+const settlementGrants = {
+  credit: ["sales.view", "sales.create", "payments.credit"],
+  supplier: ["orders.view", "suppliers.manage", "payments.supplier"],
+};
+
+export function canSettlePayment(user, type) {
+  const [view, legacy, delegated] = settlementGrants[type];
+  return (
+    can(user, view) &&
+    can(user, user?.paymentPolicy === "enforce" ? delegated : legacy)
+  );
+}

@@ -84,6 +84,21 @@ const reports = {
       ["Customer", "customerName"],
       ["Phone", "customerPhone"],
       ["Credit outstanding", "amountDue", null, money],
+      ["Days since invoice", "ageDays"],
+    ],
+  },
+  "supplier-due": {
+    label: "Supplier due",
+    permission: "orders.view",
+    phased: true,
+    columns: [
+      ["Order", "orderNumber"],
+      ["Order date", "orderDate"],
+      ["Supplier", "supplierName"],
+      ["Approved payable", "payableAmount", null, money],
+      ["Posted payments", "amountPaid", null, money],
+      ["Balance due", "amountDue", null, money],
+      ["Days since approval", "daysSinceApproval"],
     ],
   },
   orders: {
@@ -122,8 +137,11 @@ const reports = {
 
 export function Reports() {
   const user = useCurrentUser();
-  const available = Object.entries(reports).filter(([, report]) =>
-    can(user, report.permission),
+  const available = Object.entries(reports).filter(
+    ([, report]) =>
+      can(user, report.permission) &&
+      (!report.phased ||
+        (user?.paymentPolicy && user.paymentPolicy !== "legacy")),
   );
   const [selection, setSelection] = useState("");
   const kind = available.some(([key]) => key === selection)
@@ -260,7 +278,7 @@ export function Reports() {
                   creditOnly={kind === "credit"}
                 />
               )}
-              {kind === "orders" &&
+              {["orders", "supplier-due"].includes(kind) &&
                 [
                   ["from", "From date"],
                   ["to", "To date"],
@@ -277,7 +295,7 @@ export function Reports() {
                     />
                   </label>
                 ))}
-              {["orders", "inventory"].includes(kind) && (
+              {["orders", "inventory", "supplier-due"].includes(kind) && (
                 <label className="text-sm font-medium">
                   Supplier
                   <input
@@ -355,6 +373,9 @@ export function Reports() {
                   {request.total} records
                   {request.data.summary?.totalAmount != null &&
                     ` · Gross invoiced ${money(request.data.summary.totalAmount)}`}
+                  {request.data.summary?.amountDue != null &&
+                    kind === "supplier-due" &&
+                    ` · Approved balance due ${money(request.data.summary.amountDue)}`}
                 </p>
               )}
             </div>

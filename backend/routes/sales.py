@@ -4,11 +4,12 @@ import re
 from flask import Blueprint, send_file
 from functions import sales_functions
 from functions.invoice_pdf import invoice_pdf
+from functions.pilot import payment_policy
 from .filters import PAYMENT_METHODS, sales_filters
 from functions.errors import RecordNotFound
 from .common import (
     api_endpoint, require_permissions, current_user_id, get_json_object, optional_string,
-    operation_key, pagination_args, positive_int, required_string, success,
+    operation_key, pagination_args, positive_int, query_bool, required_string, success,
 )
 
 bp = Blueprint("sales", __name__, url_prefix="/api/sales")
@@ -64,7 +65,9 @@ def _sale_payload(data):
 @require_permissions("sales.view")
 def list_sales():
     page, page_size = pagination_args()
-    return success(sales_functions.list_sales(sales_filters(), page, page_size))
+    filters = sales_filters()
+    filters["creditDue"] = payment_policy() != "legacy" and query_bool("creditDue", False)
+    return success(sales_functions.list_sales(filters, page, page_size))
 
 
 @bp.post("/preview")
@@ -118,7 +121,7 @@ def download_sale_pdf(sale_id):
 
 @bp.post("/<int:sale_id>/settlement")
 @api_endpoint
-@require_permissions("sales.view", "sales.create")
+@require_permissions("sales.view")
 def settle_credit(sale_id):
     method = required_string(get_json_object(), "method", "Payment method", 10)
     if method not in ("Cash", "UPI", "Card"):

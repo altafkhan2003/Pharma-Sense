@@ -23,7 +23,7 @@ import { useOperation } from "../../hooks/useOperation";
 import { useWrite } from "../../hooks/useWrite";
 import { PaymentDialog } from "../../components/app/PaymentDialog";
 import { apiRequest } from "../../services/api";
-import { can } from "../../services/permissions";
+import { can, canSettlePayment } from "../../services/permissions";
 import {
   displayDate,
   displayEventTimestamp,
@@ -63,8 +63,7 @@ export function OrderDetails() {
     receiptComplete &&
     !(order?.payableApprovalId && order?.supplierPaidAt);
   const canPay =
-    can(user, "orders.view") &&
-    can(user, "suppliers.manage") &&
+    canSettlePayment(user, "supplier") &&
     receiptComplete &&
     due > 0 &&
     !order.supplierPaidAt;
@@ -290,6 +289,14 @@ export function OrderDetails() {
                               money(Math.abs(due)),
                             ],
                           ]),
+                      ...(order.daysSinceApproval != null && due > 0
+                        ? [
+                            [
+                              "Days since payable approval",
+                              order.daysSinceApproval,
+                            ],
+                          ]
+                        : []),
                       ...(order.payableSourceReference
                         ? [["Approval source", order.payableSourceReference]]
                         : []),
@@ -300,7 +307,7 @@ export function OrderDetails() {
                       ["Payment method", order.supplierPaymentMethod],
                       [
                         "Payment recorded",
-                        `${order.supplierPaidAt} · ${order.supplierPaidBy || "—"}`,
+                        `${displayEventTimestamp(order.supplierPaidAt)} · ${order.supplierPaidBy || "—"}`,
                       ],
                     ]
                   : []),

@@ -153,7 +153,7 @@ def approve_payable(order_id):
 
 @bp.post("/<int:order_id>/payment")
 @api_endpoint
-@require_permissions("orders.view", "suppliers.manage")
+@require_permissions("orders.view")
 def pay_supplier(order_id):
     data = get_json_object()
     method = required_string(data, "method", "Payment method", 10)

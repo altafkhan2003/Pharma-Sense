@@ -21,7 +21,7 @@ import {
 
 import { PaymentDialog } from "../../components/app/PaymentDialog";
 import { useCurrentUser } from "../../components/auth/Protected";
-import { can } from "../../services/permissions";
+import { can, canSettlePayment } from "../../services/permissions";
 import { apiRequest } from "../../services/api";
 import { downloadBlob } from "../../services/export";
 import { useWrite } from "../../hooks/useWrite";
@@ -57,8 +57,8 @@ export function InvoiceDetails() {
   }
   const due = Math.round((invoice.total - invoice.amountPaid) * 100) / 100;
   const canSettle =
-    can(user, "sales.view") &&
-    can(user, "sales.create") &&
+    canSettlePayment(user, "credit") &&
+    (user?.paymentPolicy !== "enforce" || due > 0) &&
     invoice.payment === "Credit" &&
     ["pending", "partial"].includes(invoice.paymentStatus);
   return (
