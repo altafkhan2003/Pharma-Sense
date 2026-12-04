@@ -4,7 +4,7 @@ import re
 from flask import Blueprint, send_file
 from functions import sales_functions
 from functions.invoice_pdf import invoice_pdf
-from functions.pilot import payment_policy
+from functions.pilot import payment_pilot_active
 from .filters import PAYMENT_METHODS, sales_filters
 from functions.errors import RecordNotFound
 from .common import (
@@ -66,7 +66,7 @@ def _sale_payload(data):
 def list_sales():
     page, page_size = pagination_args()
     filters = sales_filters()
-    filters["creditDue"] = payment_policy() != "legacy" and query_bool("creditDue", False)
+    filters["creditDue"] = payment_pilot_active() and query_bool("creditDue", False)
     return success(sales_functions.list_sales(filters, page, page_size))
 
 

@@ -29,7 +29,7 @@ import {
   saveSaleDraft,
 } from "../../services/saleDraft";
 import { useCurrentUser } from "../../components/auth/Protected";
-import { can } from "../../services/permissions";
+import { can, paymentPilotActive } from "../../services/permissions";
 import { useApiPage } from "../../hooks/useApiData";
 import { useWrite } from "../../hooks/useWrite";
 import { invoiceView } from "../../services/records";
@@ -88,7 +88,7 @@ export function Sales() {
   const { submit: write, saving, error, setError } = useWrite();
   const [filters, setFilters] = useState({});
   const [dueOnly, setDueOnly] = useState(false);
-  const stagedPayments = user?.paymentPolicy && user.paymentPolicy !== "legacy";
+  const stagedPayments = paymentPilotActive(user);
   const creditDue = Boolean(stagedPayments && dueOnly);
   const sales = useApiPage(
     canView ? "/sales" : null,

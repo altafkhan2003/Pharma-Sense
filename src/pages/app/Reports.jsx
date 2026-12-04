@@ -13,7 +13,7 @@ import { useApiPage } from "../../hooks/useApiData";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 import { fetchReportSnapshot, statusLabel } from "../../services/records";
 import { useCurrentUser } from "../../components/auth/Protected";
-import { can } from "../../services/permissions";
+import { can, paymentPilotActive } from "../../services/permissions";
 import { useWrite } from "../../hooks/useWrite";
 
 const reports = {
@@ -140,8 +140,7 @@ export function Reports() {
   const available = Object.entries(reports).filter(
     ([, report]) =>
       can(user, report.permission) &&
-      (!report.phased ||
-        (user?.paymentPolicy && user.paymentPolicy !== "legacy")),
+      (!report.phased || paymentPilotActive(user)),
   );
   const [selection, setSelection] = useState("");
   const kind = available.some(([key]) => key === selection)
@@ -332,7 +331,9 @@ export function Reports() {
                     >
                       <option value="">All</option>
                       <option value="true">In stock</option>
-                      <option value="false">No unexpired stock</option>
+                      <option value="false">
+                        No available unexpired stock
+                      </option>
                     </select>
                   </label>
                   <label className="flex items-center gap-2 text-sm font-medium">

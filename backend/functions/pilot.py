@@ -10,4 +10,9 @@ def phase5_enabled():
 
 
 def payment_policy():
-    return current_app.config["PHASE5_PAYMENT_POLICY"] if phase5_enabled() else "legacy"
+    policy = current_app.config["PHASE5_PAYMENT_POLICY"]
+    return policy if policy == "legacy" or phase5_enabled() else "unavailable"
+
+
+def payment_pilot_active():
+    return payment_policy() in ("prepare", "enforce")

@@ -27,7 +27,12 @@ const settlementGrants = {
   supplier: ["orders.view", "suppliers.manage", "payments.supplier"],
 };
 
+export function paymentPilotActive(user) {
+  return ["prepare", "enforce"].includes(user?.paymentPolicy);
+}
+
 export function canSettlePayment(user, type) {
+  if (user?.paymentPolicy === "unavailable") return false;
   const [view, legacy, delegated] = settlementGrants[type];
   return (
     can(user, view) &&

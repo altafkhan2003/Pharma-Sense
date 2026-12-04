@@ -5,7 +5,7 @@ from database.business_time import utc_timestamp
 from database.db import read_snapshot
 from functions import report_functions
 from functions.records import day
-from functions.pilot import payment_policy
+from functions.pilot import payment_pilot_active
 from .common import api_endpoint, auth_required, failure, pagination_args, query_bool, query_choice, query_dates, require_permissions, success
 from .filters import expiry_filters, inventory_filters, order_filters, sales_filters
 
@@ -62,7 +62,7 @@ def report_snapshot(report_type):
 def read_report(report_type, *, snapshot=False):
     if report_type not in REPORTS:
         return failure("VALIDATION_ERROR", "Choose an inventory, expiry, sales, credit or orders report.", 422)
-    if report_type == "supplier-due" and payment_policy() == "legacy":
+    if report_type == "supplier-due" and not payment_pilot_active():
         return failure("PILOT_DISABLED", "The supplier due report is unavailable for this store.", 403)
     permission, filters = REPORTS[report_type]
     if permission not in g.permissions:

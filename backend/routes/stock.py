@@ -1,4 +1,5 @@
 """Stock adjustment and movement-history endpoints."""
+import re
 from flask import Blueprint, g
 from functions import batch_quality, inventory_functions
 from functions.errors import InvalidDataError
@@ -22,10 +23,10 @@ def adjust_stock():
     if not delta:
         raise ValueError("The quantity change cannot be zero.")
     reference = optional_string(data, "referenceType", 40)
-    if delta > 0 and phase5_enabled() and reference and reference.casefold() in (
-        "return", "sale_return", "customer_return", "refund", "void"
-    ):
-        raise InvalidDataError("Returned items cannot be added through a stock adjustment.")
+    if delta > 0 and reference and phase5_enabled():
+        reference_words = set(re.findall(r"[a-z]+", reference.casefold()))
+        if reference_words & {"return", "returns", "refund", "void", "reversal"}:
+            raise InvalidDataError("Returned items cannot be added through a stock adjustment.")
     payload = {
         "batchId": batch_id, key: delta,
         "reason": required_string(data, "reason", "Reason", 250),

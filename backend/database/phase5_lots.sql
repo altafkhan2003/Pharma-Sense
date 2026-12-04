@@ -55,3 +55,19 @@ WHEN NEW.quality_status <> 'available'
 BEGIN
     SELECT RAISE(ABORT, 'Record batch quality through a batch quality operation');
 END;
+
+CREATE TRIGGER batch_quality_no_sale BEFORE INSERT ON sale_items
+WHEN EXISTS (
+    SELECT 1 FROM medicine_batches WHERE id = NEW.medicine_batch_id AND quality_status <> 'available'
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Held and disposed batches are unavailable for sale');
+END;
+
+CREATE TRIGGER batch_quality_no_receipt BEFORE INSERT ON purchase_receipt_items
+WHEN EXISTS (
+    SELECT 1 FROM medicine_batches WHERE id = NEW.batch_id AND quality_status <> 'available'
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Held and disposed batches cannot receive stock');
+END;

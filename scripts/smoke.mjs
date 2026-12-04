@@ -128,7 +128,11 @@ try {
     "--catalogue",
     "backend/database/pharmasense_updated.db",
   );
+  const phase5 = process.env.PHARMASENSE_SMOKE_PHASE5 === "1";
+  const pilotStoreId = phase5 ? JSON.parse(manage("preflight")).storeId : "";
   start(python, ["-c", testServer, outbox], {
+    PHARMASENSE_PHASE5_STORE_ID: pilotStoreId,
+    PHARMASENSE_PHASE5_PAYMENT_POLICY: phase5 ? "enforce" : "legacy",
     PHARMASENSE_DATABASE: database,
     PHARMASENSE_SECRET_KEY: "disposable-smoke-only-signing-key-32",
     PHARMASENSE_PORT: String(apiPort),
@@ -260,7 +264,7 @@ try {
   await button(owner, "Add staff").click();
   let dialog = owner.getByRole("dialog");
   const defaults = dialog.getByRole("checkbox");
-  assert.equal(await defaults.count(), 10);
+  assert.equal(await defaults.count(), phase5 ? 12 : 10);
   assert.equal(await dialog.locator("input:checked").count(), 0);
   assert.equal(await button(dialog, "Verify email").count(), 0);
   await dialog.getByLabel("Email address").fill("invalid");
@@ -1269,6 +1273,117 @@ try {
     (await get("/medicines?q=SMOKE-MED&status=archived")).items[0].id,
     medicineId,
   );
+
+  if (phase5) {
+    const fixtureName = "Fictional pilot tablets";
+    const fixtureResponse = await owner.request.post(`${api}/medicines`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      data: {
+        name: fixtureName,
+        sku: "PILOT-BROWSER",
+        unit: "strip",
+        dosageForm: "Tablet",
+        baseUnit: "tablet",
+        packageUnit: "strip",
+        packageQuantity: 10,
+        gstRate: 0,
+        sellingPrice: 50,
+        initialBatch: {
+          batchNumber: "PILOT-LOT",
+          expiryDate: dateAfter(20),
+          quantityOnHand: 3,
+          stockInBaseUnits: 30,
+        },
+      },
+    });
+    assert.equal(fixtureResponse.status(), 201, await fixtureResponse.text());
+    const { data: fixture } = await fixtureResponse.json();
+    await owner.goto(`${web}/stock/${fixture.id}`);
+    await button(owner, "Review medicine identity").click();
+    dialog = owner.getByRole("dialog", { name: "Review medicine identity" });
+    await dialog.getByLabel("Strength").fill("10 mg");
+    await dialog.getByLabel("Active ingredient").fill("Fictional ingredient");
+    await dialog.getByLabel("Pack barcode").fill("001234567890");
+    await dialog
+      .getByLabel("Evidence reference")
+      .fill("Fictional pilot pack label");
+    await button(dialog, "Approve identity").click();
+    await owner
+      .getByText("Medicine identity approved.", { exact: true })
+      .waitFor();
+
+    await owner.goto(`${web}/sales`);
+    await button(owner, "New Sale").click();
+    const picker = owner.getByRole("combobox", {
+      name: "Search medicines for sale",
+    });
+    await picker.fill("001234567890");
+    const match = owner.getByRole("option", {
+      name: /Fictional pilot tablets/,
+    });
+    await match.getByText(/10 mg.*strip.*10 × tablet/).waitFor();
+    assert.equal(
+      await owner
+        .getByRole("listbox", { name: "Medicine search results" })
+        .getByRole("option")
+        .count(),
+      1,
+    );
+    await picker.fill("barcode:000000000000");
+    await owner.getByText("No matching medicines.", { exact: true }).waitFor();
+
+    await owner.goto(`${web}/stock/${fixture.id}`);
+    await button(owner, "Batch quality for PILOT-LOT").click();
+    dialog = owner.getByRole("dialog", { name: "Batch quality · PILOT-LOT" });
+    await dialog.getByLabel("Hold reason").selectOption("recall");
+    await dialog
+      .getByLabel("Evidence reference")
+      .fill("Fictional recall notice");
+    await button(dialog, "Record batch action").click();
+    await owner
+      .getByText("Batch quality action recorded.", { exact: true })
+      .waitFor();
+
+    await owner.goto(`${web}/expiry?status=held`);
+    await link(owner, `${fixtureName}, batch PILOT-LOT`).click();
+    await owner.getByText("Selected batch", { exact: true }).waitFor();
+    await button(owner, "Batch quality for PILOT-LOT").click();
+    dialog = owner.getByRole("dialog", { name: "Batch quality · PILOT-LOT" });
+    assert.equal(
+      await dialog.getByRole("option", { name: "Release batch" }).count(),
+      0,
+    );
+    await dialog
+      .getByLabel("Evidence reference")
+      .fill("Fictional witnessed disposal");
+    await button(dialog, "Record batch action").click();
+    await owner
+      .getByText("Batch quality action recorded.", { exact: true })
+      .waitFor();
+    await owner.getByText("Disposed", { exact: true }).waitFor();
+    const disposed = (await get(`/medicines/${fixture.id}/batches`)).items[0];
+    assert.equal(disposed.stockInBaseUnits, 0);
+    assert.equal(
+      (
+        await get(
+          `/stock/movements?batchId=${disposed.id}&movementType=disposal`,
+        )
+      ).items[0].quantityChange,
+      -30,
+    );
+
+    await owner.goto(`${web}/sales`);
+    await owner.getByRole("checkbox", { name: "Credit due only" }).check();
+    await heading(owner, "Credit due").waitFor();
+    await owner.goto(`${web}/reports`);
+    await owner
+      .getByRole("combobox", { name: /^Report/ })
+      .selectOption("supplier-due");
+    await heading(owner, "Supplier due report").waitFor();
+    console.log(
+      "Verified pilot pack/barcode review, exact and unknown lookups, recall, held batch navigation, disposal and due views.",
+    );
+  }
 
   await owner.emulateMedia({ reducedMotion: "reduce" });
   await owner.setViewportSize({ width: 390, height: 844 });

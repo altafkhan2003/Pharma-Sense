@@ -11,7 +11,7 @@ from werkzeug.security import generate_password_hash
 from database.db import get_db_connection, row_to_dict, store_identity, transaction
 from .admin_audit import record_event
 from .errors import ConflictError, InvalidDataError, OwnerAlreadyExists, RecordNotFound
-from .pilot import payment_policy, phase5_enabled
+from .pilot import payment_pilot_active, payment_policy, phase5_enabled
 from .permissions import ALL_PERMISSIONS, PAYMENT_PERMISSIONS, effective_permissions
 from .records import page
 
@@ -149,7 +149,7 @@ def list_users(query, number, size):
 
 def validate_payment_grant_change(grants, previous):
     additions = set(grants) - set(previous)
-    if additions.intersection(PAYMENT_PERMISSIONS) and payment_policy() == "legacy":
+    if additions.intersection(PAYMENT_PERMISSIONS) and not payment_pilot_active():
         raise InvalidDataError("Payment grants can be assigned during pilot payment preparation or enforcement.")
 
 
@@ -179,7 +179,7 @@ def update_user(user_id, changes, actor=None):
             grants = json.loads(changes["permissions_json"])
             previous = effective_permissions(user)
             validate_payment_grant_change(grants, previous)
-            if payment_policy() == "legacy":
+            if not payment_pilot_active():
                 # Keep grants staged for the pilot even if the legacy interface is in use.
                 preserved = set(previous).intersection(PAYMENT_PERMISSIONS)
                 changes = {**changes, "permissions_json": json.dumps([name for name in ALL_PERMISSIONS

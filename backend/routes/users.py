@@ -6,7 +6,7 @@ from functions import auth_functions
 from .verification import STAFF_EMAIL_SCOPE, confirm_code, create_verified_staff, request_code
 from functions.errors import InvalidDataError
 from functions.permissions import ALL_PERMISSIONS, PERMISSIONS
-from functions.pilot import payment_policy
+from functions.pilot import payment_pilot_active
 from .common import (
     account_email, api_endpoint, current_user_id, get_json_object, optional_string,
     owner_required, pagination_args, password_hash, query_text, required_string, success,
@@ -29,7 +29,7 @@ def permissions(data):
 @owner_required
 def list_users():
     result = auth_functions.list_users(query_text(), *pagination_args())
-    return success({**result, "permissionOptions": ALL_PERMISSIONS if payment_policy() != "legacy" else PERMISSIONS, "defaultPermissions": []})
+    return success({**result, "permissionOptions": ALL_PERMISSIONS if payment_pilot_active() else PERMISSIONS, "defaultPermissions": []})
 
 
 @bp.post("")

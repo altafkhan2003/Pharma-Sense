@@ -2,7 +2,7 @@ CREATE TABLE medicine_identities (
     medicine_id INTEGER PRIMARY KEY REFERENCES medicines(id),
     strength TEXT,
     active_ingredient TEXT,
-    barcode TEXT UNIQUE,
+    barcode TEXT COLLATE NOCASE UNIQUE,
     revision INTEGER NOT NULL CHECK (revision > 0),
     source_reference TEXT NOT NULL,
     reviewed_by INTEGER NOT NULL REFERENCES users(id),
