@@ -23,39 +23,33 @@ CATALOGUE = {
 SELLABLE = """m.catalogue_only = 0 AND (COALESCE(stock.packs, 0) > 0 OR
     (m.loose_sale_allowed AND m.unit_selling_price IS NOT NULL AND COALESCE(stock.units, 0) > 0))"""
 
-def medicine_projection(source="medicines"):
-    stock_scope = "" if source == "medicines" else f"AND medicine_id IN (SELECT id FROM {source})"
-    return f"""
-        SELECT m.*, COALESCE(stock.packs, 0) AS quantity_on_hand,
-               CASE WHEN COALESCE(stock.packs, 0) < m.minimum_stock AND ({SELLABLE})
-                    THEN 1 ELSE 0 END AS is_low_stock,
-               CASE WHEN b.expiry_date BETWEEN business_day() AND date(business_day(), '+{EXPIRY_SOON_DAYS} days')
-                      THEN 1 ELSE 0 END AS is_expiring_soon,
-               NOT ({SELLABLE}) AS is_out_of_stock,
-               COALESCE(stock.units, 0) AS stock_in_base_units,
-               COALESCE(stock.units - stock.packs * COALESCE(NULLIF(m.package_quantity, 0), 1), 0) AS loose_quantity,
-               b.batch_number, b.expiry_date,
-               CASE WHEN NOT ({SELLABLE}) AND b.expiry_date < business_day() THEN 'expired'
-                    WHEN NOT ({SELLABLE}) THEN 'out_of_stock'
-                    WHEN stock.packs < m.minimum_stock THEN 'low_stock'
-                    WHEN b.expiry_date <= date(business_day(), '+{EXPIRY_SOON_DAYS} days') THEN 'expiring_soon'
-                    ELSE 'in_stock' END AS status
-        FROM {source} AS m
-        LEFT JOIN (
-            SELECT medicine_id, SUM(quantity_on_hand) AS packs, SUM(stock_in_base_units) AS units
-            FROM medicine_batches WHERE expiry_date >= business_day() {stock_scope} GROUP BY medicine_id
-        ) AS stock ON stock.medicine_id = m.id
-        LEFT JOIN medicine_batches AS b ON b.id = COALESCE(
-            (SELECT id FROM medicine_batches WHERE medicine_id = m.id AND stock_in_base_units > 0
-             AND expiry_date >= business_day() ORDER BY expiry_date, id LIMIT 1),
-            (SELECT id FROM medicine_batches WHERE medicine_id = m.id AND stock_in_base_units > 0
-             ORDER BY expiry_date, id LIMIT 1)
-        )
-    """
-
-
-MEDICINES = medicine_projection()
-
+MEDICINE_PROJECTION = f"""
+    SELECT m.*, COALESCE(stock.packs, 0) AS quantity_on_hand,
+           CASE WHEN COALESCE(stock.packs, 0) < m.minimum_stock AND ({SELLABLE})
+                THEN 1 ELSE 0 END AS is_low_stock,
+           CASE WHEN b.expiry_date BETWEEN business_day() AND date(business_day(), '+{EXPIRY_SOON_DAYS} days')
+                  THEN 1 ELSE 0 END AS is_expiring_soon,
+           NOT ({SELLABLE}) AS is_out_of_stock,
+           COALESCE(stock.units, 0) AS stock_in_base_units,
+           COALESCE(stock.units - stock.packs * COALESCE(NULLIF(m.package_quantity, 0), 1), 0) AS loose_quantity,
+           b.batch_number, b.expiry_date,
+           CASE WHEN NOT ({SELLABLE}) AND b.expiry_date < business_day() THEN 'expired'
+                WHEN NOT ({SELLABLE}) THEN 'out_of_stock'
+                WHEN stock.packs < m.minimum_stock THEN 'low_stock'
+                WHEN b.expiry_date <= date(business_day(), '+{EXPIRY_SOON_DAYS} days') THEN 'expiring_soon'
+                ELSE 'in_stock' END AS status
+    FROM candidates AS m
+    LEFT JOIN (
+        SELECT medicine_id, SUM(quantity_on_hand) AS packs, SUM(stock_in_base_units) AS units
+        FROM medicine_batches WHERE expiry_date >= business_day() AND medicine_id IN (SELECT id FROM candidates) GROUP BY medicine_id
+    ) AS stock ON stock.medicine_id = m.id
+    LEFT JOIN medicine_batches AS b ON b.id = COALESCE(
+        (SELECT id FROM medicine_batches WHERE medicine_id = m.id AND stock_in_base_units > 0
+         AND expiry_date >= business_day() ORDER BY expiry_date, id LIMIT 1),
+        (SELECT id FROM medicine_batches WHERE medicine_id = m.id AND stock_in_base_units > 0
+         ORDER BY expiry_date, id LIMIT 1)
+    )
+"""
 
 def list_medicines(filters, number, size):
     status = filters.get("status", "all")
@@ -68,7 +62,6 @@ def list_medicines(filters, number, size):
           AND (name LIKE :text OR brand LIKE :text OR sku LIKE :text)
     """
     conn = get_db_connection()
-    projection = medicine_projection("candidates")
     ordering = "ORDER BY name COLLATE NOCASE, id"
     if status in ("all", "archived"):
         if status == "archived":
@@ -76,26 +69,31 @@ def list_medicines(filters, number, size):
         total = conn.execute(f"SELECT COUNT(*) FROM ({candidates})", args).fetchone()[0]
         items = rows(conn.execute(f"""
             WITH candidates AS MATERIALIZED ({candidates} {ordering} LIMIT :size OFFSET :offset)
-            {projection} {ordering}
+            {MEDICINE_PROJECTION} {ordering}
         """, {**args, "size": size, "offset": (number - 1) * size}))
         result = {"items": items, "total": total}
     else:
+        state = {"out_of_stock": "is_out_of_stock", "in_stock": "NOT is_out_of_stock",
+                 "low_stock": "is_low_stock", "expiring_soon": "is_expiring_soon"}.get(status, "status = :status")
         result = page(conn, f"""
             WITH candidates AS MATERIALIZED ({candidates})
-            SELECT * FROM ({projection})
-            WHERE CASE :status WHEN 'out_of_stock' THEN is_out_of_stock
-                WHEN 'in_stock' THEN NOT is_out_of_stock WHEN 'low_stock' THEN is_low_stock
-                WHEN 'expiring_soon' THEN is_expiring_soon ELSE status = :status END
-            {ordering}
+            SELECT * FROM ({MEDICINE_PROJECTION}) WHERE {state} {ordering}
         """, args, number, size)
     return {**result, "summary": inventory_summary(conn)}
 
 
 def inventory_summary(connection):
     counts = connection.execute(f"""
-        SELECT COUNT(*), COALESCE(SUM(is_low_stock), 0), COALESCE(SUM(is_expiring_soon), 0),
-               COALESCE(SUM(is_out_of_stock), 0), COALESCE(SUM(NOT is_out_of_stock), 0)
-        FROM ({MEDICINES}) WHERE is_active = 1
+        SELECT COUNT(*), COUNT(*) FILTER (WHERE stock.packs < m.minimum_stock AND ({SELLABLE})),
+               COUNT(*) FILTER (WHERE stock.next_expiry <= date(business_day(), '+{EXPIRY_SOON_DAYS} days')),
+               COUNT(*) FILTER (WHERE NOT ({SELLABLE})), COUNT(*) FILTER (WHERE ({SELLABLE}))
+        FROM medicines m
+        LEFT JOIN (
+            SELECT medicine_id, SUM(quantity_on_hand) AS packs, SUM(stock_in_base_units) AS units,
+                   MIN(expiry_date) FILTER (WHERE stock_in_base_units > 0) AS next_expiry
+            FROM medicine_batches WHERE expiry_date >= business_day() GROUP BY medicine_id
+        ) stock ON stock.medicine_id = m.id
+        WHERE m.is_active = 1
     """).fetchone()
     return dict(zip(("totalMedicines", "lowStockCount", "expiringSoonCount", "outOfStockCount", "inStockCount"), counts))
 
@@ -126,7 +124,7 @@ def list_sale_catalogue(query, number, size, *, include_unavailable=False):
         SELECT id, name, sku, brand, unit, package_unit, package_quantity, base_unit, quantity_on_hand,
                stock_in_base_units, loose_quantity, loose_sale_allowed, unit_selling_price,
                selling_price, gst_rate, status, is_active, is_out_of_stock
-        FROM ({medicine_projection('candidates')})
+        FROM ({MEDICINE_PROJECTION})
         WHERE :include_unavailable OR is_out_of_stock = 0
         ORDER BY {match_rank(*fields)}, name COLLATE NOCASE, id
     """
@@ -144,7 +142,7 @@ def list_order_catalogue(query, number, size):
 def get_medicine(medicine_id):
     return dto(get_db_connection().execute(f"""
         WITH candidates AS MATERIALIZED (SELECT * FROM medicines WHERE id = ?)
-        {medicine_projection('candidates')}
+        {MEDICINE_PROJECTION}
     """, (medicine_id,)).fetchone())
 
 

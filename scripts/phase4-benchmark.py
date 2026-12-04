@@ -190,11 +190,17 @@ def measure(path, grown):
         timings[name] = {"cold_ms": result[0], **timing(result[1:]),
                          "count_or_total": answers[0], "result_sha256": fingerprint}
     http = measure_http(app, headers) if not grown and opts.http_samples else {}
+    with closing(sqlite3.connect(path)) as conn:
+        batch_id = conn.execute("""
+            SELECT b.id FROM medicine_batches b JOIN medicines m ON m.id = b.medicine_id
+            WHERE b.expiry_date >= ? AND m.is_active = 1 AND m.package_unit IS NOT NULL
+            ORDER BY b.id LIMIT 1
+        """, (TODAY.isoformat(),)).fetchone()[0]
     writes = []
     for index in range(opts.samples):
         started = perf_counter()
         write = client.post("/api/stock/adjustments", headers={**headers, "Idempotency-Key": uuid4().hex},
-                            json={"batchId": 1, "quantityChangePacks": -1 if index % 2 == 0 else 1,
+                            json={"batchId": batch_id, "quantityChangePacks": -1 if index % 2 == 0 else 1,
                                   "reason": "Fictional benchmark write"})
         assert write.status_code == 201, write.get_json()
         writes.append((perf_counter() - started) * 1000)
