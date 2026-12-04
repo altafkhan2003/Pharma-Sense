@@ -162,7 +162,7 @@ def insert_batch(connection, medicine, payload, user_id, *, opened_on=None, impo
     except sqlite3.IntegrityError as error:
         if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
             raise
-        raise ConflictError("This batch number and expiry already exist for the medicine.") from error
+        raise ConflictError("This batch number already exists for the medicine.") from error
     if units:
         reason = "Opening stock imported from main" if imported_opening else None
         if opened_on and not reason:

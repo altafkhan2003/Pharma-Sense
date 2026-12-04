@@ -7,6 +7,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 
 from .db import store_identity
+from .integrity import integrity_preflight
 from .migrations import VERSION, check_schema
 
 
@@ -114,6 +115,7 @@ def migration_preflight(path):
         return {
             "schemaVersion": version, "storeId": store_identity(conn) if version >= 6 else None,
             "database": str(Path(path).resolve()),
+            "integrity": integrity_preflight(conn, version),
             "archivedDependencies": [dict(row) for row in archived if row["stocked_batches"] or row["open_order_lines"]],
             "staffGrants": [{**dict(row), "grantMode": "legacy-full" if row["permissions_json"] is None else "explicit"}
                             for row in staff],

@@ -205,7 +205,7 @@ def _receive_purchase_order(conn, order_id, payload, user_id):
         if not medicine["package_unit"] or medicine["catalogue_only"]:
             raise InvalidDataError("Set the pack unit before receiving this medicine.")
         batches = conn.execute("""
-            SELECT * FROM medicine_batches WHERE medicine_id = ? AND batch_number = ? COLLATE NOCASE
+            SELECT * FROM medicine_batches WHERE medicine_id = ? AND lower(trim(batch_number)) = lower(trim(?))
         """, (medicine["id"], item["batchNumber"])).fetchall()
         batch = next((candidate for candidate in batches if candidate["expiry_date"] == item["expiryDate"]), None)
         if batches and batch is None:

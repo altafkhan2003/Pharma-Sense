@@ -3,8 +3,10 @@ from functools import lru_cache
 from pathlib import Path
 import sqlite3
 
+from .integrity import integrity_preflight
+
 DIRECTORY = Path(__file__).resolve().parent
-MIGRATIONS = ("completion.sql", "otp.sql", "checklist.sql", "email_verification.sql", "phase1_finance.sql", "phase1_access.sql", "phase2.sql", "phase4_indexes.sql")
+MIGRATIONS = ("completion.sql", "otp.sql", "checklist.sql", "email_verification.sql", "phase1_finance.sql", "phase1_access.sql", "phase2.sql", "phase4_indexes.sql", "phase4_integrity.sql")
 VERSION = len(MIGRATIONS)
 
 
@@ -40,15 +42,27 @@ def check_schema(connection, version=VERSION):
 def migrate(path):
     connection = open_existing(path)
     try:
+        connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("BEGIN IMMEDIATE")
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         if not 0 <= version <= VERSION:
             raise sqlite3.DatabaseError("The database schema version is unsupported.")
         check_schema(connection, version)
         for target, script in enumerate(MIGRATIONS[version:], version + 1):
-            for statement in (DIRECTORY / script).read_text(encoding="utf-8").split(";"):
-                if statement.strip():
+            if script == "phase4_integrity.sql":
+                findings = integrity_preflight(connection, target - 1, advisories=False)["blocking"]
+                failures = ", ".join(f"{key}={finding['count']}" for key, finding in findings.items()
+                                     if finding["count"])
+                if failures:
+                    raise sqlite3.IntegrityError(f"Integrity migration blocked ({failures}). Run manage.py preflight.")
+            statement = ""
+            for line in (DIRECTORY / script).read_text(encoding="utf-8").splitlines(keepends=True):
+                statement += line
+                if sqlite3.complete_statement(statement):
                     connection.execute(statement)
+                    statement = ""
+            if statement.strip() and not all(line.startswith("--") for line in statement.strip().splitlines()):
+                raise sqlite3.DatabaseError(f"Incomplete SQL in {script}.")
             connection.execute(f"PRAGMA user_version = {target}")
         check_schema(connection)
         connection.commit()

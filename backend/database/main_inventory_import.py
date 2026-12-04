@@ -78,21 +78,24 @@ def target_units(source, target, batch):
 
 
 def merge_catalogue(source, target, report):
-    existing = {row["sku"]: row for row in target.execute("SELECT * FROM medicines")}
+    existing = {row["canonical_sku"]: row for row in target.execute(
+        "SELECT *, lower(trim(sku)) AS canonical_sku FROM medicines"
+    )}
     result = {}
     names = defaultdict(set)
     for row in existing.values():
         names[" ".join(row["name"].casefold().split())].add(row["sku"])
-    for row in source.execute("SELECT * FROM medicines ORDER BY id"):
+    for row in source.execute("SELECT *, lower(trim(sku)) AS canonical_sku FROM medicines ORDER BY id"):
         sku = row["sku"]
         names[" ".join(row["name"].casefold().split())].add(sku)
-        current = existing.get(sku)
+        current = existing.get(row["canonical_sku"])
         if current is None:
             columns = ", ".join(MEDICINE_FIELDS)
             placeholders = ", ".join("?" for _ in MEDICINE_FIELDS)
-            cursor = target.execute(f"INSERT INTO medicines ({columns}) VALUES ({placeholders})",
+            cursor = target.execute(f"INSERT INTO medicines ({columns}, created_at) VALUES ({placeholders}, utc_now())",
                                     tuple(row[field] for field in MEDICINE_FIELDS))
             current = target.execute("SELECT * FROM medicines WHERE id=?", (cursor.lastrowid,)).fetchone()
+            existing[row["canonical_sku"]] = current
             report["newSkus"].append(sku)
         else:
             report["overlappingSkus"] += 1
@@ -111,8 +114,8 @@ def merge_batches(source, target, medicines, report):
         medicine, current = medicines[batch["medicine_id"]]
         identity = {"sku": medicine["sku"], "batchNumber": batch["batch_number"], "expiryDate": batch["expiry_date"]}
         existing = target.execute("""
-            SELECT * FROM medicine_batches WHERE medicine_id=? AND batch_number=? AND expiry_date=?
-        """, (current["id"], batch["batch_number"], batch["expiry_date"])).fetchone()
+            SELECT * FROM medicine_batches WHERE medicine_id=? AND lower(trim(batch_number))=lower(trim(?))
+        """, (current["id"], batch["batch_number"])).fetchone()
         try:
             if date.fromisoformat(batch["expiry_date"]).isoformat() != batch["expiry_date"]:
                 raise ValueError("Expiry date is not in ISO date format")
@@ -128,7 +131,7 @@ def merge_batches(source, target, medicines, report):
         expected = {field: batch[field] for field in BATCH_FIELDS}
         expected["stock_in_base_units"] = units
         if existing is not None:
-            difference = changes(expected, existing, BATCH_FIELDS)
+            difference = changes({**expected, "expiry_date": batch["expiry_date"]}, existing, (*BATCH_FIELDS, "expiry_date"))
             if difference:
                 report["batchConflicts"].append({**identity, "fields": difference})
             else:
