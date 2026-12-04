@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Plus, Search } from "lucide-react";
+import { CircleCheck, Globe, Plus, Search } from "lucide-react";
 import { PageHeading } from "../../components/AppShell";
 import { PasswordInput } from "../../components/PasswordInput";
 import { Layout, SectionHeading } from "../../components/app/PageLayout";
@@ -172,6 +172,7 @@ const titles = {
 };
 
 function AccountDialog({ mode, user, options, close, onSaved }) {
+  const fieldId = useId();
   const passwordId = useId();
   const passwordHintId = useId();
   const [form, setForm] = useState(() => ({
@@ -190,11 +191,14 @@ function AccountDialog({ mode, user, options, close, onSaved }) {
   const title = titles[mode];
   const editing = mode === "edit";
   const creating = mode === "create";
+  const staffFields = creating || (editing && user?.role === "staff");
   const passwordLabel = creating ? "Initial password" : "New password";
   const removing = mode === "remove";
   const accountPath = user ? `/users/${user.id}` : "/users";
   const email = form.email.trim().toLowerCase();
   const canVerify = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
+  const showVerify =
+    creating && canVerify && !challenge && !verifiedChallengeId;
 
   function clearVerification() {
     setChallenge(null);
@@ -286,6 +290,29 @@ function AccountDialog({ mode, user, options, close, onSaved }) {
     );
   }
 
+  const passwordField = (
+    <div>
+      <label htmlFor={passwordId} className="block text-sm font-medium">
+        {passwordLabel}
+      </label>
+      <PasswordInput
+        id={passwordId}
+        label={passwordLabel}
+        className="mt-1"
+        aria-describedby={passwordHintId}
+        autoComplete="new-password"
+        required
+        minLength={6}
+        maxLength={256}
+        value={form.password}
+        onChange={(event) => update("password", event.target.value)}
+      />
+      <span id={passwordHintId} className="mt-1 block text-xs text-slate-500">
+        Use at least 6 characters.
+      </span>
+    </div>
+  );
+
   return (
     <Dialog title={title} close={close} busy={write.saving} dirty={dirty}>
       {({ requestClose }) => (
@@ -299,7 +326,9 @@ function AccountDialog({ mode, user, options, close, onSaved }) {
             <fieldset className="mt-4 space-y-4" disabled={write.saving}>
               {(creating || editing) && (
                 <>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div
+                    className={`grid ${staffFields ? "gap-4" : "gap-3 sm:grid-cols-2"}`}
+                  >
                     {[
                       ["fullName", "Full name", "text", 120],
                       ["email", "Email address", "email", 254],
@@ -309,47 +338,61 @@ function AccountDialog({ mode, user, options, close, onSaved }) {
                         "tel",
                         30,
                       ],
-                    ].map(([key, label, type, maxLength]) => (
-                      <div
-                        key={key}
-                        className={
-                          key === "email" && creating
-                            ? "sm:col-span-2"
-                            : undefined
-                        }
-                      >
-                        <label className="block text-sm font-medium">
-                          {label}
-                          <input
-                            className="input mt-1"
-                            type={type}
-                            required={creating || key !== "phone"}
-                            maxLength={maxLength}
-                            value={form[key]}
-                            onChange={(event) =>
-                              update(key, event.target.value)
-                            }
-                          />
-                        </label>
-                        {creating && key === "email" && (
-                          <div className="mt-2 space-y-3">
-                            {verifiedChallengeId && (
-                              <div role="status">
+                    ].map(([key, label, type, maxLength]) => {
+                      const verifyField = creating && key === "email";
+                      const phoneField = staffFields && key === "phone";
+                      const action =
+                        verifyField && (showVerify || verifiedChallengeId);
+                      const id = `${fieldId}-${key}`;
+                      return (
+                        <div className="min-w-0" key={key}>
+                          <label
+                            htmlFor={id}
+                            className="block text-sm font-medium"
+                          >
+                            {label}
+                          </label>
+                          <div className="relative mt-1">
+                            {phoneField && (
+                              <Globe
+                                size={17}
+                                aria-hidden="true"
+                                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+                              />
+                            )}
+                            <input
+                              id={id}
+                              className={`input ${phoneField ? "pl-10" : ""} ${action ? "pr-24" : ""}`}
+                              type={type}
+                              required={creating || key !== "phone"}
+                              maxLength={maxLength}
+                              value={form[key]}
+                              onChange={(event) =>
+                                update(key, event.target.value)
+                              }
+                            />
+                            {verifyField && verifiedChallengeId && (
+                              <div
+                                role="status"
+                                className="absolute inset-y-0 right-2 flex items-center"
+                              >
                                 <EmailVerificationTag verified />
                               </div>
                             )}
-                            {canVerify &&
-                              !challenge &&
-                              !verifiedChallengeId && (
-                                <button
-                                  type="button"
-                                  className="btn-secondary"
-                                  onClick={sendVerification}
-                                >
-                                  Verify email
-                                </button>
-                              )}
-                            {challenge && (
+                            {verifyField && showVerify && (
+                              <button
+                                type="button"
+                                className="absolute inset-y-1 right-1 inline-flex items-center gap-1.5 rounded-md bg-brand-50 px-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-100"
+                                aria-label="Verify email"
+                                onClick={sendVerification}
+                              >
+                                <CircleCheck size={15} aria-hidden="true" />
+                                Verify
+                              </button>
+                            )}
+                          </div>
+                          {verifyField && challenge && (
+                            <div className="mt-2">
                               <VerificationCode
                                 email={email}
                                 otp={otp}
@@ -359,11 +402,11 @@ function AccountDialog({ mode, user, options, close, onSaved }) {
                                 onResend={sendVerification}
                                 onConfirm={confirmVerification}
                               />
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                     {editing && (
                       <label className="text-sm font-medium">
                         Account status
@@ -380,6 +423,7 @@ function AccountDialog({ mode, user, options, close, onSaved }) {
                       </label>
                     )}
                   </div>
+                  {creating && passwordField}
                   {user?.role === "owner" ? (
                     <p className="text-sm text-slate-500">
                       Owners have full access.
@@ -448,34 +492,7 @@ function AccountDialog({ mode, user, options, close, onSaved }) {
                   )}
                 </>
               )}
-              {(creating || mode === "password") && (
-                <div>
-                  <label
-                    htmlFor={passwordId}
-                    className="block text-sm font-medium"
-                  >
-                    {passwordLabel}
-                  </label>
-                  <PasswordInput
-                    id={passwordId}
-                    label={passwordLabel}
-                    className="mt-1"
-                    aria-describedby={passwordHintId}
-                    autoComplete="new-password"
-                    required
-                    minLength={6}
-                    maxLength={256}
-                    value={form.password}
-                    onChange={(event) => update("password", event.target.value)}
-                  />
-                  <span
-                    id={passwordHintId}
-                    className="mt-1 block text-xs text-slate-500"
-                  >
-                    Use at least 6 characters.
-                  </span>
-                </div>
-              )}
+              {mode === "password" && passwordField}
               {removing && (
                 <p className="text-sm text-slate-600">
                   Deactivating this account blocks sign-in and ends its
