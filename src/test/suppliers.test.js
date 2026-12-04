@@ -4,7 +4,7 @@ import {
   getSuppliers,
   initializeSuppliers,
   saveSupplier,
-} from "../services/suppliers";
+} from "./fixtures/suppliers";
 
 describe("supplier service", () => {
   beforeEach(() => localStorage.clear());

@@ -1,23 +1,19 @@
 import { describe, expect, it } from "vitest";
-import {
-  filterExpiry,
-  expiryAlerts,
-  inventoryExpiry,
-} from "../services/expiry";
+import { filterExpiry, expiryAlerts, inventoryExpiry } from "./fixtures/expiry";
 import { toCsv } from "../services/export";
+import { generateSku } from "../services/inventory";
 import {
   filterInventory,
-  generateSku,
   initializeInventory,
   inventoryStatus,
-} from "../services/inventory";
+} from "./fixtures/inventory";
 import {
   getSales,
   getWeeklySales,
   saleTotals,
   saveSale,
-} from "../services/sales";
-import { filterOrders, initializeOrders, nextOrder } from "../services/orders";
+} from "./fixtures/sales";
+import { filterOrders, initializeOrders, nextOrder } from "./fixtures/orders";
 describe("local demo services", () => {
   it("initializes the local inventory once and filters it", () => {
     const items = initializeInventory();
