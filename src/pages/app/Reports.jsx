@@ -11,7 +11,7 @@ import { InvoiceFilters } from "../../components/app/InvoiceFilters";
 import { exportCsv } from "../../services/export";
 import { useApiPage } from "../../hooks/useApiData";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
-import { fetchAllPages, statusLabel } from "../../services/records";
+import { fetchReportSnapshot, statusLabel } from "../../services/records";
 import { useCurrentUser } from "../../components/auth/Protected";
 import { can } from "../../services/permissions";
 import { useWrite } from "../../hooks/useWrite";
@@ -140,7 +140,7 @@ export function Reports() {
     setStatus("");
     downloadRequest(
       async () => {
-        const records = await fetchAllPages(path, query);
+        const records = await fetchReportSnapshot(path, query);
         exportCsv(
           `pharma-sense-${kind}.csv`,
           columns.map(([label]) => label),

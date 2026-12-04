@@ -67,5 +67,16 @@ def transaction(connection: sqlite3.Connection | None = None):
         raise
 
 
+@contextmanager
+def read_snapshot():
+    """Keep all statements for one result on the same SQLite read view."""
+    connection = get_db_connection()
+    connection.execute("BEGIN")
+    try:
+        yield connection
+    finally:
+        connection.rollback()
+
+
 def row_to_dict(row):
     return dict(row) if row is not None else None

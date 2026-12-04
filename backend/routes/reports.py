@@ -1,10 +1,17 @@
 """Dashboard and report endpoints."""
+from datetime import datetime, timezone
+
 from flask import Blueprint, g
+
+from database.db import read_snapshot
 from functions import report_functions
+from functions.records import day
 from .common import api_endpoint, auth_required, failure, pagination_args, query_bool, query_choice, query_dates, require_permissions, success
 from .filters import expiry_filters, inventory_filters, order_filters, sales_filters
 
 bp = Blueprint("reports", __name__, url_prefix="/api")
+MAX_EXPORT_ROWS = 50_000
+MAX_EXPORT_BYTES = 32 * 1024 * 1024
 REPORTS = {
     "inventory": ("inventory.view", inventory_filters),
     "expiry": ("inventory.view", expiry_filters),
@@ -29,12 +36,30 @@ def dashboard_summary():
 
 
 @bp.get("/reports/<report_type>")
+@bp.get("/reports/<report_type>/snapshot", defaults={"snapshot": True})
 @api_endpoint
 @require_permissions("reports.view")
-def report(report_type):
+def report(report_type, snapshot=False):
     if report_type not in REPORTS:
         return failure("VALIDATION_ERROR", "Choose an inventory, expiry, sales, credit or orders report.", 422)
     permission, filters = REPORTS[report_type]
     if permission not in g.permissions:
         return failure("FORBIDDEN", "Your account does not have access to records for this report.", 403)
-    return success(report_functions.get_report(report_type, filters(), *pagination_args(), detail=query_bool("detail", False)))
+    values, detail = filters(), query_bool("detail", False)
+    if not snapshot:
+        return success(report_functions.get_report(report_type, values, *pagination_args(), detail=detail))
+    with read_snapshot():
+        snapshot_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        result = report_functions.get_report(report_type, values, 1, MAX_EXPORT_ROWS, detail=detail)
+    if result["total"] > MAX_EXPORT_ROWS:
+        return export_limit()
+    response, status = success({"items": result["items"], "total": result["total"],
+                        "snapshotAt": snapshot_at, "businessDate": day()})
+    response.headers["Cache-Control"] = "private, no-store"
+    if response.calculate_content_length() > MAX_EXPORT_BYTES:
+        return export_limit()
+    return response, status
+
+
+def export_limit():
+    return failure("EXPORT_LIMIT", "This report is too large to export. Narrow the report filters.", 422)

@@ -19,7 +19,7 @@ import { Layout, SectionHeading, Table } from "../../components/app/PageLayout";
 import { exportCsv } from "../../services/export";
 import { useApiPage } from "../../hooks/useApiData";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
-import { expiryView, fetchAllPages } from "../../services/records";
+import { expiryView, fetchReportSnapshot } from "../../services/records";
 import { useCurrentUser } from "../../components/auth/Protected";
 import { can } from "../../services/permissions";
 import { useWrite } from "../../hooks/useWrite";
@@ -90,7 +90,7 @@ export function Expiry() {
     setFeedback("");
     csv.submit(
       async () => {
-        const records = await fetchAllPages("/reports/expiry", {
+        const records = await fetchReportSnapshot("/reports/expiry", {
           q: query.trim(),
           status: state,
         });

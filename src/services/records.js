@@ -151,26 +151,13 @@ export function saveApiSupplier(form) {
   });
 }
 
-export async function fetchAllPages(path, query = {}) {
-  const pageSize = 200;
-  const rows = [];
-  for (let page = 1; ; page += 1) {
-    const result = await apiRequest(path, {
-      query: { ...query, page, pageSize },
-    });
-    if (!Array.isArray(result?.items) || !Number.isInteger(result.total)) {
-      throw new ApiError(
-        "INVALID_RESPONSE",
-        "PharmaSense did not return a paginated result.",
-      );
-    }
-    rows.push(...result.items);
-    if (rows.length >= result.total) return rows;
-    if (!result.items.length) {
-      throw new ApiError(
-        "INVALID_RESPONSE",
-        "The report ended before all records were returned.",
-      );
-    }
+export async function fetchReportSnapshot(path, query = {}) {
+  const result = await apiRequest(`${path}/snapshot`, { query });
+  if (!Array.isArray(result?.items) || result.total !== result.items.length) {
+    throw new ApiError(
+      "INVALID_RESPONSE",
+      "PharmaSense did not return the complete report snapshot.",
+    );
   }
+  return result.items;
 }
