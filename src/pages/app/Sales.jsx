@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useBlocker } from "react-router-dom";
+import { Link, useBlocker, useSearchParams } from "react-router-dom";
 import {
   ArrowRight,
   CircleDollarSign,
@@ -30,7 +30,7 @@ import {
 } from "../../services/saleDraft";
 import { useCurrentUser } from "../../components/auth/Protected";
 import { can, paymentPilotActive } from "../../services/permissions";
-import { useApiPage } from "../../hooks/useApiData";
+import { useApiPage, useDebouncedFilters } from "../../hooks/useApiData";
 import { useWrite } from "../../hooks/useWrite";
 import { invoiceView } from "../../services/records";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
@@ -72,8 +72,13 @@ export function Sales() {
   const user = useCurrentUser();
   const canCreate = can(user, "sales.create");
   const canView = can(user, "sales.view");
+  const canEditCatalogue =
+    can(user, "inventory.view") && can(user, "inventory.change");
+  const [params, setParams] = useSearchParams();
   const [restored] = useState(() => readSaleDraft(user));
-  const [saleOpen, setSaleOpen] = useState(Boolean(restored));
+  const [saleOpen, setSaleOpen] = useState(
+    Boolean(restored) || (canCreate && params.get("new") === "1"),
+  );
   const intent = useRef(restored ?? null);
   const [storageAvailable, setStorageAvailable] = useState(true);
   const [cart, setCart] = useState(restored?.cart ?? []);
@@ -90,13 +95,27 @@ export function Sales() {
   const [dueOnly, setDueOnly] = useState(false);
   const stagedPayments = paymentPilotActive(user);
   const creditDue = Boolean(stagedPayments && dueOnly);
+  const { filters: appliedFilters } = useDebouncedFilters(
+    filters,
+    ["customer", "medicine"],
+    creditDue,
+  );
   const sales = useApiPage(
     canView ? "/sales" : null,
-    { ...filters, creditDue },
+    { ...appliedFilters, creditDue },
     6,
+    undefined,
+    { keepPrevious: true },
   );
   const recents = sales.items.map(invoiceView);
   const summary = sales.data?.summary;
+  useEffect(() => {
+    if (params.get("new") !== "1") return;
+    if (canCreate) setSaleOpen(true);
+    const next = new URLSearchParams(params);
+    next.delete("new");
+    setParams(next, { replace: true });
+  }, [canCreate, params, setParams]);
   function draftIdentity() {
     return {
       key: newOperationKey(),
@@ -487,7 +506,9 @@ export function Sales() {
               {!sales.loading && !sales.error && !recents.length && (
                 <tr>
                   <td colSpan={creditDue ? 7 : 6} className="empty-message">
-                    No invoices match.
+                    {summary?.hasInvoices === false
+                      ? "No invoices yet."
+                      : "No invoices match these filters."}
                   </td>
                 </tr>
               )}
@@ -526,6 +547,7 @@ export function Sales() {
                   <SaleMedicinePicker
                     input={medicineSearchInput}
                     pilot={user?.phase5Enabled}
+                    canEditCatalogue={canEditCatalogue}
                     query={query}
                     setQuery={setQuery}
                     onSelect={add}

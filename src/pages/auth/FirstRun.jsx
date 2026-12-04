@@ -85,18 +85,19 @@ export function FirstRun() {
             </p>
           </>
         ) : (
-          <AdministratorForm finish={finish} />
+          <AdministratorForm finish={finish} setupCodeRequired={status.setupCodeRequired} />
         )}
       </main>
     </div>
   );
 }
 
-function AdministratorForm({ finish }) {
+function AdministratorForm({ finish, setupCodeRequired }) {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [setupCode, setSetupCode] = useState("");
   const [error, setError] = useState("");
   const [challenge, setChallenge] = useState(null);
   const [otp, setOtp] = useState("");
@@ -113,12 +114,14 @@ function AdministratorForm({ finish }) {
     inFlight.current = true;
     setSubmitting(true);
     setError("");
+    const hostedCode = setupCodeRequired ? setupCode : undefined;
     try {
       if (!challenge || resend) {
         const result = await requestAdministratorCode({
           fullName,
           email,
           password,
+          setupCode: hostedCode,
         });
         setChallenge({
           ...result,
@@ -126,7 +129,7 @@ function AdministratorForm({ finish }) {
         });
         setOtp("");
       } else {
-        await confirmAdministrator(challenge.challengeId, otp);
+        await confirmAdministrator(challenge.challengeId, otp, hostedCode);
         finish("Administrator account created. Sign in to continue.");
       }
     } catch (requestError) {
@@ -205,6 +208,18 @@ function AdministratorForm({ finish }) {
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
             />
+            {setupCodeRequired && (
+              <Field
+                icon={Lock}
+                name="setupCode"
+                placeholder="Setup code"
+                type="password"
+                autoComplete="off"
+                maxLength={128}
+                value={setupCode}
+                onChange={(event) => setSetupCode(event.target.value)}
+              />
+            )}
           </fieldset>
         )}
         {error && (

@@ -42,10 +42,13 @@ def list_purchase_orders(filters, number, size):
     connection = get_db_connection()
     result = page(connection, f"""
         SELECT * FROM ({ORDERS})
-        WHERE (order_number LIKE ? OR supplier_name LIKE ?) AND (? = 'all' OR status = ? OR display_status = ? OR (? = 'unpaid_received' AND ({SUPPLIER_DUE})))
+        WHERE (order_number LIKE ? OR supplier_name LIKE ?) AND
+          (? = 'all' OR status = ? OR display_status = ?
+           OR (? = 'open' AND status IN ('processing','in_transit','partially_received'))
+           OR (? = 'unpaid_received' AND ({SUPPLIER_DUE})))
           AND (? IS NULL OR supplier_id = ?) AND (? IS NULL OR order_date >= ?) AND (? IS NULL OR order_date <= ?)
         ORDER BY id DESC
-    """, (text, text, status, status, status, status, supplier, supplier, start, start, end, end), number, size)
+    """, (text, text, status, status, status, status, status, supplier, supplier, start, start, end, end), number, size)
     result["items"] = [order_status(order) for order in result["items"]]
     row = connection.execute(f"""
         SELECT COUNT(CASE WHEN status NOT IN ('received','short_closed','cancelled') THEN 1 END),

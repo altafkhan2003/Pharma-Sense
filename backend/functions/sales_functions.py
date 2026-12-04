@@ -66,12 +66,15 @@ def list_sales(filters, number, size):
         query = f"SELECT * FROM ({query}) WHERE {CREDIT_DUE}"
     totals = conn.execute(f"""
         SELECT COUNT(*), COALESCE(SUM(total_amount),0), COALESCE(AVG(total_amount),0),
-               COALESCE(SUM(total_amount - amount_paid),0) FROM ({query})
+               COALESCE(SUM(total_amount - amount_paid),0), EXISTS(SELECT 1 FROM sales)
+        FROM ({query})
     """, args).fetchone()
     timed = f"SELECT invoice.*, {INVOICE_AGE} AS age_days, ROUND(total_amount - amount_paid, 2) AS amount_due FROM ({query}) invoice"
     result = page(conn, f"{timed} ORDER BY id DESC", args, number, size, total=totals[0])
-    return {**result, "summary": dict(zip(("totalAmount", "averageInvoice", "amountDue"),
-                                         (float(amount(value)) for value in totals[1:])))}
+    summary = dict(zip(("totalAmount", "averageInvoice", "amountDue"),
+                       (float(amount(value)) for value in totals[1:4])))
+    summary["hasInvoices"] = bool(totals[4])
+    return {**result, "summary": summary}
 
 
 def get_sale(sale_id):

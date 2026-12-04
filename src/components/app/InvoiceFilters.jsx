@@ -22,6 +22,7 @@ export function InvoiceFilters({
             <input
               className="input mt-1"
               type={type}
+              placeholder={key === "customer" ? "Name or phone" : undefined}
               maxLength={type === "text" ? 160 : undefined}
               value={values[key] || ""}
               onChange={(event) => onChange(key, event.target.value)}

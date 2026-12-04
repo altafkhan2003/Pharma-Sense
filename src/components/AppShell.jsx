@@ -82,11 +82,12 @@ export function StatCard({
   value,
   note,
   to,
+  onClick,
   tone = "text-brand-600 bg-brand-50",
 }) {
   const Card = to ? Link : "article";
   return (
-    <Card to={to} className="card metric-card">
+    <Card to={to} onClick={onClick} className="card metric-card">
       <span className={`metric-icon ${tone}`}>
         <Icon size={17} aria-hidden="true" />
       </span>

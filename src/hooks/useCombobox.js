@@ -7,6 +7,7 @@ export function useCombobox({
   isDisabled = () => false,
   hasMore,
   onMore,
+  keepOpenOnTab = false,
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -47,7 +48,7 @@ export function useCombobox({
       return;
     }
     if (event.key === "Tab") {
-      close();
+      if (!keepOpenOnTab) close();
       return;
     }
     if (event.key === "Enter" && activeId) {

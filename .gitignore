@@ -10,5 +10,6 @@ dist
 __pycache__/
 *.py[cod]
 .venv/
+.venv-win/
 backend/.env
 backend/database/pharmasense.sqlite3*

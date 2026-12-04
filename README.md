@@ -167,6 +167,10 @@ When **Confirm discard** is enabled, New Sale and in-app navigation away from an
 
 API clients must send a unique `Idempotency-Key` header for each intended purchase order, sale, receipt, stock adjustment, or settlement. Retry the same request with the same key after a lost response to recover the original result. Use a fresh key for each separate transaction, even when the values are identical.
 
+## Package a source handoff
+
+Package the verified Git commit with `python scripts/package-source.py /path/to/PharmaSense-source.zip`. The archive check requires the dependency manifests, tests, and starter catalogue and rejects runtime environment files and generated directories. Keep Gmail credentials and the store signing key in the private runtime configuration.
+
 ## Verify
 
 ```bash

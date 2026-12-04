@@ -9,7 +9,7 @@ import {
   UserCheck,
   UserRoundX,
 } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { PageHeading, StatCard } from "../../components/AppShell";
 import {
   Layout,
@@ -23,7 +23,11 @@ import { useCurrentUser } from "../../components/auth/Protected";
 import { can } from "../../services/permissions";
 import { apiRequest } from "../../services/api";
 import { SupplierModal } from "../../components/app/SupplierModal";
-import { useApiData, useApiPage } from "../../hooks/useApiData";
+import {
+  useApiData,
+  useApiPage,
+  useDebouncedValue,
+} from "../../hooks/useApiData";
 import { useWrite } from "../../hooks/useWrite";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 import {
@@ -39,20 +43,37 @@ export function Suppliers() {
   const canViewOrders = can(user, "orders.view");
   const canCreateOrder = can(user, "orders.create");
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("All");
+  const [params, setParams] = useSearchParams();
+  const filters = [
+    "All",
+    "Active",
+    "Inactive",
+    ...(canViewOrders ? ["Has Pending Order"] : []),
+  ];
+  const filterKey = (value) => value.toLowerCase().replaceAll(" ", "_");
+  const filter =
+    filters.find((option) => filterKey(option) === params.get("status")) ??
+    "All";
+  const settledQuery = useDebouncedValue(query.trim());
   const [supplierDialog, setSupplierDialog] = useState(null);
   const [feedback, setFeedback] = useState("");
   const navigate = useNavigate();
   const visibleFilter =
     filter === "Has Pending Order" && !canViewOrders ? "All" : filter;
-  const request = useApiPage("/suppliers", {
-    q: query.trim(),
-    status:
-      visibleFilter === "Has Pending Order"
-        ? "all"
-        : visibleFilter.toLowerCase(),
-    hasPendingOrder: visibleFilter === "Has Pending Order" ? true : undefined,
-  });
+  const request = useApiPage(
+    "/suppliers",
+    {
+      q: settledQuery,
+      status:
+        visibleFilter === "Has Pending Order"
+          ? "all"
+          : visibleFilter.toLowerCase(),
+      hasPendingOrder: visibleFilter === "Has Pending Order" ? true : undefined,
+    },
+    20,
+    undefined,
+    { keepPrevious: true, scope: canViewOrders },
+  );
   const delayedRequest = useApiPage(
     canViewOrders ? "/orders" : null,
     { status: "delayed" },
@@ -115,6 +136,8 @@ export function Suppliers() {
         <StatCard
           icon={Truck}
           title="Total Suppliers"
+          to="/suppliers#supplier-directory"
+          onClick={() => setQuery("")}
           value={
             summary?.total ??
             (filter === "All" && !query ? request.total : undefined) ??
@@ -125,6 +148,8 @@ export function Suppliers() {
         <StatCard
           icon={UserCheck}
           title="Active Suppliers"
+          to="/suppliers?status=active#supplier-directory"
+          onClick={() => setQuery("")}
           value={summary?.active ?? "—"}
           note="Available for purchase orders"
           tone="bg-emerald-50 text-emerald-600"
@@ -134,6 +159,7 @@ export function Suppliers() {
             <StatCard
               icon={ClipboardList}
               title="Pending Deliveries"
+              to="/orders?status=open"
               value={summary?.pending ?? "—"}
               note="Across open purchase orders"
               tone="bg-violet-50 text-violet-600"
@@ -141,6 +167,7 @@ export function Suppliers() {
             <StatCard
               icon={CircleDollarSign}
               title="Approved Payable"
+              to="/orders?status=unpaid_received"
               value={money(summary?.payable)}
               note={
                 summary?.pendingPayableApprovals
@@ -152,8 +179,12 @@ export function Suppliers() {
           </>
         )}
       </div>
-      <div className="split-layout">
-        <section className="card overflow-hidden">
+      <div className="grid gap-4">
+        <section
+          id="supplier-directory"
+          className="supplier-directory card overflow-hidden"
+          aria-busy={request.loading}
+        >
           <div className="panel-toolbar">
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div>
@@ -172,18 +203,13 @@ export function Suppliers() {
               placeholder="Search suppliers…"
               query={query}
               setQuery={setQuery}
-              options={[
-                "All",
-                "Active",
-                "Inactive",
-                ...(canViewOrders ? ["Has Pending Order"] : []),
-              ].map((option) => [option, option])}
+              options={filters.map((option) => [option, option])}
               value={visibleFilter}
-              onChange={setFilter}
+              onChange={(next) => setParams({ status: filterKey(next) })}
             />
           </div>
           <ApiFeedback request={request} loadingText="Loading suppliers…" />
-          <Table>
+          <Table minWidth={0} label="Supplier directory table">
             <thead className="table-head">
               <tr>
                 {[
@@ -197,7 +223,15 @@ export function Suppliers() {
                   "Status",
                   "Actions",
                 ].map((label) => (
-                  <th scope="col" key={label}>
+                  <th
+                    scope="col"
+                    key={label}
+                    className={
+                      ["Supplier Name", "Status", "Actions"].includes(label)
+                        ? undefined
+                        : "hidden lg:table-cell"
+                    }
+                  >
                     {label}
                   </th>
                 ))}
@@ -217,22 +251,24 @@ export function Suppliers() {
                       {supplier.name}
                     </button>
                   </td>
-                  <td className="table-cell">{supplier.contactPerson}</td>
-                  <td className="table-cell">
+                  <td className="table-cell hidden lg:table-cell">
+                    {supplier.contactPerson}
+                  </td>
+                  <td className="table-cell hidden lg:table-cell">
                     <span className="block">{supplier.phone}</span>
                     <span className="text-xs text-slate-400">
                       {supplier.email}
                     </span>
                   </td>
-                  <td className="table-cell max-w-44 text-sm">
+                  <td className="table-cell hidden max-w-44 text-sm lg:table-cell">
                     {supplier.categories}
                   </td>
                   {canViewOrders && (
                     <>
-                      <td className="table-cell">
+                      <td className="table-cell hidden lg:table-cell">
                         {displayDate(supplier.lastOrderDate)}
                       </td>
-                      <td className="table-cell font-medium">
+                      <td className="table-cell hidden font-medium lg:table-cell">
                         {money(supplier.outstandingAmount)}
                       </td>
                     </>
@@ -245,7 +281,7 @@ export function Suppliers() {
                     </span>
                   </td>
                   <td className="table-cell">
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1">
                       <button
                         aria-label={`Edit ${supplier.name}`}
                         title="Edit supplier"
@@ -304,7 +340,7 @@ export function Suppliers() {
           </Table>
           <Pagination request={request} />
         </section>
-        <aside className="space-y-5">
+        <aside className="grid items-start gap-4 lg:grid-cols-3">
           <Panel
             title="Follow-ups on this page"
             empty="No supplier follow-ups right now."

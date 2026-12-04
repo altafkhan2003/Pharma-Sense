@@ -485,13 +485,18 @@ try {
     name: "Medicine search results",
   });
   await link(owner, "Sales & Invoicing").click();
+  await owner.getByText("No invoices yet.", { exact: true }).waitFor();
+  await link(
+    owner.getByRole("navigation", { name: "Workspace pages" }),
+    "Dashboard",
+  ).click();
   const firstCataloguePage = owner.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/sales/catalogue" &&
       new URL(response.url()).searchParams.get("page") === "1",
   );
   assert.equal(await saleSearch.count(), 0);
-  await button(owner, "New Sale").click();
+  await button(owner, "Create Invoice").click();
   await firstCataloguePage;
   await saleResults.getByRole("option").nth(11).waitFor();
   const firstResult = await saleResults
@@ -533,6 +538,29 @@ try {
   dialog = owner.getByRole("dialog");
   await dialog.getByLabel("Supplier name").fill(supplier);
   await button(dialog, "Add supplier").click();
+  await link(owner, /Active Suppliers/).click();
+  await owner.waitForURL(/\/suppliers\?status=active#supplier-directory$/);
+  await owner
+    .locator('button[aria-pressed="true"]')
+    .filter({ hasText: /^Active$/ })
+    .waitFor();
+  await link(owner, /Pending Deliveries/).click();
+  await owner.waitForURL(/\/orders\?status=open$/);
+  await link(owner, "Suppliers").click();
+  await link(owner, /Approved Payable/).click();
+  await owner.waitForURL(/\/orders\?status=unpaid_received$/);
+  await link(owner, "Suppliers").click();
+  const desktopSize = owner.viewportSize();
+  await owner.setViewportSize({ width: 390, height: 844 });
+  const supplierTable = owner.getByRole("region", {
+    name: "Supplier directory table",
+  });
+  await button(supplierTable, `Edit ${supplier}`).waitFor();
+  assert.equal(
+    await supplierTable.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    true,
+  );
+  await owner.setViewportSize(desktopSize);
   await button(owner, `Edit ${supplier}`).click();
   dialog = owner.getByRole("dialog");
   await dialog.getByLabel("Contact person").fill("Smoke Contact");
@@ -792,7 +820,11 @@ try {
   await owner
     .getByRole("combobox", { name: "Search medicines for sale" })
     .fill(medicine);
-  await saleResults.getByRole("option", { name: new RegExp(medicine) }).click();
+  await saleResults
+    .getByRole("option", { name: new RegExp(medicine) })
+    .waitFor();
+  await saleSearch.press("ArrowDown");
+  await saleSearch.press("Enter");
   await button(owner, `Increase ${medicine} quantity`).click();
   await owner.getByLabel("Payment method", { exact: true }).selectOption("UPI");
   await owner.reload();
@@ -804,6 +836,9 @@ try {
   );
   await button(owner, `Remove ${medicine}`).waitFor();
   await customer.fill("Smoke Customer");
+  await owner
+    .getByLabel("Payment method", { exact: true })
+    .selectOption("Cash");
   await button(owner, "Review Prices").click();
   await saleDialog.getByText("Local GST invoice", { exact: true }).waitFor();
   const saleRoute = "**/api/sales";
@@ -838,6 +873,10 @@ try {
   const invoiceNumber = await invoiceLink.textContent();
   await invoiceLink.click();
   await heading(owner, invoiceNumber).waitFor();
+  await owner
+    .getByRole("columnheader", { name: "Unit price", exact: true })
+    .waitFor();
+  await owner.getByText("Cash", { exact: true }).first().waitFor();
   const printRoute = "**/api/sales/*/pdf";
   await owner.route(printRoute, (route) =>
     route.request().method() === "GET"
@@ -929,6 +968,51 @@ try {
 
   await link(owner, "Reports").click();
   await owner.getByText("1312 records", { exact: true }).waitFor();
+  const reportSearch = owner.getByRole("searchbox", { name: "Search records" });
+  const reportTable = owner.getByRole("table");
+  const reportRoute = "**/api/reports/inventory?*";
+  let releaseReport;
+  let markReportRequested;
+  const reportRequested = new Promise((resolve) => {
+    markReportRequested = resolve;
+  });
+  const resumeReport = new Promise((resolve) => {
+    releaseReport = resolve;
+  });
+  const holdFilteredReport = async (route) => {
+    if (
+      route.request().method() === "GET" &&
+      new URL(route.request().url()).searchParams.has("q")
+    ) {
+      markReportRequested();
+      await resumeReport;
+    }
+    await route.continue();
+  };
+  await owner.route(reportRoute, holdFilteredReport);
+  const searchPosition = await reportSearch.boundingBox();
+  try {
+    await reportSearch.fill("SMOKE-BATCH");
+    await owner.getByText("Updating results…", { exact: true }).waitFor();
+    await Promise.race([
+      reportRequested,
+      delay(5_000).then(() => {
+        throw new Error("Debounced report request did not arrive");
+      }),
+    ]);
+    assert.equal(await reportTable.isVisible(), true);
+    assert.equal(await button(owner, "Export CSV").isDisabled(), true);
+    const position = await reportSearch.boundingBox();
+    assert.equal(position.x, searchPosition.x);
+    assert.equal(position.y, searchPosition.y);
+  } finally {
+    releaseReport();
+  }
+  await owner.getByText("1 records", { exact: true }).waitFor();
+  assert.match(await csv(owner, "Export CSV"), /"Smoke Test Tablets"/);
+  await owner.unroute(reportRoute, holdFilteredReport);
+  await reportSearch.fill("");
+  await owner.getByText("1312 records", { exact: true }).waitFor();
   const snapshots = [];
   const trackSnapshot = (request) => {
     if (new URL(request.url()).pathname === "/api/reports/inventory/snapshot") {
@@ -955,19 +1039,19 @@ try {
   );
 
   await owner.getByRole("combobox", { name: /^Report/ }).selectOption("sales");
+  await owner.getByLabel("Payment method", { exact: true }).selectOption("UPI");
+  await owner.getByText("No sales records match these filters.").waitFor();
+  assert.equal(await button(owner, "Export CSV").isDisabled(), true);
   await owner
     .getByLabel("Payment method", { exact: true })
     .selectOption("Cash");
-  await owner.getByText("No sales records match these filters.").waitFor();
-  assert.equal(await button(owner, "Export CSV").isDisabled(), true);
-  await owner.getByLabel("Payment method", { exact: true }).selectOption("UPI");
   await owner.getByLabel("From date").fill(dateAfter(0));
   await owner.getByLabel("To date").fill(dateAfter(0));
   await owner.getByText("1 records", { exact: true }).waitFor();
   assert.match(
     await csv(owner, "Export CSV"),
     new RegExp(
-      `"${invoiceNumber}","[^"]+","Smoke Customer","Smoke Test Tablets","2","strip","224","UPI","","Paid"`,
+      `"${invoiceNumber}","[^"]+","Smoke Customer","Smoke Test Tablets","2","strip","224","Cash","","Paid"`,
     ),
   );
   await owner.getByRole("combobox", { name: /^Report/ }).selectOption("orders");
@@ -1068,6 +1152,10 @@ try {
     await button(owner, "Complete Sale").click();
     const saved = owner.getByRole("status").filter({ hasText: /INV-/ });
     await saved.getByRole("link").click();
+    await owner.getByText("5550100", { exact: true }).waitFor();
+    await owner
+      .getByRole("columnheader", { name: "Unit price", exact: true })
+      .waitFor();
     await owner
       .getByRole("cell", {
         name: index === 0 ? "2 tablet" : "1 tablet",

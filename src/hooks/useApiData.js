@@ -10,7 +10,30 @@ export function queryPath(path, query) {
   return params.size ? `${path}?${params}` : path;
 }
 
-export function useApiData(path, scope) {
+export function useDebouncedValue(value) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), 250);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return settled;
+}
+
+export function useDebouncedFilters(filters, fields, scope) {
+  const values = Object.fromEntries(
+    fields.map((key) => [key, filters[key] || ""]),
+  );
+  const input = JSON.stringify({ scope, values });
+  const settled = useDebouncedValue(input);
+  const result = JSON.parse(settled);
+  const sameScope = result.scope === scope;
+  return {
+    filters: { ...filters, ...(sameScope ? result.values : values) },
+    pending: sameScope && input !== settled,
+  };
+}
+
+export function useApiData(path, scope, { keepPrevious = false } = {}) {
   const [revision, setRevision] = useState(0);
   const [response, setResponse] = useState(null);
   useEffect(() => {
@@ -35,8 +58,16 @@ export function useApiData(path, scope) {
     response.scope === scope
       ? response
       : null;
+  const previous =
+    keepPrevious &&
+    path &&
+    !current &&
+    response?.scope === scope &&
+    response?.path?.split("?")[0] === path.split("?")[0]
+      ? response.data
+      : undefined;
   return {
-    data: current?.data,
+    data: current ? current.data : previous,
     error: current?.error,
     loading: Boolean(path && !current),
     refresh: () => setRevision((value) => value + 1),
@@ -48,12 +79,16 @@ export function useBusinessDate() {
   return data?.businessDate;
 }
 
-export function useApiPage(path, filters, pageSize = 20, pagination) {
+export function useApiPage(path, filters, pageSize = 20, pagination, options) {
   const filterPath = queryPath(path, filters);
   const [selection, setSelection] = useState(null);
   const page =
     pagination?.page ?? (selection?.path === filterPath ? selection.page : 1);
-  const result = useApiData(queryPath(path, { ...filters, page, pageSize }));
+  const result = useApiData(
+    queryPath(path, { ...filters, page, pageSize }),
+    options?.scope,
+    options,
+  );
   return {
     ...result,
     items: result.data?.items || [],

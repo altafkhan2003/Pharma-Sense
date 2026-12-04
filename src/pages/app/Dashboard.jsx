@@ -215,7 +215,7 @@ export function Dashboard() {
                   [
                     "Create Invoice",
                     ShoppingCart,
-                    () => navigate("/sales"),
+                    () => navigate("/sales?new=1"),
                     canSell,
                   ],
                   [

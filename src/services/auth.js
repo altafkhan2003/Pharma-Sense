@@ -13,10 +13,10 @@ export function requestAdministratorCode(details) {
   });
 }
 
-export function confirmAdministrator(challengeId, otp) {
+export function confirmAdministrator(challengeId, otp, setupCode) {
   return apiRequest("/auth/setup/confirm", {
     method: "POST",
-    body: { challengeId, otp },
+    body: { challengeId, otp, setupCode },
     protectedRequest: false,
   });
 }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   Boxes,
   CircleDollarSign,
@@ -19,7 +19,7 @@ import {
   OrderModal,
   pendingOrderIntent,
 } from "../../components/app/OrderModal";
-import { useApiPage } from "../../hooks/useApiData";
+import { useApiPage, useDebouncedValue } from "../../hooks/useApiData";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 import { useCurrentUser } from "../../components/auth/Protected";
 import { can } from "../../services/permissions";
@@ -39,15 +39,35 @@ export function Orders() {
   const canView = can(user, "orders.view");
   const location = useLocation();
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("All");
+  const [params, setParams] = useSearchParams();
+  const statusOptions = [
+    "All",
+    "Open",
+    "Processing",
+    "In transit",
+    "Partially received",
+    "Received",
+    "Short closed",
+    "Unpaid received",
+    "Delayed",
+    "Cancelled",
+  ];
+  const statusKey = (label) => label.toLowerCase().replaceAll(" ", "_");
+  const status =
+    statusOptions.find((label) => statusKey(label) === params.get("status")) ??
+    "All";
   const [modal, setModal] = useState(() =>
     Boolean(location.state?.supplierId || pendingOrderIntent(user)),
   );
   const [feedback, setFeedback] = useState("");
-  const request = useApiPage(canView ? "/orders" : null, {
-    q: query.trim(),
-    status: status.toLowerCase().replaceAll(" ", "_"),
-  });
+  const settledQuery = useDebouncedValue(query.trim());
+  const request = useApiPage(
+    canView ? "/orders" : null,
+    { q: settledQuery, status: statusKey(status) },
+    20,
+    undefined,
+    { keepPrevious: true },
+  );
   const shown = request.items.map(orderView);
   const summary = request.data?.summary;
   return (
@@ -129,19 +149,9 @@ export function Orders() {
                   placeholder="Search order or supplier…"
                   query={query}
                   setQuery={setQuery}
-                  options={[
-                    "All",
-                    "Processing",
-                    "In transit",
-                    "Partially received",
-                    "Received",
-                    "Short closed",
-                    "Unpaid received",
-                    "Delayed",
-                    "Cancelled",
-                  ].map((option) => [option, option])}
+                  options={statusOptions.map((option) => [option, option])}
                   value={status}
-                  onChange={setStatus}
+                  onChange={(next) => setParams({ status: statusKey(next) })}
                 />
               </div>
               <ApiFeedback

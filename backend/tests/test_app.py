@@ -1,6 +1,7 @@
 """Route-shell tests. These do not pretend the database functions are complete."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import hashlib
 import os
 from pathlib import Path
 import sqlite3
@@ -92,6 +93,50 @@ class PharmaSenseRouteShellTests(unittest.TestCase):
             self.assertEqual(connection.execute("SELECT count(*) FROM users").fetchone()[0], 1)
             self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
             self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_hosted_owner_setup_requires_the_configured_email(self):
+        initialize(Path(self.app.config["DATABASE"]), None)
+        profile = {"fullName": "Owner", "email": "owner@example.test", "password": "test-only-password"}
+        with patch("email_service.send_otp") as deliver:
+            local = self.client.post("/api/auth/setup", json={**profile, "email": "other@example.test"})
+            local_code = deliver.call_args.args[1]
+            self.app.config["HOSTED_OWNER_SETUP_EMAIL"] = profile["email"]
+            public_client = self.app.test_client()
+            access = {"base_url": "https://pharmasense.example.test", "environ_base": {"REMOTE_ADDR": "192.0.2.10"}}
+            self.assertTrue(public_client.get("/api/auth/setup", **access).json["data"]["setupAvailable"])
+            blocked = public_client.post("/api/auth/setup", json={**profile, "email": "other@example.test"}, **access)
+            self.assertEqual(blocked.status_code, 403)
+            wrong = {"challengeId": local.json["data"]["challengeId"], "otp": local_code}
+            self.assertEqual(public_client.post("/api/auth/setup/confirm", json=wrong, **access).status_code, 400)
+            deliver.assert_called_once()
+            allowed = public_client.post("/api/auth/setup", json=profile, **access)
+            self.assertEqual(allowed.status_code, 202)
+            self.assertEqual(deliver.call_args.args[0], profile["email"])
+            proof = {"challengeId": allowed.json["data"]["challengeId"], "otp": deliver.call_args.args[1]}
+        self.assertEqual(public_client.post("/api/auth/setup/confirm", json=proof, **access).status_code, 201)
+        self.assertFalse(public_client.get("/api/auth/setup", **access).json["data"]["setupRequired"])
+
+    def test_hosted_setup_code_protects_both_steps_and_works_once(self):
+        initialize(Path(self.app.config["DATABASE"]), None)
+        code = "example-only-setup-code"
+        self.app.config["HOSTED_OWNER_SETUP_CODE_HASH"] = hashlib.sha256(code.encode()).hexdigest()
+        access = {"base_url": "https://pharmasense.example.test", "environ_base": {"REMOTE_ADDR": "192.0.2.10"}}
+        profile = {"fullName": "Owner", "email": "any-owner@example.test", "password": "test-only-password"}
+        status = self.client.get("/api/auth/setup", **access).json["data"]
+        self.assertTrue(status["setupAvailable"] and status["setupCodeRequired"])
+        with patch("email_service.send_otp") as deliver:
+            denied = self.client.post("/api/auth/setup", json={**profile, "setupCode": "wrong"}, **access)
+            self.assertEqual(denied.status_code, 403)
+            deliver.assert_not_called()
+            issued = self.client.post("/api/auth/setup", json={**profile, "setupCode": code}, **access)
+            self.assertEqual(issued.status_code, 202)
+            self.assertEqual(deliver.call_args.args[0], profile["email"])
+            proof = {"challengeId": issued.json["data"]["challengeId"], "otp": deliver.call_args.args[1]}
+        self.assertEqual(self.client.post("/api/auth/setup/confirm", json=proof, **access).status_code, 403)
+        proof["setupCode"] = code
+        self.assertEqual(self.client.post("/api/auth/setup/confirm", json=proof, **access).status_code, 201)
+        self.assertEqual(self.client.post("/api/auth/setup/confirm", json=proof, **access).status_code, 409)
+        self.assertEqual(self.client.post("/api/auth/setup", json={**profile, "setupCode": code}, **access).status_code, 409)
 
     def test_concurrent_first_run_requests_create_one_owner(self):
         initialize(Path(self.app.config["DATABASE"]), None)

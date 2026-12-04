@@ -129,7 +129,7 @@ describe("Flask authentication", () => {
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(
-        success({ setupRequired: true, setupAvailable: true }),
+        success({ setupRequired: true, setupAvailable: true, setupCodeRequired: true }),
       )
       .mockResolvedValueOnce(
         failure("OTP_DELIVERY_FAILED", "Mail could not be sent.", 503),
@@ -151,6 +151,7 @@ describe("Flask authentication", () => {
       name: "Send verification code",
     });
     const password = "setup-only-password";
+    const setupCode = "test-setup-code";
     const confirmation = screen.getByPlaceholderText("Confirm password", {
       exact: true,
     });
@@ -167,6 +168,9 @@ describe("Flask authentication", () => {
       target: { value: password },
     });
     fireEvent.change(confirmation, { target: { value: "wrong-password" } });
+    fireEvent.change(screen.getByPlaceholderText("Setup code"), {
+      target: { value: setupCode },
+    });
     fireEvent.click(submit);
     expect(screen.getByRole("alert")).toHaveTextContent(
       "The passwords do not match.",
@@ -199,6 +203,7 @@ describe("Flask authentication", () => {
     expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({
       challengeId: "example-challenge",
       otp: "012345",
+      setupCode,
     });
     expect(url).toMatch(/\/api\/auth\/setup$/);
     expect(options.method).toBe("POST");
@@ -206,6 +211,7 @@ describe("Flask authentication", () => {
       fullName: user.fullName,
       email: user.email,
       password,
+      setupCode,
     });
   });
 
@@ -231,7 +237,7 @@ describe("Flask authentication", () => {
     });
     fireEvent.click(dialog.getByRole("button", { name: "Send reset code" }));
     await dialog.findByText("Check your email.");
-    expect(dialog.getByLabelText("Reset code")).toHaveFocus();
+    await waitFor(() => expect(dialog.getByLabelText("Reset code")).toHaveFocus());
     expect(dialog.getByRole("button", { name: /Resend in/ })).toBeDisabled();
 
     const password = await dialog.findByLabelText("New password", {

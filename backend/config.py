@@ -18,6 +18,8 @@ def default_database():
 
 class Config:
     SECRET_KEY = os.getenv("PHARMASENSE_SECRET_KEY")
+    HOSTED_OWNER_SETUP_EMAIL = os.getenv("PHARMASENSE_HOSTED_OWNER_SETUP_EMAIL", "").strip().lower()
+    HOSTED_OWNER_SETUP_CODE_HASH = os.getenv("PHARMASENSE_HOSTED_OWNER_SETUP_CODE_HASH", "").strip().lower()
     BUSINESS_TIMEZONE = os.getenv("PHARMASENSE_BUSINESS_TIMEZONE", "Asia/Kolkata")
     DATABASE = os.getenv("PHARMASENSE_DATABASE") or str(default_database())
     PHASE5_STORE_ID = os.getenv("PHARMASENSE_PHASE5_STORE_ID", "").strip()

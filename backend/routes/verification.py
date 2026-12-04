@@ -73,7 +73,7 @@ def request_code(scope, actor, details):
     return success({"challengeId": challenge_id, "expiresIn": 300, "resendAfter": 60}, 202)
 
 
-def confirm_code(scope, actor, data):
+def confirm_code(scope, actor, data, *, expected_email=""):
     challenge_id = required_string(data, "challengeId", "Verification request", 64)
     code = required_string(data, "otp", "OTP", 6)
     if not re.fullmatch(r"[0-9]{6}", code):
@@ -85,7 +85,7 @@ def confirm_code(scope, actor, data):
             SELECT * FROM account_verifications
             WHERE id = ? AND scope = ? AND actor = ? AND delivered = 1 AND verified_at IS NULL
         """, (challenge_id, scope, actor)).fetchone()
-        if challenge is None:
+        if challenge is None or (expected_email and challenge["email"] != expected_email):
             return failure("INVALID_OTP", "Request a new verification code.", 400)
         now = int(time.time())
         if challenge["expires_at"] <= now:

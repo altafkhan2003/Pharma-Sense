@@ -46,12 +46,29 @@ def local_setup_request():
     )
 
 
+def setup_allowed():
+    return bool(current_app.config["HOSTED_OWNER_SETUP_EMAIL"] or
+                current_app.config["HOSTED_OWNER_SETUP_CODE_HASH"]) or local_setup_request()
+
+
+def setup_code_accepted(data):
+    expected = current_app.config["HOSTED_OWNER_SETUP_CODE_HASH"]
+    if not expected:
+        return True
+    code = data.get("setupCode")
+    if not isinstance(code, str) or len(code) > 128:
+        return False
+    digest = hashlib.sha256(code.strip().encode()).hexdigest()
+    return hmac.compare_digest(digest, expected)
+
+
 @bp.get("/setup")
 @api_endpoint
 def setup_status():
     response, status = success({
         "setupRequired": not auth_functions.owner_exists(),
-        "setupAvailable": local_setup_request(),
+        "setupAvailable": setup_allowed(),
+        "setupCodeRequired": bool(current_app.config["HOSTED_OWNER_SETUP_CODE_HASH"]),
     })
     response.cache_control.no_store = True
     return response, status
@@ -60,24 +77,33 @@ def setup_status():
 @bp.post("/setup")
 @api_endpoint
 def setup_owner():
-    if not local_setup_request():
+    if not setup_allowed():
         return failure("LOCAL_SETUP_REQUIRED", "Open PharmaSense on the computer running it to create the administrator.", 403)
     if auth_functions.owner_exists():
         return setup_complete()
 
     data = get_json_object()
+    if not setup_code_accepted(data):
+        return failure("OWNER_SETUP_CODE_REQUIRED", "Enter the store’s setup code.", 403)
+    email = account_email(data)
+    allowed_email = current_app.config["HOSTED_OWNER_SETUP_EMAIL"]
+    if allowed_email and email != allowed_email:
+        return failure("OWNER_SETUP_EMAIL_REQUIRED", "Use the email address configured for administrator setup.", 403)
     return request_code("owner", 0, {
         "full_name": required_string(data, "fullName", "Name", 120),
-        "email": account_email(data), "password_hash": password_hash(data, minimum=8), "phone": None,
+        "email": email, "password_hash": password_hash(data, minimum=8), "phone": None,
     })
 
 
 @bp.post("/setup/confirm")
 @api_endpoint
 def confirm_owner():
-    if not local_setup_request():
+    if not setup_allowed():
         return failure("LOCAL_SETUP_REQUIRED", "Open PharmaSense on the computer running it to create the administrator.", 403)
-    return confirm_code("owner", 0, get_json_object())
+    data = get_json_object()
+    if not setup_code_accepted(data):
+        return failure("OWNER_SETUP_CODE_REQUIRED", "Enter the store’s setup code.", 403)
+    return confirm_code("owner", 0, data, expected_email=current_app.config["HOSTED_OWNER_SETUP_EMAIL"])
 
 
 def _otp_digest(email, otp):

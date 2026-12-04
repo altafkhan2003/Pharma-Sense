@@ -217,6 +217,7 @@
 
   .workspace-content {
     @apply min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6 pt-1 sm:px-6 xl:px-7;
+    scrollbar-gutter: stable;
   }
 
   .workspace-link {
@@ -291,6 +292,33 @@
 
   .table-scroll:focus-visible {
     outline-offset: -2px;
+  }
+
+  .supplier-directory .data-table {
+    table-layout: fixed;
+  }
+
+  .supplier-directory .data-table th {
+    white-space: normal;
+  }
+
+  .supplier-directory .data-table :is(th, td):first-child:not([colspan]) {
+    width: 29%;
+    min-width: 0;
+  }
+
+  @media (max-width: 1023px) {
+    .supplier-directory .data-table :is(th, td) {
+      padding-inline: 0.5rem;
+    }
+
+    .supplier-directory .data-table :is(th, td):first-child:not([colspan]) {
+      width: 40%;
+    }
+
+    .supplier-directory .data-table :is(th, td):last-child:not([colspan]) {
+      width: 36%;
+    }
   }
 
   .empty-message {

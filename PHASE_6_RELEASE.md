@@ -35,4 +35,6 @@ Small and grown fixtures retained all 34 paired v12 response fingerprints. The g
 
 ## Release hold points
 
+Follow-up hardening for hosted sessions includes evaluating HttpOnly cookie sessions with CSRF protection and introducing a Content Security Policy. Keep that work separate from the UI and source-package fixes.
+
 Complete the fresh Windows and hosted CI checks before claiming cross-platform release acceptance. Returns, refunds, voids and the regulated-register acceptance cases remain subject to the approvals recorded in the [Phase 5 pilot guide](PHASE_5_ROLLOUT.md). Screen-reader behavior was checked through Chromium accessibility states. A dedicated assistive-technology walkthrough and physical print or scanner checks remain separate.

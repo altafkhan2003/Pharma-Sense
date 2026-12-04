@@ -218,6 +218,7 @@ export function InvoiceDetails() {
                   "SKU and HSN",
                   "Batch and expiry",
                   "Quantity",
+                  "Unit price",
                   "Line total",
                 ].map((label) => (
                   <th scope="col" key={label}>
@@ -251,6 +252,7 @@ export function InvoiceDetails() {
                   <td className="table-cell">
                     {line.quantity} {line.unitSnapshot || "pack"}
                   </td>
+                  <td className="table-cell">{money(line.unitPrice)}</td>
                   <td className="table-cell">{money(line.lineTotal)}</td>
                 </tr>
               ))}

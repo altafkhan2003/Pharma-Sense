@@ -9,7 +9,7 @@ import {
 } from "../../components/app/PageLayout";
 import { InvoiceFilters } from "../../components/app/InvoiceFilters";
 import { exportCsv } from "../../services/export";
-import { useApiPage } from "../../hooks/useApiData";
+import { useApiPage, useDebouncedFilters } from "../../hooks/useApiData";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 import { fetchReportSnapshot, statusLabel } from "../../services/records";
 import { useCurrentUser } from "../../components/auth/Protected";
@@ -150,8 +150,15 @@ export function Reports() {
   const currentFilters = filters.kind === kind ? filters.values : {};
   const [status, setStatus] = useState("");
   const path = kind ? `/reports/${kind}` : null;
-  const query = { ...currentFilters, detail: true };
-  const request = useApiPage(path, query);
+  const { filters: appliedFilters, pending } = useDebouncedFilters(
+    currentFilters,
+    ["q", "customer", "medicine", "supplier", "category"],
+    kind,
+  );
+  const query = { ...appliedFilters, detail: true };
+  const request = useApiPage(path, query, 20, undefined, {
+    keepPrevious: true,
+  });
   const report = reports[kind];
   const columns = report?.columns || [];
   const { submit: downloadRequest, saving, error, setError } = useWrite();
@@ -191,6 +198,7 @@ export function Reports() {
               onClick={download}
               disabled={
                 saving ||
+                pending ||
                 request.loading ||
                 Boolean(request.error) ||
                 !request.total
@@ -241,9 +249,18 @@ export function Reports() {
                   className="input mt-1"
                   type="search"
                   maxLength={200}
+                  aria-describedby="report-search-help"
                   value={currentFilters.q || ""}
                   onChange={(event) => updateFilter("q", event.target.value)}
                 />
+                <span
+                  id="report-search-help"
+                  className="mt-1 block text-xs text-slate-500"
+                >
+                  {kind === "expiry"
+                    ? "Search by medicine, brand, or batch."
+                    : "Filter records in the selected report."}
+                </span>
               </label>
               {report.statuses && (
                 <label className="text-sm font-medium">
@@ -366,7 +383,10 @@ export function Reports() {
               )}
             </fieldset>
           </section>
-          <section className="card mt-4 overflow-hidden">
+          <section
+            className="card mt-4 overflow-hidden"
+            aria-busy={request.loading || pending}
+          >
             <div className="panel-toolbar">
               <SectionHeading title={`${report.label} report`} />
               {request.data && (
@@ -380,7 +400,13 @@ export function Reports() {
                 </p>
               )}
             </div>
-            <ApiFeedback request={request} loadingText="Loading report…" />
+            {request.data ? (
+              <p role="status" className="min-h-7 px-4 text-xs text-slate-600">
+                {request.loading || pending ? "Updating results…" : ""}
+              </p>
+            ) : (
+              <ApiFeedback request={request} loadingText="Loading report…" />
+            )}
             {error && (
               <p role="alert" className="api-error mx-4">
                 {error}

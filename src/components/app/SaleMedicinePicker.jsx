@@ -1,7 +1,12 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Search } from "lucide-react";
 import { useCombobox } from "../../hooks/useCombobox";
-import { queryPath, useApiData } from "../../hooks/useApiData";
+import {
+  queryPath,
+  useApiData,
+  useDebouncedValue,
+} from "../../hooks/useApiData";
 import { medicineIdentity, medicineView } from "../../services/records";
 import { ApiFeedback } from "./ApiFeedback";
 import { money } from "./PageLayout";
@@ -17,12 +22,14 @@ export function SaleMedicinePicker({
   looseAvailable,
   disabled,
   pilot,
+  canEditCatalogue,
 }) {
+  const settledQuery = useDebouncedValue(query);
   const [pages, setPages] = useState({ query, previous: [] });
   const previous = pages.query === query ? pages.previous : [];
   const page = previous.length / pageSize + 1;
   const request = useApiData(
-    !disabled
+    !disabled && settledQuery === query
       ? queryPath("/sales/catalogue", {
           q: query.trim(),
           page,
@@ -33,6 +40,15 @@ export function SaleMedicinePicker({
   );
   const results = previous.concat(request.data?.items ?? []).map(medicineView);
   const hasMore = Boolean(request.data && page * pageSize < request.data.total);
+  const catalogueActions = canEditCatalogue
+    ? results.filter((item) => {
+        const reason = availability(item);
+        return (
+          reason.includes("GST rate required") ||
+          reason === "Sale price or unit required"
+        );
+      })
+    : [];
 
   function loadMore() {
     if (!hasMore) return;
@@ -49,6 +65,7 @@ export function SaleMedicinePicker({
     isDisabled: (item) => Boolean(availability(item)),
     hasMore,
     onMore: loadMore,
+    keepOpenOnTab: catalogueActions.length > 0,
   });
 
   function change(next) {
@@ -141,10 +158,26 @@ export function SaleMedicinePicker({
                 );
               })}
             </div>
-            {(request.loading || request.error) && (
+            {catalogueActions.length > 0 && (
+              <div className="space-y-1 border-t px-4 py-2 text-sm">
+                {catalogueActions.map((item) => (
+                  <Link
+                    key={item.id}
+                    className="workspace-link block"
+                    to={`/stock/${item.id}`}
+                  >
+                    Review catalogue for {item.name}
+                  </Link>
+                ))}
+              </div>
+            )}
+            {(request.loading || request.error || settledQuery !== query) && (
               <div className="px-3 py-2">
                 <ApiFeedback
-                  request={request}
+                  request={{
+                    ...request,
+                    loading: request.loading || settledQuery !== query,
+                  }}
                   loadingText="Searching medicines…"
                 />
               </div>
