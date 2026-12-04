@@ -13,23 +13,26 @@
   },
   "dependencies": {
     "@fontsource/roboto": "5.3.0",
-    "@vitejs/plugin-react": "latest",
-    "lucide-react": "latest",
-    "react": "latest",
-    "react-dom": "latest",
-    "react-router-dom": "latest",
-    "recharts": "^3.10.1"
+    "@vitejs/plugin-react": "6.1.1",
+    "lucide-react": "1.45.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-router-dom": "7.18.7",
+    "recharts": "3.10.1"
   },
   "devDependencies": {
-    "@testing-library/jest-dom": "latest",
-    "@testing-library/react": "latest",
-    "autoprefixer": "latest",
-    "jsdom": "latest",
+    "@testing-library/jest-dom": "7.0.1",
+    "@testing-library/react": "16.3.3",
+    "autoprefixer": "10.6.0",
+    "jsdom": "30.0.1",
     "playwright": "1.65.1",
-    "postcss": "latest",
-    "prettier": "latest",
-    "tailwindcss": "^3.4.17",
-    "vite": "latest",
-    "vitest": "latest"
+    "postcss": "8.5.28",
+    "prettier": "3.9.6",
+    "tailwindcss": "3.4.19",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": "^24.16.0"
   }
 }

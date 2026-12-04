@@ -103,6 +103,8 @@ try {
     PHARMASENSE_SECRET_KEY: "disposable-phase3-chromium-signing-key",
     PHARMASENSE_CORS_ORIGINS: web,
     PHARMASENSE_STORE_ID: "",
+    PHARMASENSE_GMAIL_USERNAME: "",
+    PHARMASENSE_GMAIL_APP_PASSWORD: "",
   };
   command(["backend/manage.py", "initialize", "--database", database], env);
   const seeded = JSON.parse(

@@ -1,0 +1,72 @@
+name: Release checks
+
+on:
+  pull_request:
+  push:
+    branches: [main, first-run]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  application:
+    name: Install and QA (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      PHARMASENSE_PYTHON: python
+      PHARMASENSE_GMAIL_USERNAME: ""
+      PHARMASENSE_GMAIL_APP_PASSWORD: ""
+      PHARMASENSE_BUSINESS_TIMEZONE: Asia/Kolkata
+      PHARMASENSE_SMOKE_PRODUCTION: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.16.0
+          cache: npm
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: 3.14.4
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install locked dependencies
+        shell: bash
+        run: |
+          npm ci --no-audit
+          python -m pip install --no-deps -r backend/requirements.txt
+          python -m pip check
+      - name: Registry advisories
+        shell: bash
+        run: |
+          npm audit --audit-level=moderate
+          python -m pip install pip-audit==2.10.1
+          python -m pip_audit --strict -r backend/requirements.txt
+      - name: Backend, migrations, backups and inventory fixtures
+        working-directory: backend
+        run: python -m unittest discover -s tests -v
+      - name: Frontend and production build
+        shell: bash
+        run: |
+          npm test
+          npm run build
+      - name: Install Chromium and system libraries (Linux)
+        if: runner.os == 'Linux'
+        run: npx playwright install --with-deps chromium
+      - name: Install Chromium (Windows)
+        if: runner.os == 'Windows'
+        run: npx playwright install chromium
+      - name: Production browser QA with captured mail
+        shell: bash
+        run: |
+          npm run test:smoke
+          PHARMASENSE_SMOKE_PHASE5=1 npm run test:smoke
+      - name: Keyboard and responsive Chromium workflow
+        run: node scripts/phase3-browser.mjs
