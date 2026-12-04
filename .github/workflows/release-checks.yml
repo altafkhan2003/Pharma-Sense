@@ -69,4 +69,7 @@ jobs:
           npm run test:smoke
           PHARMASENSE_SMOKE_PHASE5=1 npm run test:smoke
       - name: Keyboard and responsive Chromium workflow
-        run: node scripts/phase3-browser.mjs
+        shell: bash
+        run: |
+          export PHARMASENSE_CHROMIUM_EXECUTABLE="$(node -p "require('playwright').chromium.executablePath()")"
+          node scripts/phase3-browser.mjs
