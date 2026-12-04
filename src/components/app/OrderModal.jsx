@@ -1,11 +1,11 @@
-import { displayDate, localDate } from "../../services/records";
+import { displayDate } from "../../services/records";
 import { Dialog, DialogHeading } from "./Dialog";
 import { useState } from "react";
 import { ArrowRight, Search } from "lucide-react";
 import { money } from "./PageLayout";
 import { apiRequest, uncertainWrite } from "../../services/api";
 import { useCombobox } from "../../hooks/useCombobox";
-import { queryPath, useApiData } from "../../hooks/useApiData";
+import { queryPath, useApiData, useBusinessDate } from "../../hooks/useApiData";
 import { useCurrentUser } from "../auth/Protected";
 import { newOperationKey } from "../../hooks/useOperation";
 import { useWrite } from "../../hooks/useWrite";
@@ -25,6 +25,7 @@ export function pendingOrderIntent(user) {
 }
 
 export function OrderModal({ close, onSaved, initialSupplier }) {
+  const businessDate = useBusinessDate();
   const user = useCurrentUser();
   const [pending, setPending] = useState(() => pendingOrderIntent(user));
   const [supplier, setSupplier] = useState(
@@ -142,7 +143,7 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
     }
     if (!supplier) return setError("Choose an active supplier.");
     if (!lineItems.length) return setError("Add at least one medicine.");
-    if (!expected || expected < localDate())
+    if (!expected || (businessDate && expected < businessDate))
       return setError("Choose today or a future delivery date.");
     if (
       lineItems.some(
@@ -301,7 +302,7 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
                 <input
                   className="input mt-1"
                   type="date"
-                  min={localDate()}
+                  min={businessDate}
                   required
                   value={expected}
                   onChange={(event) => {

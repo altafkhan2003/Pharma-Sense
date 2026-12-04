@@ -2,6 +2,7 @@
 import sqlite3
 
 from .write_operations import replayable_write
+from database.business_time import business_midnight
 from database.db import get_db_connection, transaction
 from .errors import ConflictError, DomainConflict, InsufficientStockError, InvalidDataError, RecordNotFound
 from .records import date_bounds, day, dto, page, rows, search_page
@@ -25,25 +26,25 @@ MEDICINES = f"""
     SELECT m.*, COALESCE(stock.packs, 0) AS quantity_on_hand,
            CASE WHEN COALESCE(stock.packs, 0) < m.minimum_stock AND ({SELLABLE})
                 THEN 1 ELSE 0 END AS is_low_stock,
-           CASE WHEN b.expiry_date BETWEEN date('now','localtime') AND date('now','localtime','+{EXPIRY_SOON_DAYS} days')
+           CASE WHEN b.expiry_date BETWEEN business_day() AND date(business_day(), '+{EXPIRY_SOON_DAYS} days')
                   THEN 1 ELSE 0 END AS is_expiring_soon,
            NOT ({SELLABLE}) AS is_out_of_stock,
            COALESCE(stock.units, 0) AS stock_in_base_units,
            COALESCE(stock.units - stock.packs * COALESCE(NULLIF(m.package_quantity, 0), 1), 0) AS loose_quantity,
            b.batch_number, b.expiry_date,
-           CASE WHEN NOT ({SELLABLE}) AND b.expiry_date < date('now','localtime') THEN 'expired'
+           CASE WHEN NOT ({SELLABLE}) AND b.expiry_date < business_day() THEN 'expired'
                 WHEN NOT ({SELLABLE}) THEN 'out_of_stock'
                 WHEN stock.packs < m.minimum_stock THEN 'low_stock'
-                WHEN b.expiry_date <= date('now','localtime','+{EXPIRY_SOON_DAYS} days') THEN 'expiring_soon'
+                WHEN b.expiry_date <= date(business_day(), '+{EXPIRY_SOON_DAYS} days') THEN 'expiring_soon'
                 ELSE 'in_stock' END AS status
     FROM medicines AS m
     LEFT JOIN (
         SELECT medicine_id, SUM(quantity_on_hand) AS packs, SUM(stock_in_base_units) AS units
-        FROM medicine_batches WHERE expiry_date >= date('now','localtime') GROUP BY medicine_id
+        FROM medicine_batches WHERE expiry_date >= business_day() GROUP BY medicine_id
     ) AS stock ON stock.medicine_id = m.id
     LEFT JOIN medicine_batches AS b ON b.id = COALESCE(
         (SELECT id FROM medicine_batches WHERE medicine_id = m.id AND stock_in_base_units > 0
-         AND expiry_date >= date('now','localtime') ORDER BY expiry_date, id LIMIT 1),
+         AND expiry_date >= business_day() ORDER BY expiry_date, id LIMIT 1),
         (SELECT id FROM medicine_batches WHERE medicine_id = m.id AND stock_in_base_units > 0
          ORDER BY expiry_date, id LIMIT 1)
     )
@@ -126,7 +127,7 @@ def stock_movement(connection, batch_id, kind, delta, user_id, reference_type, r
     connection.execute("""
         INSERT INTO stock_movements (medicine_batch_id, movement_type, quantity_change,
             performed_by_user_id, reference_type, reference_id, reason, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now', 'localtime')))
+        VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, utc_now()))
     """, (batch_id, kind, delta, user_id, reference_type, reference_id, reason, created_at))
 
 
@@ -140,7 +141,7 @@ def require_medicine(connection, medicine_id, active=True):
 def insert_batch(connection, medicine, payload, user_id, *, opened_on=None, imported_opening=False):
     # The demo seeder can simulate stock that was opened before it expired.
     opening_day = opened_on.isoformat() if opened_on else day()
-    opened_at = f"{opening_day} 00:00:00" if opened_on else None
+    opened_at = business_midnight(opened_on) if opened_on else None
     packs, units = payload["quantityOnHand"], payload["stockInBaseUnits"]
     if packs and (not medicine["package_unit"] or medicine["catalogue_only"]):
         raise InvalidDataError("Set the package unit before adding stock.")
@@ -155,7 +156,7 @@ def insert_batch(connection, medicine, payload, user_id, *, opened_on=None, impo
         cursor = connection.execute("""
             INSERT INTO medicine_batches (medicine_id, batch_number, expiry_date, quantity_on_hand,
                stock_in_base_units, purchase_price, purchase_price_per_pack, mrp, supplier_id, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now', 'localtime')))
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, utc_now()))
         """, (medicine["id"], payload["batchNumber"], payload["expiryDate"], packs, units,
               payload.get("purchasePrice"), payload.get("purchasePricePerPack"), payload.get("mrp"), supplier_id, opened_at))
     except sqlite3.IntegrityError as error:
@@ -178,7 +179,7 @@ def create_medicine(payload, user_id):
     with transaction() as connection:
         try:
             cursor = connection.execute(
-                f"INSERT INTO medicines ({', '.join(fields)}) VALUES ({', '.join('?' for _ in fields)})",
+                f"INSERT INTO medicines ({', '.join(fields)}, created_at) VALUES ({', '.join('?' for _ in fields)}, utc_now())",
                 tuple(payload[key] for key in CATALOGUE),
             )
         except sqlite3.IntegrityError as error:
@@ -206,7 +207,7 @@ def update_medicine(medicine_id, payload, user_id):
             raise ConflictError("Package units cannot change once stock has been recorded.")
         try:
             connection.execute(
-                f"UPDATE medicines SET {', '.join(f'{field} = ?' for field in CATALOGUE.values())}, updated_at = datetime('now') WHERE id = ?",
+                f"UPDATE medicines SET {', '.join(f'{field} = ?' for field in CATALOGUE.values())}, updated_at = utc_now() WHERE id = ?",
                 (*[payload[key] for key in CATALOGUE], medicine_id),
             )
         except sqlite3.IntegrityError as error:
@@ -239,13 +240,13 @@ def deactivate_medicine(medicine_id):
             raise DomainConflict("ARCHIVE_BLOCKED",
                                  f"Resolve stock in {dependencies['stockedBatches']} batch(es) and "
                                  f"{len(dependencies['openOrders'])} open purchase order line(s) before archiving.")
-        connection.execute("UPDATE medicines SET is_active = 0, updated_at = datetime('now') WHERE id = ?", (medicine_id,))
+        connection.execute("UPDATE medicines SET is_active = 0, updated_at = utc_now() WHERE id = ?", (medicine_id,))
 
 
 def reactivate_medicine(medicine_id):
     with transaction() as connection:
         require_medicine(connection, medicine_id, active=False)
-        connection.execute("UPDATE medicines SET is_active = 1, updated_at = datetime('now') WHERE id = ?", (medicine_id,))
+        connection.execute("UPDATE medicines SET is_active = 1, updated_at = utc_now() WHERE id = ?", (medicine_id,))
         return get_medicine(medicine_id)
 
 
@@ -277,7 +278,7 @@ def list_expiry_alerts(filters, number, size):
                b.batch_number, b.expiry_date, b.quantity_on_hand, b.stock_in_base_units,
                b.stock_in_base_units % COALESCE(NULLIF(m.package_quantity, 0), 1) AS loose_quantity,
                m.package_unit, m.base_unit, supplier.name AS supplier_name,
-               CAST(julianday(b.expiry_date) - julianday(date('now','localtime')) AS INTEGER) AS days_remaining
+               CAST(julianday(b.expiry_date) - julianday(business_day()) AS INTEGER) AS days_remaining
         FROM medicine_batches AS b JOIN medicines AS m ON m.id = b.medicine_id
         LEFT JOIN suppliers supplier ON supplier.id = b.supplier_id
         WHERE m.is_active = 1 AND b.stock_in_base_units > 0 AND
@@ -335,7 +336,7 @@ def _create_stock_adjustment(connection, payload, user_id):
     if delta % size and not (medicine["loose_sale_allowed"] or batch["stock_in_base_units"] % size):
         raise InvalidDataError("Base-unit adjustments require a medicine configured for loose sales or an opened batch.")
     connection.execute("""
-        UPDATE medicine_batches SET stock_in_base_units = ?, quantity_on_hand = ?, updated_at = datetime('now')
+        UPDATE medicine_batches SET stock_in_base_units = ?, quantity_on_hand = ?, updated_at = utc_now()
         WHERE id = ?
     """, (units, units // size, batch["id"]))
     stock_movement(connection, batch["id"], "adjustment", delta, user_id,
@@ -358,6 +359,6 @@ def list_stock_movements(filters, number, size):
         LEFT JOIN purchase_orders AS o ON o.id = CASE WHEN s.reference_type = 'purchase_order'
                                                   THEN s.reference_id ELSE r.order_id END
         WHERE (? IS NULL OR m.id = ?) AND (? IS NULL OR b.id = ?) AND (? IS NULL OR s.movement_type = ?)
-          AND (? IS NULL OR date(s.created_at) >= ?) AND (? IS NULL OR date(s.created_at) <= ?)
+          AND (? IS NULL OR event_day(s.created_at) >= ?) AND (? IS NULL OR event_day(s.created_at) <= ?)
         ORDER BY s.id DESC
     """, (medicine, medicine, batch, batch, kind, kind, start, start, end, end), number, size)

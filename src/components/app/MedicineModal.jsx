@@ -1,4 +1,5 @@
-import { localDate, recordPath } from "../../services/records";
+import { useBusinessDate } from "../../hooks/useApiData";
+import { recordPath } from "../../services/records";
 import { Dialog, DialogHeading } from "./Dialog";
 import { useState } from "react";
 import { generateSku } from "../../services/inventory";
@@ -48,6 +49,7 @@ function FieldError({ name, errors }) {
 }
 
 export function MedicineModal({ close, onSaved, onEdited, canAdjust = true }) {
+  const businessDate = useBusinessDate();
   const [data, setData] = useState({
     name: "",
     sku: "",
@@ -102,7 +104,7 @@ export function MedicineModal({ close, onSaved, onEdited, canAdjust = true }) {
       issues.price = "Enter a price of zero or more.";
     if (canAdjust) {
       if (!data.expiryDate) issues.expiryDate = "Choose an expiry date.";
-      else if (data.expiryDate < localDate())
+      else if (businessDate && data.expiryDate < businessDate)
         issues.expiryDate = "Expiry date cannot be earlier than today.";
     }
     setErrors(issues);
@@ -279,7 +281,7 @@ export function MedicineModal({ close, onSaved, onEdited, canAdjust = true }) {
                   <input
                     required
                     type="date"
-                    min={localDate()}
+                    min={businessDate}
                     value={data.expiryDate}
                     onChange={(e) => update("expiryDate", e.target.value)}
                     onInput={(e) => update("expiryDate", e.target.value)}

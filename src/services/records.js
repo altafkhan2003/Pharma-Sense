@@ -4,12 +4,6 @@ export function recordPath(collection, id) {
   return /^[1-9]\d*$/.test(String(id)) ? `/${collection}/${id}` : null;
 }
 
-export function localDate(date = new Date()) {
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
-    .map((part) => String(part).padStart(2, "0"))
-    .join("-");
-}
-
 export function displayDate(
   value,
   options = { day: "numeric", month: "short", year: "numeric" },

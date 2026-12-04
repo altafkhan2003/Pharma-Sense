@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 load_dotenv(BASE_DIR / ".env")
 
 from config import Config
+from database.business_time import configure_business_timezone
 from database.db import DATABASE_SETUP_MESSAGE, DatabaseUnavailable, close_db_connection, get_db_connection
 from database.migrations import VERSION
 from routes import ALL_BLUEPRINTS
@@ -29,6 +30,7 @@ def create_app(test_config=None):
     if test_config:
         app.config.update(test_config)
 
+    app.config["BUSINESS_ZONE"] = configure_business_timezone(app.config["BUSINESS_TIMEZONE"])
     app.config["TRUSTED_PROXIES"] = frozenset(ip_address(value) for value in app.config["TRUSTED_PROXIES"])
     app.teardown_appcontext(close_db_connection)
 

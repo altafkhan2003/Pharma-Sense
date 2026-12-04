@@ -44,8 +44,8 @@ def insert_user(connection, full_name, email, password_hash, phone, role, permis
     check_email(connection, email)
     try:
         cursor = connection.execute("""
-            INSERT INTO users (full_name, email, password_hash, phone, role, permissions_json, created_by_user_id, email_verified_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO users (full_name, email, password_hash, phone, role, permissions_json, created_by_user_id, email_verified_at, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, utc_now())
         """, (full_name, email.lower(), password_hash, phone, role,
               None if permissions is None else json.dumps(permissions), creator, verified_at))
     except sqlite3.IntegrityError as error:
@@ -90,7 +90,7 @@ def start_session(user):
             VALUES (?, ?, ?, ?, ?)
         """, (session_id, user["id"], user["session_version"],
               now + current_app.config["AUTH_TOKEN_MAX_AGE_SECONDS"], now))
-        connection.execute("UPDATE users SET last_login_at = datetime('now','localtime') WHERE id = ?", (user["id"],))
+        connection.execute("UPDATE users SET last_login_at = utc_now() WHERE id = ?", (user["id"],))
     return session_id
 
 
@@ -162,7 +162,7 @@ def update_user(user_id, changes):
             changes = {**changes, "session_version": user["session_version"] + 1}
         try:
             connection.execute(f"""
-                UPDATE users SET {', '.join(f'{key} = ?' for key in changes)}, updated_at = datetime('now','localtime')
+                UPDATE users SET {', '.join(f'{key} = ?' for key in changes)}, updated_at = utc_now()
                 WHERE id = ?
             """, (*changes.values(), user_id))
         except sqlite3.IntegrityError as error:
@@ -271,7 +271,7 @@ def complete_password_reset(email, otp_hash, new_password, now, max_attempts=5):
         connection.execute("""
             UPDATE users
             SET password_hash = ?, session_version = session_version + 1,
-                updated_at = datetime('now', 'localtime')
+                updated_at = utc_now()
             WHERE id = ?
         """, (generate_password_hash(new_password), user["id"]))
         connection.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user["id"],))

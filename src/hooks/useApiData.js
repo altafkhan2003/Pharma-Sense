@@ -43,6 +43,11 @@ export function useApiData(path, scope) {
   };
 }
 
+export function useBusinessDate() {
+  const { data } = useApiData("/business-date");
+  return data?.businessDate;
+}
+
 export function useApiPage(path, filters, pageSize = 20, pagination) {
   const filterPath = queryPath(path, filters);
   const [selection, setSelection] = useState(null);

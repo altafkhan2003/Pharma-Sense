@@ -123,10 +123,10 @@ def review_rates(payload, user_id, *, preview_id=None):
             raise DomainConflict("CATALOGUE_REVIEW_STALE", "Catalogue data changed. Review a fresh preview.")
         changes = [row for row in rows if row["status"] == "ready"]
         for row in changes:
-            conn.execute("UPDATE medicines SET gst_rate = ?, updated_at = datetime('now') WHERE id = ?",
+            conn.execute("UPDATE medicines SET gst_rate = ?, updated_at = utc_now() WHERE id = ?",
                          (row["gstRate"], row["id"]))
             conn.execute("""
                 INSERT INTO catalogue_rate_reviews (medicine_id, previous_rate, approved_rate, source_reference,
-                    effective_date, approved_by) VALUES (?, ?, ?, ?, ?, ?)
+                    effective_date, approved_by, approved_at) VALUES (?, ?, ?, ?, ?, ?, utc_now())
             """, (row["id"], row["previousRate"], row["gstRate"], payload["sourceReference"], payload["effectiveDate"], user_id))
         return {"applied": len(changes)}

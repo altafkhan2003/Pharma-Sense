@@ -13,7 +13,7 @@ SUPPLIERS = """
         ROUND(COALESCE(SUM(CASE WHEN o.status IN ('received','short_closed') AND f.payable_balance > 0 THEN f.payable_balance END),0),2) AS outstanding_amount,
         COUNT(CASE WHEN o.status IN ('received','short_closed') AND f.payable_approval_id IS NULL THEN 1 END) AS pending_payable_approvals,
         ROUND(COALESCE(SUM(CASE WHEN o.status IN ('received','short_closed') AND f.payable_balance < 0 THEN -f.payable_balance END),0),2) AS overpaid_amount,
-        COALESCE(SUM(CASE WHEN o.status != 'cancelled' AND strftime('%Y-%m',o.order_date) = strftime('%Y-%m','now','localtime')
+        COALESCE(SUM(CASE WHEN o.status != 'cancelled' AND strftime('%Y-%m',o.order_date) = substr(business_day(), 1, 7)
                    THEN o.total_amount END),0) AS monthly_order_value,
         COUNT(CASE WHEN o.status NOT IN ('received','short_closed','cancelled') THEN 1 END) AS pending_orders
     FROM suppliers s LEFT JOIN purchase_orders o ON o.supplier_id = s.id
@@ -85,7 +85,7 @@ def create_supplier(payload):
     with transaction() as conn:
         check_duplicate(conn, payload)
         cursor = conn.execute(
-            f"INSERT INTO suppliers (supplier_code,{','.join(fields)}) VALUES (?,{','.join('?' for _ in fields)})",
+            f"INSERT INTO suppliers (supplier_code,{','.join(fields)},created_at) VALUES (?,{','.join('?' for _ in fields)},utc_now())",
             (next_number(conn, "suppliers", "SUP"), *[payload[field] for field in FIELDS]),
         )
         return get_supplier(cursor.lastrowid)
@@ -97,7 +97,7 @@ def update_supplier(supplier_id, payload):
             return None
         check_duplicate(conn, payload, supplier_id)
         conn.execute(
-            f"UPDATE suppliers SET {','.join(f'{field} = ?' for field in FIELDS.values())}, updated_at = datetime('now') WHERE id = ?",
+            f"UPDATE suppliers SET {','.join(f'{field} = ?' for field in FIELDS.values())}, updated_at = utc_now() WHERE id = ?",
             (*[payload[field] for field in FIELDS], supplier_id),
         )
         return get_supplier(supplier_id)

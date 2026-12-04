@@ -18,6 +18,7 @@ def default_database():
 
 class Config:
     SECRET_KEY = os.getenv("PHARMASENSE_SECRET_KEY")
+    BUSINESS_TIMEZONE = os.getenv("PHARMASENSE_BUSINESS_TIMEZONE", "Asia/Kolkata")
     DATABASE = os.getenv("PHARMASENSE_DATABASE") or str(default_database())
     EXPECTED_STORE_ID = os.getenv("PHARMASENSE_STORE_ID", "").strip()
     TRUSTED_PROXIES = tuple(filter(None, (value.strip() for value in os.getenv("PHARMASENSE_TRUSTED_PROXIES", "").split(","))))

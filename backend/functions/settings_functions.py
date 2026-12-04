@@ -28,11 +28,11 @@ def update_store_settings(payload):
         params = tuple(values.values())
         if "id" in current:
             conn.execute(
-                f"UPDATE store_settings SET {', '.join(f'{field}=?' for field in fields)}, updated_at=datetime('now') WHERE id=?",
+                f"UPDATE store_settings SET {', '.join(f'{field}=?' for field in fields)}, updated_at=utc_now() WHERE id=?",
                 (*params, current["id"]),
             )
         else:
-            conn.execute(f"INSERT INTO store_settings ({','.join(fields)}) VALUES ({','.join('?' for _ in fields)})", params)
+            conn.execute(f"INSERT INTO store_settings ({','.join(fields)},updated_at) VALUES ({','.join('?' for _ in fields)},utc_now())", params)
         return get_store_settings()
 
 
@@ -52,8 +52,8 @@ def approve_invoice_profile(payload, user_id):
             raise DomainConflict("INVOICE_PROFILE_CHANGED", "Reload the current invoice profile before approving.")
         result = conn.execute("""
             INSERT INTO invoice_profiles (document_type, seller_name, address, gstin, license_number,
-                phone, state_name, local_tax_label, source_reference, approved_by)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                phone, state_name, local_tax_label, source_reference, approved_by, approved_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_now())
         """, (payload["documentType"], payload["sellerName"], payload["address"], payload["gstin"],
               payload["licenseNumber"], payload["phone"], payload["stateName"], payload["localTaxLabel"],
               payload["sourceReference"], user_id))

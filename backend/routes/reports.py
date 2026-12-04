@@ -1,8 +1,7 @@
 """Dashboard and report endpoints."""
-from datetime import datetime, timezone
-
 from flask import Blueprint, g
 
+from database.business_time import utc_timestamp
 from database.db import read_snapshot
 from functions import report_functions
 from functions.records import day
@@ -19,6 +18,15 @@ REPORTS = {
     "sales": ("sales.view", lambda: sales_filters("status")),
     "credit": ("sales.view", lambda: sales_filters("status")),
 }
+
+
+@bp.get("/business-date")
+@api_endpoint
+@auth_required
+def business_calendar():
+    response, status = success({"businessDate": day()})
+    response.headers["Cache-Control"] = "private, no-store"
+    return response, status
 
 
 @bp.get("/dashboard/summary")
@@ -49,7 +57,7 @@ def report(report_type, snapshot=False):
     if not snapshot:
         return success(report_functions.get_report(report_type, values, *pagination_args(), detail=detail))
     with read_snapshot():
-        snapshot_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        snapshot_at = utc_timestamp()
         result = report_functions.get_report(report_type, values, 1, MAX_EXPORT_ROWS, detail=detail)
     if result["total"] > MAX_EXPORT_ROWS:
         return export_limit()

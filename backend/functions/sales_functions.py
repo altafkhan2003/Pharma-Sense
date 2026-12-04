@@ -98,11 +98,11 @@ def approve_lot_price(medicine_id, batch_id, data, user_id):
             raise DomainConflict("LOT_MRP_CONFLICT", "The printed MRP differs from the recorded MRP. Review and confirm the correction.")
         approval = conn.execute("""
             INSERT INTO lot_price_approvals (batch_id, printed_mrp, current_price_limit,
-                pack_quantity, pack_unit, base_unit, source_reference, approved_by)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                pack_quantity, pack_unit, base_unit, source_reference, approved_by, approved_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, utc_now())
         """, (batch_id, str(printed), str(data["currentPriceLimit"]) if data["currentPriceLimit"] is not None else None,
               *pack, data["sourceReference"], user_id)).lastrowid
-        conn.execute("UPDATE medicine_batches SET mrp = ?, updated_at = datetime('now') WHERE id = ?",
+        conn.execute("UPDATE medicine_batches SET mrp = ?, updated_at = utc_now() WHERE id = ?",
                      (str(printed), batch_id))
         return dto(conn.execute("SELECT * FROM lot_price_approvals WHERE id = ?", (approval,)).fetchone())
 
@@ -256,8 +256,8 @@ def _create_sale(conn, payload, user_id):
     cursor = conn.execute("""
         INSERT INTO sales (invoice_number, sale_date, customer_name, customer_phone, payment_method,
             payment_status, subtotal, tax_amount, total_amount, amount_paid, created_by_user_id, notes,
-            document_type, invoice_profile_id, issued_amount_paid)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            document_type, invoice_profile_id, issued_amount_paid, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_now())
     """, (number, day(), payload["customerName"], payload["customerPhone"], method,
           "paid" if paid else "pending", str(total - tax), str(tax), str(total),
           str(total if paid else 0), user_id, payload["notes"], quote["documentType"],
@@ -292,7 +292,7 @@ def _create_sale(conn, payload, user_id):
             remaining_units = batch["stock_in_base_units"] - units
             conn.execute("""
                 UPDATE medicine_batches SET quantity_on_hand = ?,
-                    stock_in_base_units = ?, updated_at = datetime('now')
+                    stock_in_base_units = ?, updated_at = utc_now()
                 WHERE id = ?
             """, (remaining_units // pack_size(medicine), remaining_units, batch["id"]))
             stock_movement(conn, batch["id"], "sale", -units, user_id, "sale", sale_id)
@@ -310,7 +310,7 @@ def settle_credit(sale_id, method, user_id, operation_key):
         due = amount(invoice["total_amount"]) - amount(invoice["amount_paid"])
         if due < 0:
             raise ConflictError("This invoice has an invalid outstanding balance.")
-        conn.execute("INSERT INTO invoice_settlements (sale_id, amount, method, user_id) VALUES (?, ?, ?, ?)",
+        conn.execute("INSERT INTO invoice_settlements (sale_id, amount, method, user_id, recorded_at) VALUES (?, ?, ?, ?, utc_now())",
                      (sale_id, str(due), method, user_id))
         conn.execute("UPDATE sales SET amount_paid = total_amount, payment_status = 'paid' WHERE id = ?", (sale_id,))
         return get_sale(sale_id)

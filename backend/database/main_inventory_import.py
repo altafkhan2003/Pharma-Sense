@@ -6,6 +6,7 @@ from hashlib import sha256
 import sqlite3
 
 from functions.inventory_functions import CATALOGUE, EXPIRY_SOON_DAYS, MAX_STOCK, insert_batch
+from .business_time import business_date, register_calendar
 from .migrations import check_schema, open_existing
 
 
@@ -161,10 +162,11 @@ def import_main_inventory(source_path, target_path, *, apply=False):
     if sha256(source_path.read_bytes()).hexdigest() != SOURCE_SHA256:
         raise ValueError("Source does not match the pinned main-branch inventory database.")
 
-    today = date.today()
+    today = business_date()
     with (closing(sqlite3.connect(source_path.as_uri() + "?mode=ro", uri=True)) as source,
           closing(open_existing(target_path)) as target, target):
         source.row_factory = target.row_factory = sqlite3.Row
+        register_calendar(target)
         target.execute("PRAGMA foreign_keys=ON")
         target.execute("PRAGMA busy_timeout=5000")
         check_schema(target)

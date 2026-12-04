@@ -1,6 +1,7 @@
 """Dashboard and report queries using the operational list definitions."""
 from datetime import date, timedelta
 
+from database.business_time import business_date
 from database.db import get_db_connection
 from .inventory_functions import inventory_summary, list_expiry_alerts, list_medicines
 from .order_functions import ORDERS, list_purchase_orders
@@ -21,7 +22,7 @@ def get_dashboard_summary(filters, permissions):
         WHERE {range_conditions('date(sale_date)', start, end)}
     """, {"start": start, "end": end}).fetchone()[0]
 
-    chart_end = date.fromisoformat(end) if end else date.today()
+    chart_end = date.fromisoformat(end) if end else business_date()
     chart_start = chart_end - timedelta(days=6)
     if start:
         chart_start = max(chart_start, date.fromisoformat(start))
@@ -51,18 +52,18 @@ def get_report(report_type, filters, page_number, page_size, detail=False):
 
 def dashboard_chart(days, metric, permissions):
     sources = {
-        "sales": ("sales.view", "sales", "sale_date", "SUM(total_amount)"),
-        "invoices": ("sales.view", "sales", "sale_date", "COUNT(*)"),
-        "movements": ("inventory.view", "stock_movements", "created_at", "COUNT(*)"),
+        "sales": ("sales.view", "sales", "date(sale_date)", "SUM(total_amount)"),
+        "invoices": ("sales.view", "sales", "date(sale_date)", "COUNT(*)"),
+        "movements": ("inventory.view", "stock_movements", "event_day(created_at)", "COUNT(*)"),
     }
     permission, table, date_field, aggregate = sources[metric]
     if permission not in permissions:
         return None
-    today = date.today()
+    today = business_date()
     start = today - timedelta(days=days - 1)
     counts = dict(get_db_connection().execute(f"""
-        SELECT date({date_field}), {aggregate} FROM {table}
-        WHERE date({date_field}) BETWEEN ? AND ? GROUP BY date({date_field})
+        SELECT {date_field}, {aggregate} FROM {table}
+        WHERE {date_field} BETWEEN ? AND ? GROUP BY {date_field}
     """, (start.isoformat(), today.isoformat())))
     return [{"day": when.isoformat(), "amount": float(amount(counts.get(when.isoformat(), 0)))}
             for when in (start + timedelta(days=offset) for offset in range(days))]
@@ -84,7 +85,7 @@ def stock_report(filters, number, size):
             AND (:q = '' OR instr(lower(m.name), lower(:q)) OR instr(lower(m.sku), lower(:q))
                  OR instr(lower(b.batch_number), lower(:q)))
             AND (:inStock IS NULL OR
-                (COALESCE(b.expiry_date >= date('now','localtime') AND b.stock_in_base_units > 0, 0)) = :inStock)
+                (COALESCE(b.expiry_date >= business_day() AND b.stock_in_base_units > 0, 0)) = :inStock)
         ORDER BY m.name COLLATE NOCASE, m.id, b.expiry_date, b.id
     """, filters, number, size)
 

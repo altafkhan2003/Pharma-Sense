@@ -8,7 +8,7 @@ from .records import amount, bounded_total, date_bounds, day, dto, next_number, 
 OPEN_STATUSES = ("processing", "in_transit", "partially_received")
 RECEIVED_STATUSES = ("received", "short_closed")
 LATE_ORDER = """(o.status IN ('processing','in_transit','partially_received')
-    AND o.expected_delivery_date < date('now','localtime') AND EXISTS (
+    AND o.expected_delivery_date < business_day() AND EXISTS (
         SELECT 1 FROM purchase_order_items i WHERE i.purchase_order_id = o.id
             AND i.quantity_received < i.quantity_ordered
     ))"""
@@ -149,8 +149,8 @@ def _create_purchase_order(conn, payload, user_id):
     bounded_total(subtotal, "Order total")
     order_id = conn.execute("""
         INSERT INTO purchase_orders (order_number, supplier_id, order_date, expected_delivery_date,
-            status, subtotal, total_amount, notes, created_by_user_id)
-        VALUES (?, ?, ?, ?, 'processing', ?, ?, ?, ?)
+            status, subtotal, total_amount, notes, created_by_user_id, created_at)
+        VALUES (?, ?, ?, ?, 'processing', ?, ?, ?, ?, utc_now())
     """, (next_number(conn, "purchase_orders", "PO"), payload["supplierId"], day(),
           payload["expectedDeliveryDate"], str(subtotal), str(subtotal), payload["notes"], user_id)).lastrowid
     conn.executemany("""
@@ -174,8 +174,8 @@ def _receive_purchase_order(conn, order_id, payload, user_id):
     if order["status"] not in OPEN_STATUSES:
         raise ConflictError("This purchase order is already closed.")
     receipt_id = conn.execute("""
-        INSERT INTO purchase_receipts (order_id, performed_by_user_id, supplier_invoice_number, notes)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO purchase_receipts (order_id, performed_by_user_id, supplier_invoice_number, notes, created_at)
+        VALUES (?, ?, ?, ?, utc_now())
     """, (order_id, user_id, payload["supplierInvoiceNumber"], payload["notes"])).lastrowid
     seen = set()
     for item in payload["items"]:
@@ -231,7 +231,7 @@ def _receive_purchase_order(conn, order_id, payload, user_id):
             raise InvalidDataError("The receipt exceeds the maximum supported batch quantity.")
         conn.execute("""
             UPDATE medicine_batches SET quantity_on_hand = quantity_on_hand + ?,
-                stock_in_base_units = stock_in_base_units + ?, mrp = COALESCE(mrp, ?), updated_at = datetime('now') WHERE id = ?
+                stock_in_base_units = stock_in_base_units + ?, mrp = COALESCE(mrp, ?), updated_at = utc_now() WHERE id = ?
         """, (packs, units, item["mrp"], batch_id))
         conn.execute("UPDATE purchase_order_items SET quantity_received = quantity_received + ? WHERE id = ?",
                      (packs, line_id))
@@ -245,8 +245,8 @@ def _receive_purchase_order(conn, order_id, payload, user_id):
         SELECT 1 FROM purchase_order_items WHERE purchase_order_id = ? AND quantity_received < quantity_ordered LIMIT 1
     """, (order_id,)).fetchone()
     conn.execute("""
-        UPDATE purchase_orders SET status = ?, received_at = CASE WHEN ? THEN datetime('now','localtime') ELSE received_at END,
-            supplier_invoice_number = COALESCE(?, supplier_invoice_number), updated_at = datetime('now') WHERE id = ?
+        UPDATE purchase_orders SET status = ?, received_at = CASE WHEN ? THEN utc_now() ELSE received_at END,
+            supplier_invoice_number = COALESCE(?, supplier_invoice_number), updated_at = utc_now() WHERE id = ?
     """, ("partially_received" if pending else "received", not pending, payload["supplierInvoiceNumber"], order_id))
     return get_purchase_order(order_id)
 
@@ -317,7 +317,7 @@ def transition_order(order_id, status):
         """, (order_id,)).fetchone()
         if order["status"] not in allowed or received:
             raise ConflictError("This order can no longer move to that status.")
-        conn.execute("UPDATE purchase_orders SET status = ?, updated_at = datetime('now','localtime') WHERE id = ?",
+        conn.execute("UPDATE purchase_orders SET status = ?, updated_at = utc_now() WHERE id = ?",
                      (status, order_id))
         return get_purchase_order(order_id)
 
@@ -335,9 +335,9 @@ def short_close(order_id, payload, user_id, key):
             raise DomainConflict("SHORT_CLOSE_UNAVAILABLE", "A short close requires a partially received order with a remainder.")
         if received != payload["expectedReceivedPacks"]:
             raise DomainConflict("RECEIPT_CHANGED", "Review the current received quantity before closing the remainder.")
-        conn.execute("INSERT INTO purchase_short_closures (order_id, reason, closed_by) VALUES (?, ?, ?)",
+        conn.execute("INSERT INTO purchase_short_closures (order_id, reason, closed_by, closed_at) VALUES (?, ?, ?, utc_now())",
                      (order_id, payload["reason"], user_id))
-        conn.execute("UPDATE purchase_orders SET status = 'short_closed', updated_at = datetime('now') WHERE id = ?",
+        conn.execute("UPDATE purchase_orders SET status = 'short_closed', updated_at = utc_now() WHERE id = ?",
                      (order_id,))
         return get_purchase_order(order_id)
 
@@ -377,8 +377,8 @@ def approve_payable(order_id, payload, user_id):
             if amount(received) != amount(payload["amount"]):
                 raise DomainConflict("PAYABLE_CHANGED", "The proposed amount must match the recorded receipt total.")
         conn.execute("""
-            INSERT INTO order_payable_approvals (order_id, amount, received_amount, basis, source_reference, approved_by)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO order_payable_approvals (order_id, amount, received_amount, basis, source_reference, approved_by, approved_at)
+            VALUES (?, ?, ?, ?, ?, ?, utc_now())
         """, (order_id, str(payload["amount"]), received, payload["basis"], payload["sourceReference"], user_id))
         return get_purchase_order(order_id)
 
@@ -400,9 +400,9 @@ def pay_supplier(order_id, payload, user_id, operation_key):
             raise DomainConflict("SUPPLIER_OVERPAID", "Posted payments exceed the approved payable. Review the overpayment.")
         if due == 0 or conn.execute("SELECT 1 FROM supplier_payments WHERE order_id = ?", (order_id,)).fetchone():
             raise DomainConflict("SUPPLIER_PAYMENT_CLOSED", "This order has no payable balance eligible for settlement.")
-        conn.execute("INSERT INTO supplier_payments (order_id, amount, method, user_id) VALUES (?, ?, ?, ?)",
+        conn.execute("INSERT INTO supplier_payments (order_id, amount, method, user_id, recorded_at) VALUES (?, ?, ?, ?, utc_now())",
                      (order_id, str(due), payload["method"], user_id))
-        conn.execute("UPDATE purchase_orders SET amount_paid = ?, updated_at = datetime('now','localtime') WHERE id = ?",
+        conn.execute("UPDATE purchase_orders SET amount_paid = ?, updated_at = utc_now() WHERE id = ?",
                      (order["payable_amount"], order_id))
         return get_purchase_order(order_id)
 

@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { localDate } from "../../services/records";
 import { apiRequest } from "../../services/api";
-import { useApiPage } from "../../hooks/useApiData";
+import { useApiPage, useBusinessDate } from "../../hooks/useApiData";
 import { useWrite } from "../../hooks/useWrite";
 import { ApiFeedback, Pagination } from "./ApiFeedback";
 import { Dialog, DialogHeading } from "./Dialog";
@@ -39,10 +38,12 @@ function parseRates(text) {
 }
 
 export function CatalogueReview({ close, onApplied }) {
+  const businessDate = useBusinessDate();
   const [q, setQuery] = useState("");
   const [reason, setReason] = useState("");
   const [mapping, setMapping] = useState("");
-  const [effectiveDate, setEffectiveDate] = useState(localDate);
+  const [selectedDate, setEffectiveDate] = useState(null);
+  const effectiveDate = selectedDate ?? businessDate ?? "";
   const [sourceReference, setSource] = useState("");
   const [replaceExisting, setReplace] = useState(false);
   const [preview, setPreview] = useState(null);
@@ -214,7 +215,7 @@ export function CatalogueReview({ close, onApplied }) {
                   <input
                     type="date"
                     className="input mt-1"
-                    max={localDate()}
+                    max={businessDate}
                     required
                     value={effectiveDate}
                     onChange={(event) =>

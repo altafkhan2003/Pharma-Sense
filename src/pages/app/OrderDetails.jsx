@@ -18,7 +18,7 @@ import {
   SectionHeading,
 } from "../../components/app/PageLayout";
 import { useCurrentUser } from "../../components/auth/Protected";
-import { useApiData } from "../../hooks/useApiData";
+import { useApiData, useBusinessDate } from "../../hooks/useApiData";
 import { useOperation } from "../../hooks/useOperation";
 import { useWrite } from "../../hooks/useWrite";
 import { PaymentDialog } from "../../components/app/PaymentDialog";
@@ -26,7 +26,6 @@ import { apiRequest } from "../../services/api";
 import { can } from "../../services/permissions";
 import {
   displayDate,
-  localDate,
   recordPath,
   statusLabel,
 } from "../../services/records";
@@ -633,7 +632,7 @@ function ReceiptDialog({ order, path, close, onSaved }) {
   const write = useWrite();
   const send = useOperation();
   const lines = order.lines.filter((line) => line.quantityRemaining > 0);
-  const today = localDate();
+  const today = useBusinessDate();
   const active = lines.flatMap((line) =>
     (draft[line.id] || [])
       .filter((entry) => Number(entry.quantityReceived) > 0)

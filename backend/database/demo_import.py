@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from functions.inventory_functions import insert_batch, stock_movement
 from .initialize import initialize
+from .business_time import business_date, register_calendar
 from .migrations import open_existing
 
 
@@ -27,6 +28,7 @@ def import_extended_demo(destination: Path, source: Path):
 
 
 def load_catalogue(conn, source):
+    register_calendar(conn)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("ATTACH DATABASE ? AS legacy", (source.resolve().as_uri() + "?mode=ro",))
     report = {"missingGst": 0, "unpricedMedicines": 0, "missingPurchaseCost": 0,
@@ -64,7 +66,7 @@ def load_catalogue(conn, source):
                 report["heldBatchSkus"].append(batch["sku"])
                 continue
             expiry = date.fromisoformat(batch["expiry_date"])
-            opened_on = min(date.today(), expiry - timedelta(days=1))
+            opened_on = min(business_date(), expiry - timedelta(days=1))
             insert_batch(conn, batch, {
                 "batchNumber": batch["batch_number"], "expiryDate": expiry.isoformat(),
                 "quantityOnHand": batch["quantity_on_hand"], "mrp": batch["mrp"],
@@ -101,7 +103,7 @@ def configure_demo_fixture(conn):
     conn.execute("""
         UPDATE medicine_batches SET quantity_on_hand = 1, stock_in_base_units = 10, supplier_id = ?,
             purchase_price_per_pack = 60, mrp = 100, expiry_date = ? WHERE id = ?
-    """, (supplier, (date.today() + timedelta(days=365)).isoformat(), fixture["batch_id"]))
+    """, (supplier, (business_date() + timedelta(days=365)).isoformat(), fixture["batch_id"]))
     delta = 10 - fixture["stock_in_base_units"]
     if delta:
         stock_movement(conn, fixture["batch_id"], "adjustment", delta, None, "medicine",

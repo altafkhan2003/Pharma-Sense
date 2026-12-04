@@ -1,6 +1,6 @@
 """Initialize a persistent catalogue database and provision accounts from the terminal."""
 import argparse
-from datetime import date, timedelta
+from datetime import timedelta
 import getpass
 import json
 from pathlib import Path
@@ -15,6 +15,7 @@ from functions.auth_functions import create_user
 from functions.errors import ConflictError, InvalidDataError
 from functions.inventory_functions import insert_batch, pack_size
 from functions.permissions import PERMISSIONS
+from database.business_time import business_date
 from database.db import DatabaseUnavailable, transaction
 from database.demo_import import import_extended_demo
 from database.initialize import SCHEMA, initialize
@@ -26,7 +27,7 @@ from database.store_operations import migration_preflight, transfer_store
 def seed_demo_stock(database, seed):
     application = create_app({"DATABASE": str(database)})
     random = Random(seed)
-    today = date.today()
+    today = business_date()
     opened_on = today - timedelta(days=120)
     expiry_ranges = ((-90, -1), (0, 30), (31, 365))
     with application.app_context(), transaction() as connection:
@@ -65,7 +66,8 @@ def seed_demo_users(database):
                 if connection.execute("SELECT 1 FROM users WHERE lower(email) = ?", (email,)).fetchone():
                     continue
                 connection.execute("""
-                    INSERT INTO users (full_name, email, password_hash, role, permissions_json) VALUES (?, ?, ?, 'staff', '[]')
+                    INSERT INTO users (full_name, email, password_hash, role, permissions_json, created_at)
+                    VALUES (?, ?, ?, 'staff', '[]', utc_now())
                 """, (name, email, generate_password_hash("123456")))
                 count += 1
     return count

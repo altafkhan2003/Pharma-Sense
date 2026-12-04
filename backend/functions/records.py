@@ -2,6 +2,7 @@
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 
+from database.business_time import business_date
 from .errors import InvalidDataError
 
 
@@ -31,7 +32,7 @@ def page(connection, query, args, number, size, *, total=None):
 
 
 def day():
-    return date.today().isoformat()
+    return business_date().isoformat()
 
 
 def date_bounds(filters):
