@@ -4,7 +4,7 @@ PharmaSense is a single-store pharmacy application. React and Vite provide the i
 
 ## Install
 
-Use Node.js 20.19+ on the 20.x line or Node.js 22.12+, npm, and Python 3.11+ with `venv` support. Run these commands from the repository root on the `first-run` branch.
+Use Node.js 24.16 or a later 24.x patch release, npm, and Python 3.14.4 with `venv` support for the release setup. Run these commands from the repository root on the `first-run` branch.
 
 ```bash
 npm ci
@@ -34,6 +34,10 @@ Configure the sender using [GMAIL_OTP_SETUP.txt](GMAIL_OTP_SETUP.txt). From the 
 
 Set an absolute `PHARMASENSE_DATABASE` for the store your service should open. Without it, the application looks for a legacy store under `backend/database/`, then the platform data path. The default data path is `%LOCALAPPDATA%\PharmaSense\pharmasense.sqlite3` on Windows and `$XDG_DATA_HOME/pharmasense/pharmasense.sqlite3` on Linux, with `~/.local/share` as the Linux fallback.
 
+### Approved inventory handoff
+
+Use the [inventory import runbook](INVENTORY_IMPORT.md) to extract or receive the exact approved main-branch source, verify its checksum, and rehearse a preview and replay on a copy.
+
 ### Optional demo stock
 
 Use a separate database for demos. Run the stock seed after catalogue initialization and before provisioning accounts.
@@ -50,7 +54,7 @@ Every active medicine gets one synthetic batch and an opening stock movement. Th
 
 ## Upgrade an existing SQLite store
 
-Schedule a maintenance window and run the [Phase 1 migration and restore runbook](PHASE_1_ROLLOUT.md). Schema v6 preserves posted amounts, record IDs, and the values of existing staff grants. The Phase 1 upgrade requires a fresh sign-in. For historical v7 changes, see the [Phase 2 rollout guide](PHASE_2_ROLLOUT.md). Use the [Phase 4 rollout guide](PHASE_4_ROLLOUT.md) for integrity preflight, business timezone, backup and restore. The current schema is v12. See the [Phase 5 pilot guide](PHASE_5_ROLLOUT.md) for store-specific lot controls, identity review and staged payment grants.
+Schedule a maintenance window and run the [Phase 1 migration and restore runbook](PHASE_1_ROLLOUT.md). Schema v6 preserves posted amounts, record IDs, and the values of existing staff grants. The Phase 1 upgrade requires a fresh sign-in. For historical v7 changes, see the [Phase 2 rollout guide](PHASE_2_ROLLOUT.md). Use the [Phase 4 rollout guide](PHASE_4_ROLLOUT.md) for integrity preflight, business timezone, backup and restore. See the [Phase 6 release record](PHASE_6_RELEASE.md) for the current verification and deployment gates. The current schema is v12. See the [Phase 5 pilot guide](PHASE_5_ROLLOUT.md) for store-specific lot controls, identity review and staged payment grants.
 
 ## Optional terminal setup for the first owner
 
@@ -107,7 +111,7 @@ From PowerShell in the project directory, install the dependencies and configure
 
 ```powershell
 npm ci
-py -3 -m venv .venv
+py -3.14 -m venv .venv
 $PharmaPython = ".\.venv\Scripts\python.exe"
 & $PharmaPython -m pip install -r backend\requirements.txt
 $PharmaData = Join-Path $env:LOCALAPPDATA "PharmaSense"
@@ -130,7 +134,7 @@ Use the separate fictional source `outputs\pharma_sense_extended.sqlite3` (or pr
 
 ```powershell
 npm ci
-py -3 -m venv .venv
+py -3.14 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 if (!(Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
 ```
