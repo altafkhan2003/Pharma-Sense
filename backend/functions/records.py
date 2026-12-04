@@ -19,8 +19,9 @@ def rows(cursor):
     return [dto(row) for row in cursor]
 
 
-def page(connection, query, args, number, size):
-    total = connection.execute(f"SELECT COUNT(*) FROM ({query})", args).fetchone()[0]
+def page(connection, query, args, number, size, *, total=None):
+    if total is None:
+        total = connection.execute(f"SELECT COUNT(*) FROM ({query})", args).fetchone()[0]
     offset = (number - 1) * size
     if isinstance(args, dict):
         items = rows(connection.execute(f"{query} LIMIT :limit OFFSET :offset", {**args, "limit": size, "offset": offset}))
@@ -41,6 +42,15 @@ def date_bounds(filters):
     if all(values) and values[0] > values[1]:
         raise InvalidDataError("The start date must be on or before the end date.")
     return tuple(values)
+
+
+def range_conditions(column, start, end):
+    conditions = []
+    if start is not None:
+        conditions.append(f"{column} >= :start")
+    if end is not None:
+        conditions.append(f"{column} <= :end")
+    return " AND ".join(conditions) or "1"
 
 
 def amount(value):

@@ -41,10 +41,11 @@ MEDICINES = f"""
         SELECT medicine_id, SUM(quantity_on_hand) AS packs, SUM(stock_in_base_units) AS units
         FROM medicine_batches WHERE expiry_date >= date('now','localtime') GROUP BY medicine_id
     ) AS stock ON stock.medicine_id = m.id
-    LEFT JOIN medicine_batches AS b ON b.id = (
-        SELECT id FROM medicine_batches
-        WHERE medicine_id = m.id AND stock_in_base_units > 0
-        ORDER BY expiry_date < date('now','localtime'), expiry_date, id LIMIT 1
+    LEFT JOIN medicine_batches AS b ON b.id = COALESCE(
+        (SELECT id FROM medicine_batches WHERE medicine_id = m.id AND stock_in_base_units > 0
+         AND expiry_date >= date('now','localtime') ORDER BY expiry_date, id LIMIT 1),
+        (SELECT id FROM medicine_batches WHERE medicine_id = m.id AND stock_in_base_units > 0
+         ORDER BY expiry_date, id LIMIT 1)
     )
 """
 

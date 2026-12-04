@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from database.db import get_db_connection
 from .inventory_functions import inventory_summary, list_expiry_alerts, list_medicines
 from .order_functions import ORDERS, list_purchase_orders
-from .records import amount, date_bounds, page
+from .records import amount, date_bounds, page, range_conditions
 from .sales_functions import filtered_invoices, list_sales
 
 
@@ -15,12 +15,11 @@ def get_dashboard_summary(filters, permissions):
         return result
 
     conn = get_db_connection()
-    sales_total = conn.execute("""
+    sales_total = conn.execute(f"""
         SELECT COALESCE(SUM(total_amount), 0)
         FROM sales
-        WHERE (? IS NULL OR date(sale_date) >= ?)
-          AND (? IS NULL OR date(sale_date) <= ?)
-    """, (start, start, end, end)).fetchone()[0]
+        WHERE {range_conditions('date(sale_date)', start, end)}
+    """, {"start": start, "end": end}).fetchone()[0]
 
     chart_end = date.fromisoformat(end) if end else date.today()
     chart_start = chart_end - timedelta(days=6)

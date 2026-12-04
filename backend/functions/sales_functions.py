@@ -11,7 +11,7 @@ from .write_operations import replayable_write
 from database.db import get_db_connection, transaction
 from .errors import ConflictError, DomainConflict, InsufficientStockError, InvalidDataError, RecordNotFound
 from .inventory_functions import pack_size, require_medicine, stock_movement
-from .records import amount, bounded_total, date_bounds, day, dto, next_number, page, rows
+from .records import amount, bounded_total, date_bounds, day, dto, next_number, page, range_conditions, rows
 from .settings_functions import invoice_profile
 
 INVOICES = """
@@ -28,7 +28,7 @@ def filtered_invoices(filters):
     values = {
         "q": filters.get("q", ""), "customer": filters.get("customer", ""),
         "medicineId": filters.get("medicineId"), "medicine": filters.get("medicine", ""), "status": filters.get("paymentStatus", "all"),
-        "method": filters.get("paymentMethod"), "from": start, "to": end,
+        "method": filters.get("paymentMethod"), "start": start, "end": end,
         "minAmount": filters.get("minAmount"), "maxAmount": filters.get("maxAmount"),
     }
     query = f"""
@@ -45,7 +45,7 @@ def filtered_invoices(filters):
           AND (:status = 'all' OR lower(payment_status) = lower(:status))
           AND (:method IS NULL OR lower(payment_method) = lower(:method)
                OR lower(settlement_method) = lower(:method))
-          AND (:from IS NULL OR date(sale_date) >= :from) AND (:to IS NULL OR date(sale_date) <= :to)
+          AND {range_conditions('date(sale_date)', start, end)}
           AND (:minAmount IS NULL OR total_amount >= :minAmount)
           AND (:maxAmount IS NULL OR total_amount <= :maxAmount)
     """
@@ -55,12 +55,13 @@ def filtered_invoices(filters):
 def list_sales(filters, number, size):
     conn = get_db_connection()
     query, args = filtered_invoices(filters)
-    result = page(conn, f"{query} ORDER BY id DESC", args, number, size)
     totals = conn.execute(f"""
-        SELECT COALESCE(SUM(total_amount),0), COALESCE(AVG(total_amount),0),
+        SELECT COUNT(*), COALESCE(SUM(total_amount),0), COALESCE(AVG(total_amount),0),
                COALESCE(SUM(total_amount - amount_paid),0) FROM ({query})
     """, args).fetchone()
-    return {**result, "summary": dict(zip(("totalAmount", "averageInvoice", "amountDue"), map(lambda n: float(amount(n)), totals)))}
+    result = page(conn, f"{query} ORDER BY id DESC", args, number, size, total=totals[0])
+    return {**result, "summary": dict(zip(("totalAmount", "averageInvoice", "amountDue"),
+                                         (float(amount(value)) for value in totals[1:])))}
 
 
 def get_sale(sale_id):

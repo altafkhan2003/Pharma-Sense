@@ -1,0 +1,156 @@
+"""Reproduce the audit's small and grown SQLite shapes with synthetic rows."""
+import argparse
+from contextlib import closing
+from datetime import date, timedelta
+import json
+from pathlib import Path
+import re
+import sqlite3
+from statistics import median, quantiles
+import sys
+from time import perf_counter
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[1]
+args = argparse.ArgumentParser(description=__doc__)
+args.add_argument("--source", type=Path, default=ROOT)
+args.add_argument("--directory", type=Path, required=True)
+args.add_argument("--samples", type=int, default=15)
+args.add_argument("--seed-only", action="store_true")
+opts = args.parse_args()
+backend = opts.source.resolve() / "backend"
+sys.path.insert(0, str(backend))
+
+from app import create_app
+from database.initialize import BUNDLED_CATALOGUE, initialize
+from werkzeug.security import generate_password_hash
+
+EMAIL = "benchmark@example.test"
+PASSWORD = "fictional-phase-four-owner"
+MEDICINES = 1607
+BATCHES = 1311
+DAYS = 180
+PATHS = {
+    "medicines": "/medicines",
+    "medicines_text": "/medicines?q=fixture",
+    "sale_catalogue": "/sales/catalogue?q=fixture",
+    "search": "/search?q=fixture",
+    "dashboard_90": "/dashboard/summary?days=90",
+    "inventory_detail": "/reports/inventory?detail=true",
+    "expiry": "/expiry",
+    "invoices": "/sales",
+    "sales_detail": "/reports/sales?detail=true",
+    "orders": "/orders",
+    "purchase_detail": "/reports/orders?detail=true",
+}
+PLANS = {
+    "sale_day_range": "SELECT SUM(total_amount) FROM sales WHERE date(sale_date) BETWEEN '2025-01-01' AND '2099-01-01'",
+    "order_lines": "SELECT * FROM purchase_order_items WHERE purchase_order_id = 1 ORDER BY id",
+    "medicine_batch": "SELECT * FROM medicine_batches WHERE medicine_id = 1 ORDER BY expiry_date,id",
+}
+
+
+def create_fixture(path, grown):
+    initialize(path, BUNDLED_CATALOGUE.resolve())
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("""
+            INSERT INTO users (id,full_name,email,password_hash,role) VALUES (1,'Fictional benchmark owner',?,?,'owner')
+        """, (EMAIL, generate_password_hash(PASSWORD)))
+        for user_id in (2, 3):
+            conn.execute("""
+                INSERT INTO users (id,full_name,email,password_hash,role)
+                VALUES (?, ?, ?, ?, 'staff')
+            """, (user_id, f"Fictional staff {user_id}", f"fixture-{user_id}@example.test", generate_password_hash(PASSWORD)))
+        conn.execute("INSERT INTO suppliers (supplier_code,name) VALUES ('BENCH-S','Fixture Supplier')")
+        count = conn.execute("SELECT COUNT(*) FROM medicines").fetchone()[0]
+        conn.executemany("""
+            INSERT INTO medicines (sku,name,brand,unit,package_unit,base_unit,package_quantity,selling_price,gst_rate)
+            VALUES (?,?,'Benchmark','strip','strip','tablet',10,112,12)
+        """, ((f"BENCH-{i:06}", f"{'Fixture' if i % 5 == 0 else 'Benchmark'} Medicine {i:06}")
+              for i in range(MEDICINES - count + 10000 * grown)))
+        medicine = conn.execute("SELECT id,coalesce(package_quantity,1) FROM medicines ORDER BY id").fetchall()
+        selected = medicine[:BATCHES] + (medicine[MEDICINES:] if grown else [])
+        batches = [(mid, f"BENCH-B{i:06}", (date.today()+timedelta(days=(i % 120)-12)).isoformat(), 20, 20 * pack)
+                   for i, (mid, pack) in enumerate(selected)]
+        conn.executemany("""
+            INSERT INTO medicine_batches (medicine_id,batch_number,expiry_date,quantity_on_hand,stock_in_base_units)
+            VALUES (?,?,?,?,?)
+        """, batches)
+        conn.execute("""
+            INSERT INTO stock_movements (medicine_batch_id,movement_type,quantity_change,performed_by_user_id)
+            SELECT id,'opening',stock_in_base_units,1 FROM medicine_batches
+        """)
+        sales, orders = 40 + 25000 * grown, 12 + 5000 * grown
+        calendar = [(date.today() - timedelta(days=i)).isoformat() for i in range(DAYS)]
+        conn.executemany("""
+            INSERT INTO sales (invoice_number,sale_date,customer_name,payment_method,payment_status,
+                               subtotal,tax_amount,total_amount,amount_paid,created_by_user_id)
+            VALUES (?,?,?,?,?,100,12,112,?,1)
+        """, ((f"BENCH-S{i:06}", calendar[i % DAYS], f"Fixture Customer {i % 33}",
+               "Credit" if i % 9 == 0 else "Cash", "pending" if i % 9 == 0 else "paid", 0 if i % 9 == 0 else 112)
+              for i in range(1, sales + 1)))
+        conn.executemany("""
+            INSERT INTO sale_items (sale_id,medicine_id,medicine_batch_id,medicine_name_snapshot,batch_number_snapshot,
+                                    quantity,unit_price,tax_rate,tax_amount,line_total)
+            VALUES (?,?,?,? ,?, 1,112,12,12,112)
+        """, ((i, batches[i % len(batches)][0], i % len(batches) + 1,
+               f"Fixture line {i}", batches[i % len(batches)][1]) for i in range(1, sales + 1)))
+        conn.executemany("""
+            INSERT INTO purchase_orders (order_number,supplier_id,order_date,expected_delivery_date,
+                                         status,subtotal,total_amount,created_by_user_id)
+            VALUES (?,1,?,?,?,360,360,1)
+        """, ((f"BENCH-P{i:06}", calendar[i % DAYS], calendar[(i + 2) % DAYS],
+               ("received", "processing", "in_transit", "cancelled")[i % 4]) for i in range(1, orders + 1)))
+        conn.executemany("""
+            INSERT INTO purchase_order_items (purchase_order_id,medicine_id,quantity_ordered,quantity_received,unit_cost,line_total)
+            VALUES (?,?,6,?,60,360)
+        """, ((i, medicine[i % len(medicine)][0], 6 if i % 4 == 0 else 0) for i in range(1, orders + 1)))
+
+
+def measure(path):
+    env = {
+        "TESTING": True, "DATABASE": str(path), "SECRET_KEY": "benchmark-fixture-not-a-deployed-secret",
+        "AUTO_INITIALIZE_DATABASE": False,
+    }
+    app = create_app(env)
+    client = app.test_client()
+    response = client.post("/api/auth/login", json={"email": EMAIL, "password": PASSWORD})
+    token = response.get_json()["data"]["accessToken"]
+    headers = {"Authorization": f"Bearer {token}"}
+    timings = {}
+    for name, route in PATHS.items():
+        result = []
+        answers = []
+        for _ in range(opts.samples + 1):
+            start = perf_counter()
+            response = client.get("/api" + route, headers=headers)
+            result.append(round((perf_counter() - start) * 1000, 2))
+            assert response.status_code == 200, response.get_json()
+            answer = response.get_json()["data"]
+            answers.append(answer.get("total", answer.get("salesTotal")))
+        assert len(set(answers)) == 1
+        timings[name] = {"cold_ms": result[0], "median_ms": round(median(result[1:]), 2),
+                         "p95_ms": round(quantiles(result[1:], n=100, method="inclusive")[94], 2),
+                         "count_or_total": answers[0]}
+    started = perf_counter()
+    write = client.post("/api/stock/adjustments", headers={**headers, "Idempotency-Key": uuid4().hex},
+                        json={"batchId": 1, "quantityChangePacks": -1, "reason": "Fictional benchmark write"})
+    assert write.status_code == 201, write.get_json()
+    write_ms = round((perf_counter()-started)*1000, 2)
+    with closing(sqlite3.connect(path)) as conn:
+        shapes = {table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                  for table in ("medicines", "medicine_batches", "sales", "sale_items", "purchase_orders", "purchase_order_items")}
+        plans = {key: [row[3] for row in conn.execute("EXPLAIN QUERY PLAN "+sql)] for key, sql in PLANS.items()}
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+    return {"schema": version, "shape": shapes, "paths": timings, "adjustment_ms": write_ms, "plans": plans}
+
+
+opts.directory.mkdir(parents=True, exist_ok=True)
+results = {}
+for name, grown in (("small", False), ("grown", True)):
+    database = (opts.directory / f"{name}.sqlite3").resolve()
+    create_fixture(database, grown)
+    if not opts.seed_only:
+        results[name] = measure(database)
+print(json.dumps(results, indent=2))
