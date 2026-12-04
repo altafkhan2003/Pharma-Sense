@@ -50,7 +50,7 @@ Every active medicine gets one synthetic batch and an opening stock movement. Th
 
 ## Upgrade an existing SQLite store
 
-Schedule a maintenance window and run the [Phase 1 migration and restore runbook](PHASE_1_ROLLOUT.md). Schema v6 preserves posted amounts, record IDs, and the values of existing staff grants. The Phase 1 upgrade requires a fresh sign-in. For the current schema v7 upgrade and new workflows, see the [Phase 2 rollout guide](PHASE_2_ROLLOUT.md). The preflight identifies stranded archived stock, legacy full-access defaults, and historical purchase receipts and payments that need review.
+Schedule a maintenance window and run the [Phase 1 migration and restore runbook](PHASE_1_ROLLOUT.md). Schema v6 preserves posted amounts, record IDs, and the values of existing staff grants. The Phase 1 upgrade requires a fresh sign-in. For historical v7 changes, see the [Phase 2 rollout guide](PHASE_2_ROLLOUT.md). Use the [Phase 4 rollout guide](PHASE_4_ROLLOUT.md) for the current v10 migration, integrity preflight, business timezone, backup and restore.
 
 ## Optional terminal setup for the first owner
 
