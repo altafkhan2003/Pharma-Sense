@@ -17,6 +17,7 @@ from functions.inventory_functions import insert_batch, pack_size
 from database.db import DatabaseUnavailable, transaction
 from database.demo_import import import_extended_demo
 from database.initialize import SCHEMA, initialize
+from database.main_inventory_import import import_main_inventory
 from database.migrations import migrate
 
 
@@ -77,6 +78,10 @@ def main():
     extended = sub.add_parser("import-extended-demo", help="Create a separate store from the fictional extended catalogue.")
     extended.add_argument("--database", type=Path, required=True)
     extended.add_argument("--source", type=Path, required=True)
+    inventory = sub.add_parser("import-main-inventory", help="Dry-run the main branch inventory merge by default.")
+    inventory.add_argument("--source", type=Path, required=True)
+    inventory.add_argument("--database", type=Path, required=True)
+    inventory.add_argument("--apply", action="store_true", help="Commit the inventory merge to the specified database.")
     account = sub.add_parser("provision")
     account.add_argument("--database", type=Path, required=True)
     account.add_argument("--name", required=True)
@@ -99,6 +104,13 @@ def main():
     if args.action == "import-extended-demo":
         try:
             report = import_extended_demo(args.database.resolve(), args.source.resolve())
+        except (OSError, sqlite3.Error, ValueError, InvalidDataError, ConflictError) as error:
+            parser.error(str(error))
+        print(json.dumps(report, indent=2))
+        return
+    if args.action == "import-main-inventory":
+        try:
+            report = import_main_inventory(args.source, args.database, apply=args.apply)
         except (OSError, sqlite3.Error, ValueError, InvalidDataError, ConflictError) as error:
             parser.error(str(error))
         print(json.dumps(report, indent=2))

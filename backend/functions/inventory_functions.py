@@ -83,6 +83,16 @@ def list_medicine_name_matches(query, number, size):
     return search_page(get_db_connection(), "SELECT * FROM medicines", "1", ("name",), query, number, size)
 
 
+def list_medicine_brands(query):
+    return [row[0] for row in get_db_connection().execute("""
+        SELECT MIN(trim(brand)) AS label FROM medicines
+        WHERE is_active = 1 AND NULLIF(trim(brand), '') IS NOT NULL
+          AND instr(lower(trim(brand)), lower(:query)) > 0
+        GROUP BY trim(brand) COLLATE NOCASE
+        ORDER BY instr(lower(label), lower(:query)), label COLLATE NOCASE LIMIT 8
+    """, {"query": query})]
+
+
 def list_sale_catalogue(query, number, size, *, include_unavailable=False):
     source = f"""
         SELECT id, name, sku, brand, unit, package_unit, package_quantity, base_unit, quantity_on_hand,
@@ -126,14 +136,14 @@ def require_medicine(connection, medicine_id, active=True):
     return row
 
 
-def insert_batch(connection, medicine, payload, user_id, *, opened_on=None):
+def insert_batch(connection, medicine, payload, user_id, *, opened_on=None, imported_opening=False):
     # The demo seeder can simulate stock that was opened before it expired.
     opening_day = opened_on.isoformat() if opened_on else day()
     opened_at = f"{opening_day} 00:00:00" if opened_on else None
     packs, units = payload["quantityOnHand"], payload["stockInBaseUnits"]
     if packs and (not medicine["package_unit"] or medicine["catalogue_only"]):
         raise InvalidDataError("Set the package unit before adding stock.")
-    if packs and payload["expiryDate"] < opening_day:
+    if packs and payload["expiryDate"] < opening_day and not imported_opening:
         raise InvalidDataError("Opening stock cannot have an expired batch.")
     if not 0 <= units <= MAX_STOCK or packs * pack_size(medicine) != units:
         raise InvalidDataError("Opening stock must contain whole packs with matching base units.")
@@ -152,9 +162,12 @@ def insert_batch(connection, medicine, payload, user_id, *, opened_on=None):
             raise
         raise ConflictError("This batch number and expiry already exist for the medicine.") from error
     if units:
+        reason = "Opening stock imported from main" if imported_opening else None
+        if opened_on and not reason:
+            reason = "Demo opening stock"
         stock_movement(
             connection, cursor.lastrowid, "opening", units, user_id, "medicine", medicine["id"],
-            "Demo opening stock" if opened_on else None, created_at=opened_at,
+            reason, created_at=opened_at,
         )
     return cursor.lastrowid
 
@@ -250,6 +263,13 @@ def list_expiry_alerts(filters, number, size):
         f"SELECT COUNT(DISTINCT medicine_id) FROM ({flagged}) WHERE status IN ('week','month')", args
     ).fetchone()[0]
     return {**result, "counts": counts, "expiringSoonMedicineCount": expiring_medicines}
+
+
+def inventory_notifications():
+    inventory = inventory_summary(get_db_connection())
+    expiry = list_expiry_alerts({}, 1, 1)["counts"]
+    return {"outOfStock": inventory["outOfStockCount"],
+            "expiring": expiry["week"] + expiry["month"], "expired": expiry["expired"]}
 
 
 def create_stock_adjustment(payload, user_id, operation_key):
