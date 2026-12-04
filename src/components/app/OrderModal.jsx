@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowRight, Search } from "lucide-react";
 import { money } from "./PageLayout";
 import { apiRequest, uncertainWrite } from "../../services/api";
+import { useCombobox } from "../../hooks/useCombobox";
 import { queryPath, useApiData } from "../../hooks/useApiData";
 import { useCurrentUser } from "../auth/Protected";
 import { newOperationKey } from "../../hooks/useOperation";
@@ -50,7 +51,12 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
       ? queryPath("/orders/catalogue", { q: query.trim(), pageSize: 5 })
       : null,
   );
-  const matches = medicines.data?.items || [];
+  const matches = medicines.data?.items ?? [];
+  const picker = useCombobox({
+    items: matches,
+    enabled: Boolean(query.trim()) && !pending,
+    onSelect: add,
+  });
   const amount = lineItems.reduce(
     (total, item) => total + Number(item.unitCost) * item.quantity,
     0,
@@ -263,6 +269,7 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
               <label className="text-sm font-medium">
                 Supplier
                 <select
+                  aria-label="Supplier"
                   className="input mt-1"
                   value={supplier}
                   onChange={(event) =>
@@ -326,57 +333,78 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
                 onChange={(event) => setSupplierQuery(event.target.value)}
               />
             </label>
-            <div className="search-field mt-4">
+            <div className="search-field mt-4" onBlur={picker.onBlur}>
               <Search aria-hidden="true" size={15} />
               <input
+                {...picker.inputProps}
                 aria-label="Search medicines for purchase order"
+                autoComplete="off"
                 className="input pr-14"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  picker.searchChanged();
+                }}
                 placeholder="Search medicine to add..."
               />
               {query && (
                 <button
                   type="button"
+                  aria-label="Clear order medicine search"
                   className="absolute right-3 top-2 text-sm font-semibold text-brand-700"
-                  onClick={() => setQuery("")}
+                  onClick={() => {
+                    setQuery("");
+                    picker.close();
+                  }}
                 >
                   Clear
                 </button>
               )}
-              {matches.length > 0 && (
-                <div className="absolute z-10 mt-1 w-full overflow-hidden card shadow-lg">
-                  {matches.map((item) => (
-                    <button
-                      type="button"
-                      aria-label={`Add ${item.name}`}
-                      onClick={() => add(item)}
-                      className="flex w-full items-center justify-between px-4 py-3 text-left text-sm hover:bg-brand-50"
-                      key={item.id}
-                    >
-                      <span>
-                        <b>{item.name}</b>
-                        <span className="ml-1 text-slate-400">
-                          · {item.brand}
+              {picker.expanded && (
+                <div className="absolute z-10 mt-1 w-full max-h-64 overflow-y-auto overscroll-contain card shadow-lg">
+                  <div
+                    id={picker.listId}
+                    role="listbox"
+                    aria-label="Purchase order medicine results"
+                  >
+                    {matches.map((item, index) => (
+                      <button
+                        type="button"
+                        {...picker.optionProps(index)}
+                        key={item.id}
+                        aria-label={`Add ${item.name}`}
+                        className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-sm [overflow-wrap:anywhere] hover:bg-brand-50 aria-selected:bg-brand-50"
+                      >
+                        <span className="min-w-0">
+                          <b>{item.name}</b>
+                          <span className="ml-1 text-slate-500">
+                            · {item.brand}
+                          </span>
                         </span>
-                      </span>
-                      <span className="font-medium text-brand-700">Add</span>
-                    </button>
-                  ))}
+                        <span className="font-medium text-brand-700">Add</span>
+                      </button>
+                    ))}
+                  </div>
+                  <ApiFeedback
+                    request={medicines}
+                    loadingText="Searching medicines…"
+                  />
+                  {medicines.data && (
+                    <p
+                      role="status"
+                      className={
+                        matches.length
+                          ? "sr-only"
+                          : "px-3 py-2 text-sm text-slate-600"
+                      }
+                    >
+                      {matches.length
+                        ? `${matches.length} matching medicines.`
+                        : "No matching medicines."}
+                    </p>
+                  )}
                 </div>
               )}
-              <ApiFeedback
-                request={medicines}
-                loadingText="Searching medicines…"
-              />
-              {query.trim() &&
-                !medicines.loading &&
-                !medicines.error &&
-                !matches.length && (
-                  <p className="mt-2 text-sm text-slate-500">
-                    No medicines match “{query}”. Clear the search to try again.
-                  </p>
-                )}
             </div>
             <div className="mt-4 overflow-hidden rounded-xl border border-slate-100">
               {lineItems.length ? (

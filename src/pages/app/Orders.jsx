@@ -85,22 +85,28 @@ export function Orders() {
               icon={Truck}
               title="Awaiting Delivery"
               value={summary?.inTransitCount ?? "—"}
-              note="In transit"
+              note="In transit, including delayed"
               tone="bg-violet-50 text-violet-600"
             />
             <StatCard
               icon={Boxes}
               title="Received Orders"
               value={summary?.receivedCount ?? "—"}
-              note="Completed deliveries"
+              note="Fully received orders"
               tone="bg-emerald-50 text-emerald-600"
             />
             <StatCard
               icon={CircleDollarSign}
-              title="Outstanding Value"
+              title="Open order quote balance"
               value={money(summary?.outstandingValue)}
-              note="Across open purchase orders"
+              note="Quoted less recorded payments on open orders"
               tone="bg-amber-50 text-amber-600"
+            />
+            <StatCard
+              icon={CircleDollarSign}
+              title="Approved supplier balances"
+              value={money(summary?.approvedAmountDue)}
+              note="Positive balances on completed orders"
             />
           </div>
           <div className="split-layout">

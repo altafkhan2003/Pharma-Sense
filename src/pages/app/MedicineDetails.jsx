@@ -1,7 +1,13 @@
 import { stockQuantity } from "../../services/records";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Boxes } from "lucide-react";
-import { useNavigate, useParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { PageHeading } from "../../components/AppShell";
 import {
   Layout,
@@ -39,14 +45,30 @@ export function MedicineDetails() {
   const [feedback, setFeedback] = useState("");
   const { medicineId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [params] = useSearchParams();
+  const batchTarget = params.get("batch");
+  const expirySearch = location.state?.expirySearch;
+  const batchFocus = useRef(null);
+  const lastFocused = useRef(null);
   const path = recordPath("medicines", medicineId);
   const request = useApiData(path);
   const batches = useApiData(request.data ? `${path}/batches` : null);
+  const selectedBatch = batches.data?.items.find(
+    (batch) => String(batch.id) === batchTarget,
+  );
   const movements = useApiPage(
-    request.data ? "/stock/movements" : null,
-    { medicineId },
+    request.data && (!batchTarget || batches.data) ? "/stock/movements" : null,
+    { medicineId, batchId: selectedBatch?.id },
     10,
   );
+  useEffect(() => {
+    if (!batchFocus.current || lastFocused.current === batchTarget) return;
+    lastFocused.current = batchTarget;
+    batchFocus.current.scrollIntoView({ block: "center", behavior: "auto" });
+    batchFocus.current.focus({ preventScroll: true });
+  }, [batchTarget, batches.data]);
+
   function refresh() {
     request.refresh();
     batches.refresh();
@@ -54,8 +76,16 @@ export function MedicineDetails() {
   }
   const medicine = request.data ? medicineView(request.data) : null;
   const back = (
-    <button className="btn-secondary" onClick={() => navigate("/stock")}>
-      <ArrowLeft size={18} /> Back to stock
+    <button
+      className="btn-secondary"
+      onClick={() =>
+        navigate(
+          expirySearch !== undefined ? `/expiry${expirySearch}` : "/stock",
+        )
+      }
+    >
+      <ArrowLeft size={18} />{" "}
+      {expirySearch !== undefined ? "Back to expiry alerts" : "Back to stock"}
     </button>
   );
   if (!medicine) {
@@ -161,15 +191,37 @@ export function MedicineDetails() {
         <section className="card p-4 sm:p-5">
           <SectionHeading icon={Boxes} title="Batches" />
           <ApiFeedback request={batches} loadingText="Loading batches…" />
+          {batchTarget &&
+            batches.data &&
+            !batches.data.items.some(
+              (batch) => String(batch.id) === batchTarget,
+            ) && (
+              <p role="status" className="mt-2 text-sm text-slate-700">
+                The requested batch is not listed for this medicine.
+              </p>
+            )}
           {batches.data?.items?.length ? (
             <ul className="mt-3 divide-y divide-slate-200 text-sm">
               {batches.data.items.map((batch) => (
                 <li
                   key={batch.id}
-                  className="space-y-2 break-words py-3 first:pt-0"
+                  id={`batch-${batch.id}`}
+                  ref={String(batch.id) === batchTarget ? batchFocus : null}
+                  tabIndex={String(batch.id) === batchTarget ? -1 : undefined}
+                  aria-label={`Batch ${batch.batchNumber}`}
+                  className={
+                    String(batch.id) === batchTarget
+                      ? "space-y-2 rounded-md border border-slate-400 bg-slate-50 p-3 [overflow-wrap:anywhere]"
+                      : "space-y-2 py-3 first:pt-0 [overflow-wrap:anywhere]"
+                  }
                 >
                   <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 tabular-nums">
                     <strong>{batch.batchNumber}</strong>
+                    {String(batch.id) === batchTarget && (
+                      <span className="text-xs font-semibold text-slate-700">
+                        Selected batch
+                      </span>
+                    )}
                     <span>
                       {stockQuantity({
                         ...medicine,
@@ -203,6 +255,15 @@ export function MedicineDetails() {
                       </button>
                     )}
                   </div>
+                  {String(batch.id) === batchTarget &&
+                    typeof expirySearch === "string" && (
+                      <Link
+                        to={`/expiry${expirySearch}`}
+                        className="workspace-link inline-block text-sm"
+                      >
+                        Return to expiry alerts
+                      </Link>
+                    )}
                   <p className="text-xs text-slate-600">
                     {batch.priceApprovalId
                       ? `Approved MRP ${money(batch.mrp)}${batch.currentPriceLimit == null ? "" : ` · Current limit ${money(batch.currentPriceLimit)}`}`
@@ -222,7 +283,13 @@ export function MedicineDetails() {
       </div>
       <section className="card mt-4 overflow-hidden">
         <div className="panel-toolbar">
-          <SectionHeading title="Stock movement history" />
+          <SectionHeading
+            title={
+              selectedBatch
+                ? `Stock movements for ${selectedBatch.batchNumber}`
+                : "Stock movement history"
+            }
+          />
         </div>
         <ApiFeedback
           request={movements}

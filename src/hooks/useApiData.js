@@ -43,10 +43,11 @@ export function useApiData(path, scope) {
   };
 }
 
-export function useApiPage(path, filters, pageSize = 20) {
+export function useApiPage(path, filters, pageSize = 20, pagination) {
   const filterPath = queryPath(path, filters);
   const [selection, setSelection] = useState(null);
-  const page = selection?.path === filterPath ? selection.page : 1;
+  const page =
+    pagination?.page ?? (selection?.path === filterPath ? selection.page : 1);
   const result = useApiData(queryPath(path, { ...filters, page, pageSize }));
   return {
     ...result,
@@ -54,6 +55,8 @@ export function useApiPage(path, filters, pageSize = 20) {
     total: result.data?.total,
     page,
     pageSize,
-    setPage: (next) => setSelection({ path: filterPath, page: next }),
+    setPage:
+      pagination?.setPage ??
+      ((next) => setSelection({ path: filterPath, page: next })),
   };
 }

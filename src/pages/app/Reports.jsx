@@ -81,7 +81,7 @@ const reports = {
       ["Invoice date", "saleDate"],
       ["Customer", "customerName"],
       ["Phone", "customerPhone"],
-      ["Amount due", "amountDue", null, money],
+      ["Credit outstanding", "amountDue", null, money],
     ],
   },
   orders: {
@@ -352,7 +352,7 @@ export function Reports() {
                 <p className="text-sm text-slate-600">
                   {request.total} records
                   {request.data.summary?.totalAmount != null &&
-                    ` · Total ${money(request.data.summary.totalAmount)}`}
+                    ` · Gross invoiced ${money(request.data.summary.totalAmount)}`}
                 </p>
               )}
             </div>

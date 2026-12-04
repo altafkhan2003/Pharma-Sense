@@ -8,6 +8,7 @@ export function FilterBar({
   options,
   value,
   onChange,
+  onClear,
 }) {
   const initial = options[0][0];
   return (
@@ -43,10 +44,13 @@ export function FilterBar({
         <button
           type="button"
           className="btn-secondary"
-          onClick={() => {
-            setQuery("");
-            onChange(initial);
-          }}
+          onClick={
+            onClear ??
+            (() => {
+              setQuery("");
+              onChange(initial);
+            })
+          }
         >
           Clear filters
         </button>

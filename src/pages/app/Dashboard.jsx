@@ -39,7 +39,7 @@ export function Dashboard() {
   );
   const summary = request.data;
   const metrics = [
-    ["sales", "Sales value", canSales],
+    ["sales", "Gross invoiced sales", canSales],
     ["invoices", "Invoice count", canSales],
     ["movements", "Stock movement count", canInventory],
   ].filter(([, , allowed]) => allowed);
@@ -67,16 +67,16 @@ export function Dashboard() {
             title="Medicines in stock"
             to="/stock?status=in_stock"
             value={summary?.inStockCount ?? "—"}
-            note="With unexpired stock"
+            note="Unexpired packs or stock eligible for loose sale"
           />
         )}
         {canSales && (
           <StatCard
             icon={CircleDollarSign}
-            title="Sales"
+            title="Gross invoiced sales"
             to="/sales"
             value={money(summary?.salesTotal)}
-            note="Recorded sales"
+            note="Invoice totals, including unpaid Credit"
             tone="bg-emerald-50 text-emerald-700"
           />
         )}
@@ -94,9 +94,9 @@ export function Dashboard() {
           <StatCard
             icon={CalendarClock}
             title="Expiring Soon"
-            to="/expiry"
+            to="/expiry?status=expiring_soon"
             value={summary?.expiringSoonCount ?? "—"}
-            note="Within 30 days"
+            note="Distinct medicines with batches due within 30 days"
             tone="bg-rose-50 text-rose-600"
           />
         )}

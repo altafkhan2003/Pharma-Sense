@@ -72,9 +72,14 @@ export function Dialog({
     const scope = confirm ? confirmRef.current?.parentElement : panel.current;
     const focusable = [
       ...scope.querySelectorAll(
-        "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]",
+        "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]",
       ),
-    ].filter((item) => item.offsetParent !== null);
+    ].filter(
+      (item) =>
+        item.tabIndex >= 0 &&
+        !item.matches(":disabled") &&
+        item.getClientRects().length > 0,
+    );
     const first = focusable[0],
       last = focusable.at(-1);
     if (event.shiftKey && document.activeElement === first) {

@@ -289,11 +289,13 @@ try {
   await button(dialog, "Create staff").click();
   await owner.getByText("Smoke Staff can now sign in.").waitFor();
   await owner
-    .getByRole("row", { name: /Smoke Staff/ })
+    .getByRole("listitem")
+    .filter({ hasText: "Smoke Staff" })
     .getByText("Verified", { exact: true })
     .waitFor();
   await owner
-    .getByRole("row", { name: /Nancy/ })
+    .getByRole("listitem")
+    .filter({ hasText: "Nancy" })
     .getByText("Unverified", { exact: true })
     .waitFor();
 
@@ -370,23 +372,25 @@ try {
   await button(owner, "Add Medicine").click();
   dialog = owner.getByRole("dialog");
   await dialog.getByLabel("Medicine Name").fill("a");
-  const nameMatches = owner.getByRole("region", { name: "Matching medicines" });
-  await nameMatches.getByRole("button").nth(11).waitFor();
-  assert.equal(await nameMatches.getByRole("button").count(), 12);
+  const nameMatches = owner.getByRole("listbox", {
+    name: "Matching medicines",
+  });
+  await nameMatches.getByRole("option").nth(11).waitFor();
+  assert.equal(await nameMatches.getByRole("option").count(), 12);
   const firstNameMatch = await nameMatches
-    .getByRole("button")
+    .getByRole("option")
     .first()
     .textContent();
   const nextNamePage = owner.waitForResponse((response) =>
     response.url().includes("/medicines/name-matches?q=a&page=2&pageSize=12"),
   );
-  await nameMatches.evaluate((results) => {
+  await nameMatches.locator("..").evaluate((results) => {
     results.scrollTop = results.scrollHeight;
   });
   assert.ok((await nextNamePage).ok());
-  await nameMatches.getByRole("button").nth(23).waitFor();
+  await nameMatches.getByRole("option").nth(23).waitFor();
   assert.equal(
-    await nameMatches.getByRole("button").first().textContent(),
+    await nameMatches.getByRole("option").first().textContent(),
     firstNameMatch,
   );
   await dialog.getByLabel("Medicine Name").fill(medicine);
@@ -425,7 +429,7 @@ try {
   const editMatch = owner.getByRole("dialog", { name: "Edit catalogue entry" });
   await addMedicine.getByLabel("Brand", { exact: true }).fill("Draft brand");
   await addMedicine.getByLabel("Medicine Name").fill(medicine);
-  await button(nameMatches, /SMOKE-MED/).click();
+  await nameMatches.getByRole("option", { name: /SMOKE-MED/ }).click();
   await addMedicine.waitFor({ state: "detached" });
   assert.equal(await editMatch.getByLabel("SKU").inputValue(), "SMOKE-MED");
   await button(editMatch, "Cancel").click();
@@ -437,7 +441,7 @@ try {
     await addMedicine.getByLabel("Brand", { exact: true }).inputValue(),
     "Draft brand",
   );
-  await button(nameMatches, /SMOKE-MED/).click();
+  await nameMatches.getByRole("option", { name: /SMOKE-MED/ }).click();
   await editMatch
     .getByLabel("Verified GST rate (%)", { exact: true })
     .fill("12");
@@ -449,49 +453,51 @@ try {
   await owner.getByText("12%", { exact: true }).waitFor();
   assert.equal(Number(owner.url().split("/").at(-1)), medicineId);
 
-  const saleSearch = owner.getByRole("textbox", {
+  const saleSearch = owner.getByRole("combobox", {
     name: "Search medicines for sale",
   });
-  const saleResults = owner.getByRole("region", {
+  const saleResults = owner.getByRole("listbox", {
     name: "Medicine search results",
   });
   await link(owner, "Sales & Invoicing").click();
-  const firstCataloguePage = owner.waitForResponse((response) =>
-    response
-      .url()
-      .includes("/sales/catalogue?includeUnavailable=true&page=1&pageSize=12"),
+  const firstCataloguePage = owner.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/sales/catalogue" &&
+      new URL(response.url()).searchParams.get("page") === "1",
   );
   assert.equal(await saleSearch.count(), 0);
   await button(owner, "New Sale").click();
   await firstCataloguePage;
-  await saleResults.getByRole("button").nth(11).waitFor();
+  await saleResults.getByRole("option").nth(11).waitFor();
   const firstResult = await saleResults
-    .getByRole("button")
+    .getByRole("option")
     .first()
     .textContent();
-  const nextCataloguePage = owner.waitForResponse((response) =>
-    response
-      .url()
-      .includes("/sales/catalogue?includeUnavailable=true&page=2&pageSize=12"),
+  const nextCataloguePage = owner.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/sales/catalogue" &&
+      new URL(response.url()).searchParams.get("page") === "2",
   );
-  await saleResults.evaluate((results) => {
+  await saleResults.locator("..").evaluate((results) => {
     results.scrollTop = results.scrollHeight;
   });
   await nextCataloguePage;
-  await saleResults.getByRole("button").nth(23).waitFor();
+  await saleResults.getByRole("option").nth(23).waitFor();
   assert.equal(
-    await saleResults.getByRole("button").first().textContent(),
+    await saleResults.getByRole("option").first().textContent(),
     firstResult,
   );
   await saleSearch.fill("SMOKE-MED");
-  const unavailableMedicine = button(saleResults, new RegExp(medicine));
+  const unavailableMedicine = saleResults.getByRole("option", {
+    name: new RegExp(medicine),
+  });
   await unavailableMedicine.waitFor();
   assert.equal(await unavailableMedicine.isDisabled(), true);
   assert.match(
     await unavailableMedicine.textContent(),
     /No stock available for sale/,
   );
-  await button(owner, "Clear").click();
+  await button(owner, "Clear medicine search").click();
   await button(
     owner.getByRole("dialog", { name: "New Sale" }),
     "Cancel",
@@ -527,13 +533,17 @@ try {
     .waitFor();
   await button(owner, `Create purchase order for ${supplier}`).click();
   dialog = owner.getByRole("dialog");
-  const supplierId = await dialog.getByRole("combobox").inputValue();
+  const supplierId = await dialog
+    .getByRole("combobox", { name: "Supplier", exact: true })
+    .inputValue();
   assert.ok(Number(supplierId));
   await dialog.getByLabel("Expected delivery").fill(dateAfter(5));
   await dialog
-    .getByRole("textbox", { name: "Search medicines for purchase order" })
+    .getByRole("combobox", { name: "Search medicines for purchase order" })
     .fill(medicine);
-  await button(dialog, `Add ${medicine}`).click();
+  await dialog
+    .getByRole("option", { name: `Add ${medicine}`, exact: true })
+    .click();
   await dialog
     .getByLabel(`Purchase cost per pack for ${medicine}`, { exact: true })
     .fill("75");
@@ -755,9 +765,9 @@ try {
   assert.equal(await customer.inputValue(), "");
   await customer.fill("Smoke Customer");
   await owner
-    .getByRole("textbox", { name: "Search medicines for sale" })
+    .getByRole("combobox", { name: "Search medicines for sale" })
     .fill(medicine);
-  await button(owner, new RegExp(medicine)).click();
+  await saleResults.getByRole("option", { name: new RegExp(medicine) }).click();
   await button(owner, `Increase ${medicine} quantity`).click();
   await owner.getByLabel("Payment method", { exact: true }).selectOption("UPI");
   await owner.reload();
@@ -873,12 +883,12 @@ try {
     "Dashboard",
   ).click();
   await dashboard.getByRole("link", { name: /^Expiring Soon/ }).click();
-  await owner.waitForURL(`${web}/expiry`);
+  await owner.waitForURL(`${web}/expiry?status=expiring_soon`);
   await heading(owner, "Expiry Alerts").waitFor();
   await button(owner, "Expiring Soon").click();
-  const expiryCell = owner.getByRole("cell", { name: "SMOKE-BATCH" });
+  const expiryCell = link(owner, `${medicine}, batch SMOKE-BATCH`);
   await expiryCell.waitFor();
-  const expiryRow = expiryCell.locator("..");
+  const expiryRow = expiryCell.locator("../..");
   const normalBackground = await expiryRow.evaluate(
     (row) => getComputedStyle(row).backgroundColor,
   );
@@ -982,9 +992,11 @@ try {
       .getByLabel("Payment method", { exact: true })
       .selectOption("Credit");
     await owner
-      .getByRole("textbox", { name: "Search medicines for sale" })
+      .getByRole("combobox", { name: "Search medicines for sale" })
       .fill(medicine);
-    await button(owner, new RegExp(medicine)).click();
+    await saleResults
+      .getByRole("option", { name: new RegExp(medicine) })
+      .click();
     if (index === 0) {
       await owner.getByLabel(`Sale unit for ${medicine}`).selectOption("loose");
       await button(owner, `Increase ${medicine} quantity`).click();
@@ -1072,12 +1084,16 @@ try {
   ).click();
   await button(owner, "New purchase order").click();
   dialog = owner.getByRole("dialog", { name: "New purchase order" });
-  await dialog.getByRole("combobox").selectOption(supplierId);
+  await dialog
+    .getByRole("combobox", { name: "Supplier", exact: true })
+    .selectOption(supplierId);
   await dialog.getByLabel("Expected delivery").fill(dateAfter(5));
   await dialog
-    .getByRole("textbox", { name: "Search medicines for purchase order" })
+    .getByRole("combobox", { name: "Search medicines for purchase order" })
     .fill(medicine);
-  await button(dialog, `Add ${medicine}`).click();
+  await dialog
+    .getByRole("option", { name: `Add ${medicine}`, exact: true })
+    .click();
   const suggested = dialog.getByLabel(
     `Purchase cost per pack for ${medicine}`,
     { exact: true },

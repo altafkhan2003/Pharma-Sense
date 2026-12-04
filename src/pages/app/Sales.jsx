@@ -3,7 +3,6 @@ import { Link, useBlocker } from "react-router-dom";
 import {
   ArrowRight,
   CircleDollarSign,
-  Search,
   ShoppingCart,
   Trash2,
   Plus,
@@ -31,14 +30,13 @@ import {
 } from "../../services/saleDraft";
 import { useCurrentUser } from "../../components/auth/Protected";
 import { can } from "../../services/permissions";
-import { queryPath, useApiData, useApiPage } from "../../hooks/useApiData";
+import { useApiPage } from "../../hooks/useApiData";
 import { useWrite } from "../../hooks/useWrite";
-import { invoiceView, medicineView } from "../../services/records";
+import { invoiceView } from "../../services/records";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 
+import { SaleMedicinePicker } from "../../components/app/SaleMedicinePicker";
 import { InvoiceFilters } from "../../components/app/InvoiceFilters";
-
-const MEDICINE_PAGE_SIZE = 12;
 
 function looseAvailable(medicine) {
   return Boolean(
@@ -81,13 +79,7 @@ export function Sales() {
   const [cart, setCart] = useState(restored?.cart ?? []);
   const [preview, setPreview] = useState(null);
   const [pendingSale, setPendingSale] = useState(restored?.pending ? {} : null);
-  const [medicineSearch, setMedicineSearch] = useState({
-    query: "",
-    page: 1,
-    previous: [],
-  });
-  const [searchOpen, setSearchOpen] = useState(false);
-  const { query, page, previous } = medicineSearch;
+  const [query, setQuery] = useState("");
   const [customer, setCustomer] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [payment, setPayment] = useState(restored?.payment ?? "Cash");
@@ -98,20 +90,6 @@ export function Sales() {
   const sales = useApiPage(canView ? "/sales" : null, filters, 6);
   const recents = sales.items.map(invoiceView);
   const summary = sales.data?.summary;
-  const medicines = useApiData(
-    canCreate && saleOpen && searchOpen
-      ? queryPath("/sales/catalogue", {
-          q: query.trim(),
-          includeUnavailable: true,
-          page,
-          pageSize: MEDICINE_PAGE_SIZE,
-        })
-      : null,
-  );
-  const matches = previous
-    .concat(medicines.data?.items || [])
-    .map(medicineView);
-
   function draftIdentity() {
     return {
       key: newOperationKey(),
@@ -157,34 +135,6 @@ export function Sales() {
     return () => clearTimeout(clear);
   }, [saleOpen, Boolean(customer || customerPhone)]);
 
-  function setQuery(next) {
-    setMedicineSearch({ query: next, page: 1, previous: [] });
-  }
-
-  function closeMedicineSearch() {
-    setQuery("");
-    setSearchOpen(false);
-  }
-
-  function loadMoreMedicines(event) {
-    const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
-    if (
-      !medicines.data ||
-      page * MEDICINE_PAGE_SIZE >= medicines.data.total ||
-      scrollHeight - scrollTop - clientHeight > 48
-    )
-      return;
-    setMedicineSearch((current) =>
-      current === medicineSearch
-        ? {
-            query,
-            page: page + 1,
-            previous: previous.concat(medicines.data.items),
-          }
-        : current,
-    );
-  }
-
   const items = cart.map(({ id, quantity, quantityMode }) => ({
     medicineId: id,
     quantity,
@@ -221,21 +171,13 @@ export function Sales() {
         },
       ];
     });
-    closeMedicineSearch();
+    setQuery("");
   }
-  function quantity(id, delta) {
-    const current = cart.find((x) => x.id === id);
-    if (
-      delta > 0 &&
-      current?.quantity >= stockFor(current, current?.quantityMode)
-    )
-      return setFeedback(
-        `Only ${stockFor(current, current?.quantityMode)} ${current.name} are available.`,
-      );
-    setCart((c) =>
-      c
-        .map((x) => (x.id === id ? { ...x, quantity: x.quantity + delta } : x))
-        .filter((x) => x.quantity > 0),
+  function changeQuantity(id, next) {
+    setCart((current) =>
+      current.map((line) =>
+        line.id === id ? { ...line, quantity: next } : line,
+      ),
     );
   }
   const dirty = Boolean(
@@ -263,7 +205,7 @@ export function Sales() {
     setCustomerPhone("");
     setPayment("Cash");
     setError("");
-    closeMedicineSearch();
+    setQuery("");
     setFeedback("");
   }
 
@@ -280,7 +222,6 @@ export function Sales() {
     setSavedInvoice(invoiceView(sale));
     closeSale();
     sales.refresh();
-    medicines.refresh();
   }
 
   function resolveInterruptedSale() {
@@ -394,9 +335,9 @@ export function Sales() {
         <div className="mb-4 metric-grid">
           <StatCard
             icon={CircleDollarSign}
-            title="Sales Total"
+            title="Gross invoiced sales"
             value={money(summary?.totalAmount)}
-            note="Recorded sales"
+            note="Includes unpaid Credit"
           />
           <StatCard
             icon={FileText}
@@ -407,16 +348,16 @@ export function Sales() {
           />
           <StatCard
             icon={TrendingUp}
-            title="Average Invoice"
+            title="Average invoice total"
             value={money(summary?.averageInvoice)}
             note="Across recorded invoices"
             tone="bg-violet-50 text-violet-600"
           />
           <StatCard
             icon={CalendarClock}
-            title="Amount Due"
+            title="Unsettled invoice balance"
             value={money(summary?.amountDue)}
-            note="Outstanding invoice balances"
+            note="Invoice totals less recorded payments"
             tone="bg-amber-50 text-amber-600"
           />
         </div>
@@ -463,7 +404,7 @@ export function Sales() {
             />
           </div>
           <ApiFeedback request={sales} loadingText="Loading invoices…" />
-          <Table>
+          <Table label="Saved invoices table">
             <thead className="table-head">
               <tr>
                 {[
@@ -526,7 +467,7 @@ export function Sales() {
           busy={saving || Boolean(pendingSale)}
         >
           {({ requestClose }) => (
-            <section className="dialog-panel max-w-6xl">
+            <section className="dialog-panel sale-panel max-w-6xl">
               <DialogHeading title="New Sale" onClose={requestClose} />
               {pendingSale && !pendingSale.payload && (
                 <p role="status" className="mx-5 text-sm text-slate-700">
@@ -545,6 +486,122 @@ export function Sales() {
                   disabled={saving || Boolean(pendingSale)}
                   className="min-w-0 space-y-4"
                 >
+                  <SaleMedicinePicker
+                    input={medicineSearchInput}
+                    query={query}
+                    setQuery={setQuery}
+                    onSelect={add}
+                    availability={(item) =>
+                      saleAvailability(
+                        item,
+                        cart.find((line) => line.id === item.id),
+                      )
+                    }
+                    looseAvailable={looseAvailable}
+                    disabled={saving || Boolean(pendingSale)}
+                  />
+                  <section className="card overflow-hidden">
+                    <div className="panel-toolbar">
+                      <SectionHeading title="Invoice items" />
+                    </div>
+                    {cart.length ? (
+                      <ul
+                        className="divide-y divide-slate-200"
+                        aria-label="Invoice items"
+                      >
+                        {cart.map((line) => (
+                          <li
+                            key={line.id}
+                            className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]"
+                          >
+                            <div className="col-span-2 min-w-0 [overflow-wrap:anywhere] sm:col-span-1">
+                              <b>{line.name}</b>
+                              <span className="block text-xs text-slate-600">
+                                {line.brand} · {line.sku}
+                              </span>
+                            </div>
+                            <div className="flex min-w-0 flex-wrap items-center gap-2">
+                              {looseAvailable(line) && line.stockQty > 0 ? (
+                                <select
+                                  className="input w-auto max-w-full max-sm:max-w-[7rem]"
+                                  aria-label={`Sale unit for ${line.name}`}
+                                  value={line.quantityMode}
+                                  onChange={(event) => {
+                                    const quantityMode = event.target.value;
+                                    setCart((current) =>
+                                      current.map((item) =>
+                                        item.id === line.id
+                                          ? {
+                                              ...item,
+                                              quantityMode,
+                                              quantity: 1,
+                                            }
+                                          : item,
+                                      ),
+                                    );
+                                  }}
+                                >
+                                  <option value="pack">
+                                    {line.packageUnit || "Pack"}
+                                  </option>
+                                  <option value="loose">
+                                    {line.baseUnit} (loose)
+                                  </option>
+                                </select>
+                              ) : (
+                                <span className="text-sm text-slate-600">
+                                  {line.quantityMode === "loose"
+                                    ? line.baseUnit
+                                    : line.packageUnit || "Pack"}
+                                </span>
+                              )}
+                              <SaleQuantity
+                                key={line.quantityMode}
+                                line={line}
+                                onChange={(next) =>
+                                  changeQuantity(line.id, next)
+                                }
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${line.name}`}
+                              className="icon-button justify-self-start text-rose-700 hover:bg-rose-50"
+                              onClick={() =>
+                                setCart((current) =>
+                                  current.filter((item) => item.id !== line.id),
+                                )
+                              }
+                            >
+                              <Trash2 size={16} aria-hidden="true" />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="empty-message">
+                        Search for a medicine to start this invoice.
+                      </p>
+                    )}
+                    <div className="flex flex-wrap justify-between gap-2 border-t border-slate-200 px-4 py-3 text-sm text-slate-600">
+                      <span>
+                        {itemCount} {itemCount === 1 ? "item" : "items"}
+                      </span>
+                      <button
+                        onClick={() => {
+                          if (shouldConfirmDiscard()) setConfirmClear(true);
+                          else {
+                            resetDraft();
+                            medicineSearchInput.current?.focus();
+                          }
+                        }}
+                        disabled={!cart.length}
+                        className="font-semibold text-brand-600"
+                      >
+                        Clear sale
+                      </button>
+                    </div>
+                  </section>
                   <section className="card p-4 sm:p-5">
                     <SectionHeading icon={ShoppingCart} title="Sale details" />
                     <div className="mt-4 grid items-end gap-3 min-[390px]:grid-cols-2">
@@ -588,243 +645,6 @@ export function Sales() {
                           ))}
                         </select>
                       </label>
-                      <div className="min-w-0">
-                        <label
-                          className="block text-sm font-medium"
-                          htmlFor="sale-medicine-search"
-                        >
-                          Search medicines for sale
-                        </label>
-                        <div
-                          className="search-field mt-1"
-                          onBlur={(event) => {
-                            if (
-                              !event.currentTarget.contains(event.relatedTarget)
-                            )
-                              setSearchOpen(false);
-                          }}
-                          onKeyDown={(event) => {
-                            if (event.key === "Escape" && searchOpen) {
-                              event.stopPropagation();
-                              medicineSearchInput.current?.focus();
-                              setSearchOpen(false);
-                            }
-                          }}
-                        >
-                          <Search aria-hidden="true" size={15} />
-                          <input
-                            id="sale-medicine-search"
-                            ref={medicineSearchInput}
-                            data-dialog-autofocus
-                            aria-label="Search medicines for sale"
-                            className="input pr-14"
-                            value={query}
-                            autoComplete="off"
-                            maxLength={200}
-                            onFocus={() => setSearchOpen(true)}
-                            onClick={() => setSearchOpen(true)}
-                            onChange={(event) => {
-                              setQuery(event.target.value);
-                              setSearchOpen(true);
-                            }}
-                            placeholder="Name, brand or SKU…"
-                          />
-                          {query && (
-                            <button
-                              type="button"
-                              className="absolute right-3 top-2.5 text-sm font-semibold text-brand-700"
-                              onClick={() => setQuery("")}
-                            >
-                              Clear
-                            </button>
-                          )}
-                          {searchOpen && (
-                            <div
-                              role="region"
-                              aria-label="Medicine search results"
-                              className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto overscroll-contain rounded-lg border bg-white shadow-lg"
-                              tabIndex={0}
-                              onScroll={loadMoreMedicines}
-                              key={query}
-                            >
-                              {matches.map((item) => {
-                                const unavailable = saleAvailability(
-                                  item,
-                                  cart.find((line) => line.id === item.id),
-                                );
-                                return (
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(unavailable)}
-                                    onClick={() => add(item)}
-                                    className="block w-full break-words px-4 py-3 text-left text-sm enabled:hover:bg-brand-50 disabled:cursor-default"
-                                    key={item.id}
-                                  >
-                                    <b>{item.name}</b>
-                                    <span className="block text-xs text-slate-600">
-                                      {[item.brand, item.sku]
-                                        .filter(Boolean)
-                                        .join(" · ")}
-                                    </span>
-                                    <small className="block">
-                                      {unavailable || (
-                                        <>
-                                          {item.stockQty > 0 &&
-                                            `${item.stockQty} packs · ${money(item.price)} per pack`}
-                                          {looseAvailable(item) &&
-                                            `${item.stockQty > 0 ? " · " : ""}${item.stockInBaseUnits} ${item.baseUnit} available loose`}
-                                        </>
-                                      )}
-                                    </small>
-                                  </button>
-                                );
-                              })}
-                              {(medicines.loading || medicines.error) && (
-                                <div className="px-3 py-2">
-                                  <ApiFeedback
-                                    request={medicines}
-                                    loadingText="Searching medicines…"
-                                  />
-                                </div>
-                              )}
-                              {medicines.data && !matches.length && (
-                                <p
-                                  role="status"
-                                  className="px-4 py-3 text-sm text-slate-600"
-                                >
-                                  {query.trim()
-                                    ? "No medicines match your search."
-                                    : "No medicines in the catalogue."}
-                                </p>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </section>
-                  <section className="card overflow-hidden">
-                    <div className="panel-toolbar">
-                      <SectionHeading title="Invoice items" />
-                    </div>
-                    <Table minWidth={500}>
-                      <thead className="table-head">
-                        <tr>
-                          {["Medicine", "Sale unit", "Quantity", ""].map(
-                            (x) => (
-                              <th className="px-3 py-3" key={x}>
-                                {x}
-                              </th>
-                            ),
-                          )}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {cart.map((x) => (
-                          <tr key={x.id}>
-                            <td className="table-cell">
-                              <b>{x.name}</b>
-                              <span className="block text-xs text-slate-400">
-                                {x.brand} · {x.sku}
-                              </span>
-                            </td>
-                            <td className="table-cell">
-                              {looseAvailable(x) && x.stockQty > 0 ? (
-                                <select
-                                  className="input mb-1"
-                                  aria-label={`Sale unit for ${x.name}`}
-                                  value={x.quantityMode}
-                                  onChange={(event) => {
-                                    const quantityMode = event.target.value;
-                                    setCart((current) =>
-                                      current.map((line) =>
-                                        line.id === x.id
-                                          ? {
-                                              ...line,
-                                              quantityMode,
-                                              quantity: 1,
-                                            }
-                                          : line,
-                                      ),
-                                    );
-                                  }}
-                                >
-                                  <option value="pack">
-                                    {x.packageUnit || "Pack"}
-                                  </option>
-                                  <option value="loose">
-                                    {x.baseUnit} (loose)
-                                  </option>
-                                </select>
-                              ) : (
-                                <span className="block text-xs text-slate-600">
-                                  {x.quantityMode === "loose"
-                                    ? x.baseUnit
-                                    : x.packageUnit || "Pack"}
-                                </span>
-                              )}
-                            </td>
-                            <td className="table-cell">
-                              <button
-                                aria-label={`Decrease ${x.name} quantity`}
-                                onClick={() => quantity(x.id, -1)}
-                                className="quantity-button"
-                              >
-                                −
-                              </button>
-                              {x.quantity}
-                              <button
-                                aria-label={`Increase ${x.name} quantity`}
-                                disabled={
-                                  x.quantity >= stockFor(x, x.quantityMode)
-                                }
-                                onClick={() => quantity(x.id, 1)}
-                                className="quantity-button disabled:opacity-30"
-                              >
-                                +
-                              </button>
-                            </td>
-                            <td className="table-cell">
-                              <button
-                                aria-label={`Remove ${x.name}`}
-                                onClick={() =>
-                                  setCart((current) =>
-                                    current.filter((line) => line.id !== x.id),
-                                  )
-                                }
-                                className="icon-button text-rose-700 hover:bg-rose-50"
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                        {!cart.length && (
-                          <tr>
-                            <td className="empty-message" colSpan="4">
-                              Search for a medicine to start this invoice.
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </Table>
-                    <div className="flex flex-wrap justify-between gap-2 border-t border-slate-200 px-4 py-3 text-sm text-slate-600">
-                      <span>
-                        {itemCount} {itemCount === 1 ? "item" : "items"}
-                      </span>
-                      <button
-                        onClick={() => {
-                          if (shouldConfirmDiscard()) setConfirmClear(true);
-                          else {
-                            resetDraft();
-                            medicineSearchInput.current?.focus();
-                          }
-                        }}
-                        disabled={!cart.length}
-                        className="font-semibold text-brand-600"
-                      >
-                        Clear sale
-                      </button>
                     </div>
                   </section>
                 </fieldset>
@@ -887,9 +707,17 @@ export function Sales() {
                   )}
                 </aside>
               </div>
-              <div className="dialog-actions">
+              <div className="dialog-actions sale-actions">
+                {quote && (
+                  <span className="mr-auto font-semibold" aria-hidden="true">
+                    {money(quote.totalAmount)}
+                  </span>
+                )}
                 {error && (
-                  <p role="alert" className="w-full text-sm text-rose-700">
+                  <p
+                    role="alert"
+                    className="w-full text-sm text-rose-700 [overflow-wrap:anywhere]"
+                  >
                     {error}
                   </p>
                 )}
@@ -903,10 +731,11 @@ export function Sales() {
                   Cancel
                 </button>
                 <button
-                  disabled={(!cart.length && !pendingSale) || saving}
+                  disabled={!cart.length && !pendingSale}
+                  aria-disabled={saving || undefined}
                   onClick={complete}
                   type="button"
-                  className="btn-primary"
+                  className="btn-primary aria-disabled:opacity-70"
                 >
                   {saving
                     ? "Working…"
@@ -965,5 +794,89 @@ export function Sales() {
         </Dialog>
       )}
     </Layout>
+  );
+}
+
+function SaleQuantity({ line, onChange }) {
+  const [raw, setRaw] = useState(null);
+  const [message, setMessage] = useState("");
+  const maximum = stockFor(line, line.quantityMode);
+  const label = `Quantity for ${line.name}`;
+
+  function commit(value) {
+    setRaw(null);
+    if (!value.trim() || !Number.isInteger(Number(value))) {
+      setMessage(`Enter a whole quantity from 1 to ${maximum}.`);
+      return;
+    }
+    const quantity = Math.max(1, Math.min(maximum, Number(value)));
+    onChange(quantity);
+    setMessage(
+      quantity === Number(value)
+        ? ""
+        : `Quantity set to ${quantity}. Available stock is ${maximum}.`,
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={`Decrease ${line.name} quantity`}
+        className="quantity-button disabled:opacity-30"
+        disabled={line.quantity <= 1}
+        onClick={() => commit(String(line.quantity - 1))}
+      >
+        −
+      </button>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={maximum}
+        step={1}
+        className="input !w-[4.25rem] min-w-0 px-1 text-center tabular-nums"
+        aria-label={label}
+        value={raw ?? line.quantity}
+        onChange={(event) => {
+          const value = event.target.value;
+          setRaw(value);
+          setMessage("");
+          const quantity = Number(value);
+          if (
+            Number.isInteger(quantity) &&
+            quantity >= 1 &&
+            quantity <= maximum
+          )
+            onChange(quantity);
+        }}
+        onBlur={(event) => {
+          if (raw !== null) commit(event.currentTarget.value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commit(event.currentTarget.value);
+          }
+        }}
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={`Increase ${line.name} quantity`}
+        className="quantity-button disabled:opacity-30"
+        disabled={line.quantity >= maximum}
+        onClick={() => commit(String(line.quantity + 1))}
+      >
+        +
+      </button>
+      <span
+        role="status"
+        className={message ? "basis-full text-xs text-slate-700" : "sr-only"}
+      >
+        {message}
+      </span>
+    </div>
   );
 }

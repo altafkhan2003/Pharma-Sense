@@ -1,31 +1,26 @@
 import { useId, useRef, useState } from "react";
+import { useCombobox } from "../../hooks/useCombobox";
 import { queryPath, useApiData } from "../../hooks/useApiData";
 import { ApiFeedback } from "./ApiFeedback";
 
 export function MedicineBrandField({ value, onChange }) {
-  const [open, setOpen] = useState(false);
+  const [visited, setVisited] = useState(false);
   const input = useRef(null);
   const id = useId();
   const request = useApiData(
-    open ? queryPath("/medicines/brands", { q: value.trim() }) : null,
+    visited ? queryPath("/medicines/brands", { q: value.trim() }) : null,
   );
-  const brands = request.data || [];
-  const show = open && (brands.length > 0 || request.loading || request.error);
+  const brands = request.data ?? [];
+  const combo = useCombobox({
+    items: brands,
+    onSelect(brand) {
+      onChange(brand);
+      input.current.focus();
+    },
+  });
 
   return (
-    <div
-      className="relative min-w-0"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-      }}
-      onKeyDown={(event) => {
-        if (show && event.key === "Escape") {
-          event.stopPropagation();
-          input.current.focus();
-          setOpen(false);
-        }
-      }}
-    >
+    <div className="relative min-w-0" onBlur={combo.onBlur}>
       <label className="block text-sm font-medium" htmlFor={id}>
         Brand
       </label>
@@ -36,36 +31,43 @@ export function MedicineBrandField({ value, onChange }) {
         value={value}
         autoComplete="off"
         maxLength={120}
-        aria-controls={show ? `${id}-suggestions` : undefined}
-        onFocus={() => setOpen(true)}
-        onClick={() => setOpen(true)}
+        {...combo.inputProps}
+        onFocus={() => {
+          setVisited(true);
+          combo.inputProps.onFocus();
+        }}
         onChange={(event) => {
           onChange(event.target.value);
-          setOpen(true);
+          combo.searchChanged();
         }}
       />
-      {show && (
-        <div
-          id={`${id}-suggestions`}
-          role="region"
-          aria-label="Brand suggestions"
-          className="card absolute z-10 mt-1 max-h-48 w-full overflow-y-auto overscroll-contain shadow-lg"
-        >
-          {brands.map((brand) => (
-            <button
-              key={brand}
-              type="button"
-              className="block w-full break-words px-3 py-2 text-left text-sm hover:bg-brand-50 focus-visible:bg-brand-50"
-              onClick={() => {
-                onChange(brand);
-                input.current.focus();
-                setOpen(false);
-              }}
-            >
-              {brand}
-            </button>
-          ))}
+      {combo.expanded && (
+        <div className="card absolute z-10 mt-1 max-h-48 w-full overflow-y-auto overscroll-contain shadow-lg">
+          <div id={combo.listId} role="listbox" aria-label="Brand suggestions">
+            {brands.map((brand, index) => (
+              <button
+                key={brand}
+                type="button"
+                {...combo.optionProps(index)}
+                className="block w-full px-3 py-2 text-left text-sm [overflow-wrap:anywhere] hover:bg-brand-50 aria-selected:bg-brand-50"
+              >
+                {brand}
+              </button>
+            ))}
+          </div>
           <ApiFeedback request={request} loadingText="Searching brands…" />
+          {request.data && (
+            <p
+              role="status"
+              className={
+                brands.length ? "sr-only" : "px-3 py-2 text-sm text-slate-600"
+              }
+            >
+              {brands.length
+                ? `${brands.length} brand suggestions.`
+                : "No brand suggestions."}
+            </p>
+          )}
         </div>
       )}
     </div>

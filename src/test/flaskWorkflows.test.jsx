@@ -126,13 +126,13 @@ it("submits numeric IDs, an ISO date and explicit purchase cost without updating
   change(screen.getByLabelText("Supplier"), "19");
   change(screen.getByLabelText("Expected delivery"), "2099-01-01");
   change(
-    screen.getByRole("textbox", {
+    screen.getByRole("combobox", {
       name: "Search medicines for purchase order",
     }),
     "Test",
   );
   fireEvent.click(
-    await screen.findByRole("button", { name: "Add Test medicine" }),
+    await screen.findByRole("option", { name: "Add Test medicine" }),
   );
   change(
     screen.getByRole("spinbutton", {
@@ -209,16 +209,16 @@ it("reviews lot pricing and retries an uncertain sale with its original intent",
     />,
   );
   expect(
-    screen.queryByRole("textbox", { name: "Search medicines for sale" }),
+    screen.queryByRole("combobox", { name: "Search medicines for sale" }),
   ).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "New Sale" }));
   expect(screen.getByRole("dialog", { name: "New Sale" })).toBeInTheDocument();
   change(screen.getByLabelText("Customer name"), invoice.customerName);
   change(
-    screen.getByRole("textbox", { name: "Search medicines for sale" }),
+    screen.getByRole("combobox", { name: "Search medicines for sale" }),
     "Test",
   );
-  fireEvent.click(await screen.findByRole("button", { name: /Test medicine/ }));
+  fireEvent.click(await screen.findByRole("option", { name: /Test medicine/ }));
   fireEvent.click(screen.getByRole("button", { name: "Review Prices" }));
   expect(await screen.findByText(/LOT-1/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Complete Sale" }));
@@ -270,10 +270,10 @@ it("removes the selected sale line even when it contains 100 packs", async () =>
   );
   fireEvent.click(screen.getByRole("button", { name: "New Sale" }));
   change(
-    screen.getByRole("textbox", { name: "Search medicines for sale" }),
+    screen.getByRole("combobox", { name: "Search medicines for sale" }),
     "Test",
   );
-  fireEvent.click(await screen.findByRole("button", { name: /Test medicine/ }));
+  fireEvent.click(await screen.findByRole("option", { name: /Test medicine/ }));
   const increase = screen.getByRole("button", {
     name: "Increase Test medicine quantity",
   });

@@ -1,8 +1,9 @@
 import { useEffect, useId, useState } from "react";
+import { useCombobox } from "../../hooks/useCombobox";
 import { queryPath, useApiData } from "../../hooks/useApiData";
 import { ApiFeedback } from "./ApiFeedback";
 
-const PAGE_SIZE = 12;
+const pageSize = 12;
 
 function packSize(medicine) {
   const { packageQuantity, packageUnit, baseUnit, description } = medicine;
@@ -19,57 +20,40 @@ export function MedicineNameField({
   disabled,
 }) {
   const id = useId();
-  const [open, setOpen] = useState(false);
   const [settledQuery, setSettledQuery] = useState("");
-  const [pages, setPages] = useState([]);
+  const [pages, setPages] = useState({ query: "", previous: [] });
   const query = value.trim();
-  const showResults = open && Boolean(query) && !disabled;
+  const previous = pages.query === query ? pages.previous : [];
+  const settled = settledQuery === query;
+  const page = previous.length / pageSize + 1;
 
   useEffect(() => {
-    if (!showResults || settledQuery === query) return;
+    if (disabled || settled) return;
     const timer = setTimeout(() => setSettledQuery(query), 200);
     return () => clearTimeout(timer);
-  }, [showResults, query, settledQuery]);
+  }, [query, disabled, settled]);
 
-  const page = pages.length + 1;
   const request = useApiData(
-    showResults && settledQuery === query
-      ? queryPath("/medicines/name-matches", {
-          q: query,
-          page,
-          pageSize: PAGE_SIZE,
-        })
+    !disabled && query && settled
+      ? queryPath("/medicines/name-matches", { q: query, page, pageSize })
       : null,
   );
-  const items = pages.flat().concat(request.data?.items || []);
-
-  function loadMore(event) {
-    const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
-    if (
-      !request.data ||
-      page * PAGE_SIZE >= request.data.total ||
-      scrollHeight - clientHeight - scrollTop > 48
-    )
-      return;
-    setPages((current) =>
-      current === pages ? [...current, request.data.items] : current,
-    );
+  const items = previous.concat(request.data?.items ?? []);
+  const hasMore = Boolean(request.data && page * pageSize < request.data.total);
+  function loadMore() {
+    if (hasMore)
+      setPages({ query, previous: previous.concat(request.data.items) });
   }
 
+  const combo = useCombobox({
+    items,
+    onSelect,
+    enabled: Boolean(query) && !disabled,
+    hasMore,
+    onMore: loadMore,
+  });
   return (
-    <div
-      className="relative min-w-0"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && showResults) {
-          event.stopPropagation();
-          event.currentTarget.querySelector("input").focus();
-          setOpen(false);
-        }
-      }}
-    >
+    <div className="relative min-w-0" onBlur={combo.onBlur}>
       <label className="block text-sm font-medium" htmlFor={id}>
         Medicine Name
       </label>
@@ -80,16 +64,15 @@ export function MedicineNameField({
         maxLength={180}
         autoComplete="off"
         value={value}
+        {...combo.inputProps}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${id}-error` : undefined}
-        aria-controls={showResults ? `${id}-results` : undefined}
         className="input mt-1"
-        onFocus={() => setOpen(true)}
-        onClick={() => setOpen(true)}
         onChange={(event) => {
-          if (event.target.value.trim() !== query) setPages([]);
+          if (event.target.value.trim() !== query)
+            setPages({ query: event.target.value.trim(), previous: [] });
           onChange(event.target.value);
-          setOpen(true);
+          combo.searchChanged();
         }}
       />
       {error && (
@@ -97,47 +80,61 @@ export function MedicineNameField({
           {error}
         </span>
       )}
-      {showResults && (
+      {combo.expanded && (
         <div
-          id={`${id}-results`}
-          role="region"
-          aria-label="Matching medicines"
-          className="absolute z-10 mt-1 max-h-56 w-full divide-y overflow-y-auto overscroll-contain rounded-lg border bg-white shadow-lg"
-          tabIndex={0}
-          onScroll={loadMore}
+          className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto overscroll-contain rounded-lg border bg-white shadow-lg"
+          onScroll={(event) => {
+            const { scrollTop, scrollHeight, clientHeight } =
+              event.currentTarget;
+            if (scrollHeight - clientHeight - scrollTop <= 48) loadMore();
+          }}
           key={query}
         >
-          {items.map((medicine) => (
-            <button
-              key={medicine.id}
-              type="button"
-              className="block w-full px-3 py-2 text-left text-sm hover:bg-brand-50 focus-visible:bg-brand-50"
-              onClick={() => onSelect(medicine)}
-            >
-              <strong>{medicine.name}</strong>
-              {!medicine.isActive && (
-                <span className="ml-2 text-xs font-medium text-slate-600">
-                  Inactive
+          <div
+            id={combo.listId}
+            role="listbox"
+            aria-label="Matching medicines"
+            className="divide-y"
+          >
+            {items.map((medicine, index) => (
+              <button
+                key={medicine.id}
+                type="button"
+                {...combo.optionProps(index)}
+                className="block w-full px-3 py-2 text-left text-sm [overflow-wrap:anywhere] hover:bg-brand-50 aria-selected:bg-brand-50"
+              >
+                <strong>{medicine.name}</strong>
+                {!medicine.isActive && (
+                  <span className="ml-2 text-xs font-medium text-slate-600">
+                    Inactive
+                  </span>
+                )}
+                <span className="block text-xs text-slate-600">
+                  {[medicine.brand, medicine.sku, packSize(medicine)]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </span>
-              )}
-              <span className="block text-xs text-slate-600">
-                {[medicine.brand, medicine.sku, packSize(medicine)]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            </button>
-          ))}
-          {(request.loading || request.error || settledQuery !== query) && (
+              </button>
+            ))}
+          </div>
+          {(!settled || request.loading || request.error) && (
             <div className="px-3 py-2">
               <ApiFeedback
-                request={settledQuery === query ? request : { loading: true }}
+                request={settled ? request : { loading: true }}
                 loadingText="Searching medicines…"
               />
             </div>
           )}
-          {request.data && !items.length && (
-            <p role="status" className="px-3 py-2 text-sm text-slate-600">
-              No matching medicines.
+          {settled && request.data && (
+            <p
+              role="status"
+              className={
+                items.length ? "sr-only" : "px-3 py-2 text-sm text-slate-600"
+              }
+            >
+              {items.length
+                ? `${items.length} of ${request.data.total} matching medicines.`
+                : "No matching medicines."}
             </p>
           )}
         </div>

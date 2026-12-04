@@ -5,14 +5,13 @@ export function Layout({ children }) {
   return <AppShell>{children}</AppShell>;
 }
 
-export function Table({ children, minWidth = 680 }) {
+export function Table({
+  children,
+  minWidth = 680,
+  label = "Scrollable data table",
+}) {
   return (
-    <div
-      className="table-scroll"
-      tabIndex={0}
-      role="region"
-      aria-label="Scrollable data table"
-    >
+    <div className="table-scroll" tabIndex={0} role="region" aria-label={label}>
       <table
         className="data-table"
         style={{ "--table-min-width": `${minWidth}px` }}

@@ -1,7 +1,12 @@
 import { stockQuantity } from "../../services/records";
 import { FilterBar } from "../../components/app/FilterBar";
 import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import {
   AlertTriangle,
   Boxes,
@@ -42,13 +47,41 @@ const statusFilters = [
 
 export function Expiry() {
   const user = useCurrentUser();
-  const [query, setQuery] = useState("");
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
+  const query = params.get("q") ?? "";
+  const requested = Number(params.get("page") ?? 1);
+  const page =
+    Number.isInteger(requested) && requested >= 1 && requested <= 50001
+      ? requested
+      : 1;
+
+  function updateView(values, replace = false) {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        for (const [name, value] of Object.entries(values)) {
+          if (value) next.set(name, value);
+          else next.delete(name);
+        }
+        return next;
+      },
+      { replace },
+    );
+  }
   const status = params.get("status");
   const state = statusFilters.some(([key]) => key === status) ? status : "all";
   const [feedback, setFeedback] = useState("");
   const navigate = useNavigate();
-  const request = useApiPage("/expiry", { q: query.trim(), status: state });
+  const request = useApiPage(
+    "/expiry",
+    { q: query.trim(), status: state },
+    20,
+    {
+      page,
+      setPage: (next) => updateView({ page: next === 1 ? null : next }),
+    },
+  );
   const rows = request.items.map(expiryView);
   const counts = request.data?.counts;
   const count = (key) => counts?.[key] ?? "—";
@@ -138,22 +171,22 @@ export function Expiry() {
               searchLabel="Search expiry records"
               placeholder="Search medicine, brand or batch…"
               query={query}
-              setQuery={setQuery}
+              setQuery={(next) => updateView({ q: next, page: null }, true)}
               options={statusFilters}
               value={state}
+              onClear={() => updateView({ status: null, q: null, page: null })}
               onChange={(next) =>
-                setParams(next === "all" ? {} : { status: next })
+                updateView({ status: next === "all" ? null : next, page: null })
               }
             />
           </div>
           <ApiFeedback request={request} loadingText="Loading expiry alerts…" />
-          <Table>
+          <Table label="Batch expiry table">
             <thead className="table-head">
               <tr>
                 {[
-                  "Medicine",
+                  "Medicine and batch",
                   "Brand",
-                  "Batch",
                   "Expiry date",
                   "Days left",
                   "Stock",
@@ -168,9 +201,20 @@ export function Expiry() {
             <tbody>
               {rows.map((x) => (
                 <tr className="stock-activity-row" key={x.id}>
-                  <td className="table-cell font-semibold">{x.name}</td>
+                  <td className="table-cell font-semibold">
+                    <Link
+                      className="workspace-link"
+                      aria-label={`${x.name}, batch ${x.batch}`}
+                      to={`/stock/${x.medicineId}?batch=${x.id}`}
+                      state={{ expirySearch: location.search }}
+                    >
+                      {x.name}
+                      <span className="block text-xs font-normal">
+                        {x.batch}
+                      </span>
+                    </Link>
+                  </td>
                   <td className="table-cell">{x.brand}</td>
-                  <td className="table-cell">{x.batch}</td>
                   <td className="table-cell">{x.date}</td>
                   <td className="table-cell">{x.days}</td>
                   <td className="table-cell">{stockQuantity(x)}</td>
@@ -183,7 +227,7 @@ export function Expiry() {
               ))}
               {!request.loading && !request.error && !rows.length && (
                 <tr>
-                  <td colSpan="7" className="empty-message">
+                  <td colSpan="6" className="empty-message">
                     {query || state !== "all"
                       ? "No expiry records match. Clear filters to see all dates."
                       : "No medicines with expiry dates recorded yet."}

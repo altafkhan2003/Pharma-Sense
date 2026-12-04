@@ -1,8 +1,8 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Plus, Search } from "lucide-react";
 import { PageHeading } from "../../components/AppShell";
 import { PasswordInput } from "../../components/PasswordInput";
-import { Layout, SectionHeading, Table } from "../../components/app/PageLayout";
+import { Layout, SectionHeading } from "../../components/app/PageLayout";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 import { Dialog, DialogHeading } from "../../components/app/Dialog";
 import { useApiPage } from "../../hooks/useApiData";
@@ -15,9 +15,27 @@ export function Users() {
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState(null);
   const [feedback, setFeedback] = useState("");
+  const nextFocus = useRef(null);
   const request = useApiPage("/users", { q: query.trim() });
 
+  useEffect(() => {
+    if (!request.data || !nextFocus.current) return;
+    const { action, fallback } = nextFocus.current;
+    const target =
+      document.getElementById(action) ??
+      (fallback ? document.getElementById(fallback) : null) ??
+      document.getElementById("staff-add");
+    target?.focus();
+    nextFocus.current = null;
+  }, [request.data]);
+
   function saved(message) {
+    nextFocus.current = editor?.user
+      ? {
+          action: `staff-${editor.user.id}-${editor.mode}`,
+          fallback: `staff-${editor.user.id}-edit`,
+        }
+      : { action: "staff-add" };
     setEditor(null);
     setFeedback(message);
     request.refresh();
@@ -30,6 +48,7 @@ export function Users() {
         description="Manage staff accounts and access to store operations."
         action={
           <button
+            id="staff-add"
             className="btn-primary"
             disabled={!request.data}
             onClick={() => setEditor({ mode: "create" })}
@@ -43,10 +62,10 @@ export function Users() {
           {feedback}
         </p>
       )}
-      <section className="card overflow-hidden">
+      <section className="card min-w-0 overflow-hidden">
         <div className="panel-toolbar">
           <SectionHeading title="User directory" />
-          <label className="search-field max-w-sm">
+          <label className="search-field min-w-0 max-w-sm">
             <span className="sr-only">Search accounts</span>
             <Search size={16} aria-hidden="true" />
             <input
@@ -61,69 +80,63 @@ export function Users() {
         <ApiFeedback request={request} loadingText="Loading accounts…" />
         {request.data &&
           (request.items.length ? (
-            <Table>
-              <thead className="table-head">
-                <tr>
-                  {["Name", "Email", "Phone", "Role", "Status", "Actions"].map(
-                    (label) => (
-                      <th key={label} scope="col" className="px-4 py-3">
-                        {label}
-                      </th>
-                    ),
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {request.items.map((user) => (
-                  <tr key={user.id}>
-                    <td className="table-cell font-semibold">
-                      {user.fullName}
-                    </td>
-                    <td className="table-cell">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="break-all">{user.email}</span>
-                        <EmailVerificationTag verified={user.emailVerified} />
-                      </div>
-                    </td>
-                    <td className="table-cell">{user.phone || "—"}</td>
-                    <td className="table-cell">{statusLabel(user.role)}</td>
-                    <td className="table-cell">
+            <ul
+              className="min-w-0 divide-y divide-slate-200"
+              aria-label="User accounts"
+            >
+              {request.items.map((user) => (
+                <li
+                  key={user.id}
+                  className="grid min-w-0 items-start gap-3 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,auto)] sm:px-5"
+                >
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                      <h3 className="min-w-0 font-semibold">{user.fullName}</h3>
                       <span
                         className={`status ${user.status === "active" ? "bg-emerald-50 text-emerald-700" : "text-slate-600"}`}
                       >
                         {statusLabel(user.status)}
                       </span>
-                    </td>
-                    <td className="table-cell">
-                      <div className="flex gap-2 whitespace-nowrap">
-                        <button
-                          className="btn-secondary"
-                          onClick={() => setEditor({ mode: "edit", user })}
-                        >
-                          Edit<span className="sr-only"> {user.fullName}</span>
-                        </button>
-                        <button
-                          className="btn-secondary"
-                          onClick={() => setEditor({ mode: "password", user })}
-                        >
-                          Reset password
-                          <span className="sr-only"> for {user.fullName}</span>
-                        </button>
-                        {user.status === "active" && (
-                          <button
-                            className="btn-secondary text-rose-700"
-                            onClick={() => setEditor({ mode: "remove", user })}
-                          >
-                            Deactivate
-                            <span className="sr-only"> {user.fullName}</span>
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-sm">
+                      <span className="min-w-0">{user.email}</span>
+                      <EmailVerificationTag verified={user.emailVerified} />
+                    </div>
+                    <p className="mt-1 text-sm text-slate-600">
+                      {statusLabel(user.role)}
+                      {user.phone ? ` · ${user.phone}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex min-w-0 flex-wrap gap-2 md:justify-end">
+                    <button
+                      id={`staff-${user.id}-edit`}
+                      className="btn-secondary"
+                      onClick={() => setEditor({ mode: "edit", user })}
+                    >
+                      Edit<span className="sr-only"> {user.fullName}</span>
+                    </button>
+                    <button
+                      id={`staff-${user.id}-password`}
+                      className="btn-secondary"
+                      onClick={() => setEditor({ mode: "password", user })}
+                    >
+                      Reset password
+                      <span className="sr-only"> for {user.fullName}</span>
+                    </button>
+                    {user.status === "active" && (
+                      <button
+                        id={`staff-${user.id}-remove`}
+                        className="btn-secondary text-rose-700"
+                        onClick={() => setEditor({ mode: "remove", user })}
+                      >
+                        Deactivate
+                        <span className="sr-only"> {user.fullName}</span>
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
           ) : (
             <p className="empty-message">No accounts match your search.</p>
           ))}
