@@ -1,11 +1,12 @@
 """Shared request validation, JSON responses and authentication helpers."""
-from functools import wraps
+from functools import partial, wraps
 import re
 import sqlite3
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from flask import current_app, g, jsonify, request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.security import generate_password_hash
 from functions.permissions import effective_permissions
 from database.db import DatabaseUnavailable
@@ -177,9 +178,9 @@ def operation_key():
     return key
 
 
-def make_access_token(user_id, session_version):
+def make_access_token(user_id, session_version, session_id):
     serializer = URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="pharmasense-access-v1")
-    return serializer.dumps({"user_id": int(user_id), "purpose": "access", "version": session_version})
+    return serializer.dumps({"user_id": int(user_id), "purpose": "access", "version": session_version, "sid": session_id})
 
 
 def read_access_token(token):
@@ -187,7 +188,10 @@ def read_access_token(token):
     return serializer.loads(token, max_age=current_app.config["AUTH_TOKEN_MAX_AGE_SECONDS"])
 
 
-def auth_required(view):
+def auth_required(view=None, *, touch=True):
+    if view is None:
+        return partial(auth_required, touch=touch)
+
     @wraps(view)
     def wrapped(*args, **kwargs):
         header = request.headers.get("Authorization", "")
@@ -202,11 +206,12 @@ def auth_required(view):
             return failure("INVALID_TOKEN", "The access token is invalid.", 401)
         if not isinstance(payload, dict) or payload.get("purpose") != "access" or not isinstance(payload.get("user_id"), int):
             return failure("INVALID_TOKEN", "The access token is invalid.", 401)
-        user = auth_functions.get_user_by_id(payload["user_id"])
-        if not user:
-            return failure("USER_UNAVAILABLE", "This account is unavailable. Please log in again.", 401)
-        if user["session_version"] != payload.get("version", 0):
+        if not isinstance(payload.get("sid"), str) or not isinstance(payload.get("version"), int):
             return failure("SESSION_REVOKED", "Please sign in again to continue.", 401)
+        user = auth_functions.session_user(payload["sid"], payload["user_id"], payload["version"], touch=touch)
+        if not user:
+            return failure("SESSION_REVOKED", "Your session has ended. Please sign in again.", 401)
+        g.session_id = payload["sid"]
         g.current_user = user
         g.permissions = effective_permissions(user)
         return view(*args, **kwargs)
@@ -260,6 +265,8 @@ def api_endpoint(fn):
                 if isinstance(value, int):
                     positive_int(value, key)
             return fn(*args, **kwargs)
+        except RequestEntityTooLarge:
+            return failure("REQUEST_TOO_LARGE", "The request exceeds the supported size.", 413)
         except Exception as error:
             if isinstance(error, (RecordNotFound, ConflictError,
                                   InsufficientStockError, InvalidDataError)):

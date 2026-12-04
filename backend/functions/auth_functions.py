@@ -2,8 +2,13 @@
 import hmac
 import json
 import sqlite3
+import secrets
+import time
 
-from database.db import get_db_connection, row_to_dict, transaction
+from flask import current_app
+from werkzeug.security import generate_password_hash
+
+from database.db import get_db_connection, row_to_dict, store_identity, transaction
 from .errors import ConflictError, OwnerAlreadyExists, RecordNotFound
 from .permissions import effective_permissions
 from .records import page
@@ -34,6 +39,8 @@ def create_user(full_name, email, password_hash, phone, role="owner", permission
 def insert_user(connection, full_name, email, password_hash, phone, role, permissions=None, creator=None, verified_at=None):
     if role == "owner" and owner_exists(connection):
         raise OwnerAlreadyExists("An administrator account already exists. Sign in to continue.")
+    if role == "staff" and permissions is None:
+        permissions = []
     check_email(connection, email)
     try:
         cursor = connection.execute("""
@@ -67,9 +74,57 @@ def get_user_by_id(user_id):
     ).fetchone())
 
 
-def set_last_login(user_id):
+def start_session(user):
+    now = int(time.time())
+    session_id = secrets.token_urlsafe(32)
     with transaction() as connection:
-        connection.execute("UPDATE users SET last_login_at = datetime('now','localtime') WHERE id = ?", (user_id,))
+        # Do not mint a session if an owner or recovery operation altered the account
+        # after the password was checked.
+        current = get_user_by_id(user["id"])
+        if not current or current["session_version"] != user["session_version"]:
+            return None
+        connection.execute("DELETE FROM auth_sessions WHERE expires_at <= ? OR last_seen_at <= ?",
+                           (now, now - current_app.config["AUTH_IDLE_SECONDS"]))
+        connection.execute("""
+            INSERT INTO auth_sessions (id, user_id, session_version, expires_at, last_seen_at)
+            VALUES (?, ?, ?, ?, ?)
+        """, (session_id, user["id"], user["session_version"],
+              now + current_app.config["AUTH_TOKEN_MAX_AGE_SECONDS"], now))
+        connection.execute("UPDATE users SET last_login_at = datetime('now','localtime') WHERE id = ?", (user["id"],))
+    return session_id
+
+
+def session_user(session_id, user_id, version, *, touch):
+    connection = get_db_connection()
+    now = int(time.time())
+    oldest = now - current_app.config["AUTH_IDLE_SECONDS"]
+    user = connection.execute(f"""
+        SELECT {', '.join('u.' + column for column in SESSION_COLUMNS.split(', '))}, session.last_seen_at
+        FROM auth_sessions session JOIN users u ON u.id = session.user_id
+        WHERE session.id = ? AND u.id = ? AND lower(u.status) = 'active'
+            AND u.session_version = ? AND session.session_version = u.session_version
+            AND session.expires_at > ? AND session.last_seen_at > ?
+    """, (session_id, user_id, version, now, oldest)).fetchone()
+    if user is None:
+        return None
+    if touch and user["last_seen_at"] < now:
+        with transaction() as connection:
+            updated = connection.execute("""
+                UPDATE auth_sessions SET last_seen_at = MAX(last_seen_at, ?)
+                WHERE id = ? AND expires_at > ? AND last_seen_at > ?
+            """, (now, session_id, now, oldest)).rowcount
+            if not updated:
+                return None
+    return row_to_dict(user)
+
+
+def end_session(session_id):
+    with transaction() as connection:
+        connection.execute("DELETE FROM auth_sessions WHERE id = ?", (session_id,))
+
+
+def session_profile(user):
+    return {**public_user(user), "storeId": store_identity(get_db_connection())}
 
 
 def list_users(query, number, size):
@@ -114,6 +169,8 @@ def update_user(user_id, changes):
             if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
                 raise
             raise ConflictError("An account already exists for this email.") from error
+        if status_changed or "password_hash" in changes:
+            connection.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user_id,))
         if status_changed or {"email", "password_hash"} & changes.keys():
             connection.execute("DELETE FROM password_reset_otps WHERE email = ?", (user["email"],))
         return public_user(connection.execute(f"SELECT {PUBLIC_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone())
@@ -159,7 +216,7 @@ def delete_password_reset_otp(email, otp_hash):
         )
 
 
-def complete_password_reset(email, otp_hash, password_hash, now, max_attempts=5):
+def complete_password_reset(email, otp_hash, new_password, now, max_attempts=5):
     """Validate and consume an OTP, then change the password atomically."""
     normalized_email = email.strip().lower()
     with transaction() as connection:
@@ -216,7 +273,8 @@ def complete_password_reset(email, otp_hash, password_hash, now, max_attempts=5)
             SET password_hash = ?, session_version = session_version + 1,
                 updated_at = datetime('now', 'localtime')
             WHERE id = ?
-        """, (password_hash, user["id"]))
+        """, (generate_password_hash(new_password), user["id"]))
+        connection.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user["id"],))
         connection.execute(
             "DELETE FROM password_reset_otps WHERE email = ? COLLATE NOCASE",
             (normalized_email,),

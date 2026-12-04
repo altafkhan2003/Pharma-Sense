@@ -7,6 +7,7 @@ import {
   subscribeToSession,
 } from "../../services/api";
 import { currentUser, logout } from "../../services/auth";
+import { useWrite } from "../../hooks/useWrite";
 import { Login } from "../../pages/auth/Login";
 
 const UserContext = createContext(null);
@@ -16,6 +17,7 @@ export function useCurrentUser() {
 }
 
 export function Protected() {
+  const signOut = useWrite();
   const [token, setToken] = useState(accessToken);
   const [sessionError, setSessionError] = useState(null);
   const [validation, setValidation] = useState(null);
@@ -103,7 +105,7 @@ export function Protected() {
     <>
       {user && (
         <div
-          key={user.id}
+          key={JSON.stringify([user.storeId, user.id])}
           hidden={!authenticated}
           inert={!authenticated || undefined}
         >
@@ -128,10 +130,19 @@ export function Protected() {
                   >
                     Retry
                   </button>
-                  <button className="btn-secondary" onClick={logout}>
-                    Back to login
+                  <button
+                    className="btn-secondary"
+                    disabled={signOut.saving}
+                    onClick={() => signOut.submit(logout, () => {})}
+                  >
+                    {signOut.saving ? "Ending session…" : "End session"}
                   </button>
                 </div>
+                {signOut.error && (
+                  <p role="alert" className="api-error">
+                    {signOut.error}
+                  </p>
+                )}
               </>
             ) : (
               <p role="status" className="loading-state">

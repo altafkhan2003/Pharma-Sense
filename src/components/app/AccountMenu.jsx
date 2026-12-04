@@ -2,11 +2,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, LogOut, UserRound } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { identity, logout } from "../../services/auth";
+import { useWrite } from "../../hooks/useWrite";
 import { Dialog, DialogHeading } from "./Dialog";
 
 export function AccountMenu({ user }) {
   const [open, setOpen] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const signOut = useWrite();
   const id = useId();
   const container = useRef(null);
   const trigger = useRef(null);
@@ -90,13 +92,22 @@ export function AccountMenu({ user }) {
         )}
       </div>
       {confirmLogout && (
-        <Dialog title="Log out?" close={() => setConfirmLogout(false)}>
+        <Dialog
+          title="Log out?"
+          close={() => setConfirmLogout(false)}
+          busy={signOut.saving}
+        >
           {({ requestClose }) => (
             <section className="dialog-panel max-w-sm">
               <DialogHeading title="Log out?" onClose={requestClose} />
               <p className="dialog-body">
                 You’ll need to sign in again to access Pharma Sense.
               </p>
+              {signOut.error && (
+                <p role="alert" className="api-error mx-5">
+                  {signOut.error}
+                </p>
+              )}
               <div className="dialog-actions">
                 <button
                   type="button"
@@ -108,12 +119,14 @@ export function AccountMenu({ user }) {
                 <button
                   type="button"
                   className="btn-primary"
-                  onClick={() => {
-                    logout();
-                    navigate("/login", { replace: true });
-                  }}
+                  disabled={signOut.saving}
+                  onClick={() =>
+                    signOut.submit(logout, () =>
+                      navigate("/login", { replace: true }),
+                    )
+                  }
                 >
-                  Log out
+                  {signOut.saving ? "Ending session…" : "Log out"}
                 </button>
               </div>
             </section>

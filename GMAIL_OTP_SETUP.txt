@@ -18,16 +18,17 @@ resend cooldown and up to 5 attempts. If initial registration or staff
 verification mail fails, the form stays on the account details step. The API
 log shows the delivery error. Check the sending account's settings, then retry.
 
-First launch: open PharmaSense on the computer running Flask, choose Register,
-enter your details, and confirm the code from the recipient inbox. Sign in
+First launch: explicitly initialize a new store using the README instructions.
+Open PharmaSense on the computer running Flask, choose Register, enter your details, and confirm the code from the recipient inbox. Sign in
 after verification.
 
 New staff: sign in as the owner and open Users > Add staff. Enter the email
 address, click Verify email, and confirm the code from the staff member's
-inbox. Complete the staff details and click Create staff. The Users table
+inbox. Complete the staff details, select the needed grants, and click Create staff. The Users table
 shows whether each account has a recorded verification for its current email.
 
 Password recovery: choose Forgot Password and send a reset code. The form
 opens the code and new-password fields automatically. Both known and unknown
 addresses receive the same request message. For an active account, check the
-inbox and Spam folder. The form lets you resend after 60 seconds.
+inbox and Spam folder. Wait at least 60 seconds between codes. Persistent request budgets can require
+a longer wait after repeated requests.

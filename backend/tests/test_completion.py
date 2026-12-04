@@ -140,7 +140,7 @@ class CompletionTests(unittest.TestCase):
         staff = self.staff(["inventory.view"])
         self.assertFalse({"passwordHash", "password_hash", "accessToken", "sessionVersion"} & staff.keys())
         self.assertEqual(self.request("GET", "/users?q=STAFF@")["items"], [staff])
-        self.assertEqual(self.request("GET", "/users")["defaultPermissions"], list(PERMISSIONS))
+        self.assertEqual(self.request("GET", "/users")["defaultPermissions"], [])
         token = self.login(STAFF)
         for endpoint in ("/users", "/sales", f"/sales/{invoice['id']}", "/orders", f"/orders/{order['id']}",
                          "/suppliers", "/reports/inventory", "/reports/expiry", "/sales/catalogue?q=Fixture"):

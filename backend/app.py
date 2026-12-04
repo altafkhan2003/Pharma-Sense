@@ -3,6 +3,7 @@
 Run from this folder with: python app.py
 The React/Vite frontend remains a separate process.
 """
+from ipaddress import ip_address
 from pathlib import Path
 import os
 import sys
@@ -28,6 +29,7 @@ def create_app(test_config=None):
     if test_config:
         app.config.update(test_config)
 
+    app.config["TRUSTED_PROXIES"] = frozenset(ip_address(value) for value in app.config["TRUSTED_PROXIES"])
     app.teardown_appcontext(close_db_connection)
 
     for blueprint in ALL_BLUEPRINTS:
@@ -37,25 +39,29 @@ def create_app(test_config=None):
     def health():
         db_path = Path(app.config["DATABASE"])
         try:
-            connection = get_db_connection()
-            connection.execute("BEGIN IMMEDIATE")
-            try:
-                # Even a read-only database can accept BEGIN IMMEDIATE. Test the
-                # write path without committing a change to the verified version.
-                connection.execute(f"PRAGMA user_version = {VERSION}")
-            finally:
-                connection.rollback()
-        except (DatabaseUnavailable, sqlite3.Error):
+            validate_signing_config(app)
+            check_database_write()
+        except (DatabaseUnavailable, sqlite3.Error, ValueError) as error:
             return jsonify({
                 "success": False,
                 "data": {"databaseFilePresent": db_path.is_file(), "dataLayer": "unavailable"},
-                "error": {"code": "DATABASE_UNAVAILABLE", "message": DATABASE_SETUP_MESSAGE},
+                "error": {"code": "DATABASE_UNAVAILABLE", "message": str(error) if isinstance(error, ValueError) else DATABASE_SETUP_MESSAGE},
             }), 503
         return jsonify({
             "success": True,
             "data": {"service": "PharmaSense API", "status": "running",
                      "databaseFilePresent": True, "databaseFile": db_path.name, "dataLayer": "ready"},
         }), 200
+
+    @app.before_request
+    def require_runtime_configuration():
+        if request.endpoint != "health":
+            try:
+                validate_signing_config(app)
+            except ValueError as error:
+                return jsonify({"success": False, "error": {
+                    "code": "CONFIGURATION_REQUIRED", "message": str(error),
+                }}), 503
 
     @app.after_request
     def apply_cors(response):
@@ -84,9 +90,42 @@ def create_app(test_config=None):
     return app
 
 
+def validate_signing_config(application):
+    secret = application.secret_key
+    if not application.testing and (not isinstance(secret, str) or len(secret.strip()) < 32):
+        raise ValueError("Set a persistent, randomly generated PHARMASENSE_SECRET_KEY of at least 32 characters.")
+    if not 0 < application.config["AUTH_IDLE_SECONDS"] <= application.config["AUTH_TOKEN_MAX_AGE_SECONDS"]:
+        raise ValueError("Session idle timeout must be positive and no longer than the absolute timeout.")
+
+
+def check_database_write():
+    connection = get_db_connection()
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        # BEGIN IMMEDIATE can succeed on a read-only database.
+        connection.execute(f"PRAGMA user_version = {VERSION}")
+    finally:
+        connection.rollback()
+
+
+def create_serving_app():
+    application = create_app()
+    validate_signing_config(application)
+    try:
+        with application.app_context():
+            check_database_write()
+    except sqlite3.Error as error:
+        raise DatabaseUnavailable(DATABASE_SETUP_MESSAGE) from error
+    return application
+
+
 app = create_app()
 
 if __name__ == "__main__":
+    try:
+        app = create_serving_app()
+    except (ValueError, DatabaseUnavailable) as error:
+        sys.exit(str(error))
     port = int(os.getenv("PHARMASENSE_PORT", "7000"))
     debug = os.getenv("PHARMASENSE_DEBUG", "false").lower() == "true"
     app.run(host="127.0.0.1", port=port, debug=debug)

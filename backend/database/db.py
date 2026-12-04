@@ -3,15 +3,13 @@ from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
 from flask import current_app, g
-from .initialize import BUNDLED_CATALOGUE, initialize
 from .migrations import check_schema, open_existing
 
 
 DATABASE_SETUP_MESSAGE = (
-    "Check PHARMASENSE_DATABASE and read/write access. Run backend/manage.py migrate "
-    "for an existing store or initialize for a new store."
+    "Check the configured store path, identity and access. For an existing store, locate or restore "
+    "the correct database and run backend/manage.py migrate if needed. Initialize only a deliberate new store."
 )
-
 
 class DatabaseUnavailable(RuntimeError):
     """The configured file cannot serve the application schema."""
@@ -24,24 +22,26 @@ def get_db_connection() -> sqlite3.Connection:
         try:
             config = current_app.config
             path = Path(config["DATABASE"])
-            if config["AUTO_INITIALIZE_DATABASE"] and not path.exists():
-                try:
-                    initialize(path, BUNDLED_CATALOGUE)
-                except FileExistsError:
-                    # Another worker may have published the initialized store.
-                    pass
             connection = open_existing(path)
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("PRAGMA busy_timeout = 5000")
             check_schema(connection)
-            config["AUTO_INITIALIZE_DATABASE"] = False
+            expected = config["EXPECTED_STORE_ID"]
+            identity = store_identity(connection)
+            if not identity or (expected and expected != identity):
+                raise sqlite3.DatabaseError("Unexpected store identity.")
         except (OSError, sqlite3.Error) as error:
             if connection is not None:
                 connection.close()
             raise DatabaseUnavailable(DATABASE_SETUP_MESSAGE) from error
         g.pharmasense_db = connection
     return g.pharmasense_db
+
+
+def store_identity(connection):
+    row = connection.execute("SELECT identity FROM store_identity WHERE singleton = 1").fetchone()
+    return row[0] if row else None
 
 
 def close_db_connection(_error=None) -> None:

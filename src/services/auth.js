@@ -1,4 +1,4 @@
-import { ApiError, apiRequest, setAccessToken } from "./api";
+import { ApiError, accessToken, apiRequest, setAccessToken } from "./api";
 
 export function setupStatus(signal) {
   return apiRequest("/auth/setup", { signal, protectedRequest: false });
@@ -56,8 +56,15 @@ export function currentUser(signal) {
   return apiRequest("/auth/me", { signal });
 }
 
-export function logout() {
-  setAccessToken(null);
+export async function logout() {
+  const token = accessToken();
+  if (!token) return;
+  try {
+    await apiRequest("/auth/logout", { method: "POST" });
+  } catch (error) {
+    if (error.status !== 401) throw error;
+  }
+  if (accessToken() === token || !accessToken()) setAccessToken(null);
 }
 
 export function identity(user) {

@@ -133,7 +133,6 @@ export function Users() {
         <AccountDialog
           {...editor}
           options={request.data.permissionOptions}
-          defaults={request.data.defaultPermissions}
           close={() => setEditor(null)}
           onSaved={saved}
         />
@@ -159,7 +158,7 @@ const titles = {
   remove: "Deactivate account",
 };
 
-function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
+function AccountDialog({ mode, user, options, close, onSaved }) {
   const passwordId = useId();
   const passwordHintId = useId();
   const [form, setForm] = useState(() => ({
@@ -167,7 +166,7 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
     email: user?.email || "",
     phone: user?.phone || "",
     status: user?.status === "active" || !user ? "active" : "inactive",
-    permissions: user?.permissions || defaults,
+    permissions: user?.permissions || [],
     password: "",
   }));
   const [dirty, setDirty] = useState(false);
@@ -378,10 +377,37 @@ function AccountDialog({ mode, user, options, defaults, close, onSaved }) {
                         Staff permissions
                       </legend>
                       {creating && (
-                        <p className="text-xs text-slate-500">
-                          Default permissions are selected. Clear any
-                          permissions this staff member should lack.
-                        </p>
+                        <div className="space-y-2">
+                          <p className="text-xs text-slate-500">
+                            Choose the access this staff member needs.{" "}
+                            {form.permissions.length} selected.
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() =>
+                                update("permissions", ["sales.view", "sales.create"])
+                              }
+                            >
+                              Counter
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => update("permissions", ["inventory.view"])}
+                            >
+                              Stock viewer
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => update("permissions", [])}
+                            >
+                              Clear selection
+                            </button>
+                          </div>
+                        </div>
                       )}
                       {Object.entries(options).map(([permission, label]) => (
                         <label

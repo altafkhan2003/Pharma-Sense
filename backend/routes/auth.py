@@ -1,5 +1,5 @@
 """Registration, login, password recovery and current-user endpoints."""
-from datetime import datetime, timezone
+import time
 import hashlib
 import hmac
 from ipaddress import ip_address
@@ -11,6 +11,7 @@ from werkzeug.sansio.utils import host_is_trusted
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from functions import auth_functions
+from functions.auth_limits import admit_attempt
 from functions.errors import InvalidDataError
 import email_service
 from .verification import confirm_code, request_code, setup_complete
@@ -20,6 +21,14 @@ from .common import (
 )
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
+DUMMY_PASSWORD_HASH = generate_password_hash(secrets.token_hex(32))
+RECOVERY_MESSAGE = "If this email belongs to an active PharmaSense account, check its inbox for a password reset code."
+
+
+def throttled(message, retry_after):
+    response, status = failure("AUTH_RATE_LIMITED", message, 429)
+    response.headers["Retry-After"] = str(retry_after)
+    return response, status
 
 
 def local_setup_request():
@@ -30,6 +39,7 @@ def local_setup_request():
     origin = request.headers.get("Origin")
     return (
         local_client
+        and not any(request.headers.get(header) for header in ("Forwarded", "X-Forwarded-For", "X-Real-IP"))
         and host_is_trusted(request.host, ("localhost", "127.0.0.1", "[::1]"))
         and (origin is None or origin == request.host_url.rstrip("/")
              or origin in current_app.config["CORS_ORIGINS"])
@@ -91,18 +101,22 @@ def login():
     password = data.get("password")
     if not isinstance(password, str) or not password or len(password) > 256:
         raise InvalidDataError("Enter a password of up to 256 characters.")
+    allowed, retry = admit_attempt("login", account=email)
+    if not allowed:
+        return throttled("Too many sign-in attempts. Wait and try again.", retry)
     user = auth_functions.get_user_by_email(email)
-    if not user or user.get("status", "active").lower() != "active":
+    active = user and user["status"].lower() == "active"
+    valid = check_password_hash(user["password_hash"] if active else DUMMY_PASSWORD_HASH, password)
+    session_id = auth_functions.start_session(user) if active and valid else None
+    if not session_id:
         return failure("INVALID_CREDENTIALS", "Email or password is incorrect.", 401)
-    stored_hash = user.get("password_hash")
-    if not stored_hash or not check_password_hash(stored_hash, password):
-        return failure("INVALID_CREDENTIALS", "Email or password is incorrect.", 401)
-    auth_functions.set_last_login(int(user["id"]))
-    return success({
-        "user": auth_functions.public_user(user),
-        "accessToken": make_access_token(user["id"], user["session_version"]),
+    response, status = success({
+        "user": auth_functions.session_profile(user),
+        "accessToken": make_access_token(user["id"], user["session_version"], session_id),
         "tokenType": "Bearer",
     })
+    response.cache_control.no_store = True
+    return response, status
 
 
 @bp.post("/password-reset/request")
@@ -111,12 +125,15 @@ def request_password_reset():
     data = get_json_object()
     email = account_email(data)
 
-    # Always return the same response to avoid revealing which emails have accounts.
+    now = int(time.time())
+    allowed, _ = admit_attempt("recovery-send", "recovery-resend", account=email, now=now)
+    if not allowed:
+        return success({"message": RECOVERY_MESSAGE})
+    # Known and unknown addresses use the same response and budgets.
     user = auth_functions.get_user_by_email(email)
     if user and user.get("status", "active").lower() == "active":
         otp = f"{secrets.randbelow(1_000_000):06d}"
         otp_hash = _otp_digest(email, otp)
-        now = int(datetime.now(timezone.utc).timestamp())
         saved = auth_functions.store_password_reset_otp(
             email, otp_hash, now, now + 300, cooldown_seconds=60,
         )
@@ -125,11 +142,9 @@ def request_password_reset():
                 email_service.send_password_reset_otp(email, otp)
             except Exception:
                 auth_functions.delete_password_reset_otp(email, otp_hash)
-                current_app.logger.exception("Gmail OTP delivery failed")
+                current_app.logger.warning("Password recovery email delivery failed")
 
-    return success({
-        "message": "If this email belongs to an active PharmaSense account, check its inbox for a password reset code."
-    })
+    return success({"message": RECOVERY_MESSAGE})
 
 
 @bp.post("/password-reset/confirm")
@@ -144,24 +159,28 @@ def confirm_password_reset():
     if len(new_password) < 8:
         raise InvalidDataError("New password must contain at least 8 characters.")
 
-    result = auth_functions.complete_password_reset(
-        email,
-        _otp_digest(email, otp),
-        generate_password_hash(new_password),
-        int(datetime.now(timezone.utc).timestamp()),
-        max_attempts=5,
-    )
+    now = int(time.time())
+    allowed, retry = admit_attempt("recovery-confirm", account=email, now=now)
+    if not allowed:
+        return throttled("Too many recovery attempts. Wait and try again.", retry)
+    result = auth_functions.complete_password_reset(email, _otp_digest(email, otp), new_password, now)
     if result == "success":
         return success({"message": "Password updated. You can now sign in with your new password."})
-    if result == "expired":
-        return failure("OTP_EXPIRED", "That code has expired. Request a new code.", 400)
-    if result == "locked":
-        return failure("OTP_ATTEMPTS_EXCEEDED", "Too many incorrect codes. Request a new code.", 429)
-    return failure("INVALID_OTP", "The code is incorrect or no longer valid.", 400)
+    return failure("INVALID_OTP", "The code is incorrect or no longer valid. Request a new code if needed.", 400)
 
 
 @bp.get("/me")
 @api_endpoint
-@auth_required
+@auth_required(touch=False)
 def me():
-    return success(auth_functions.public_user(g.current_user))
+    response, status = success(auth_functions.session_profile(g.current_user))
+    response.cache_control.no_store = True
+    return response, status
+
+
+@bp.post("/logout")
+@api_endpoint
+@auth_required(touch=False)
+def logout():
+    auth_functions.end_session(g.session_id)
+    return success({"sessionEnded": True})

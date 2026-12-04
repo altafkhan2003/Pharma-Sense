@@ -20,10 +20,10 @@ const supplier = "Smoke Supplier";
 const serviceLogs = [];
 let browser;
 
-function manage(command) {
+function manage(command, ...args) {
   const result = spawnSync(
     python,
-    ["backend/manage.py", command, "--database", database],
+    ["backend/manage.py", command, "--database", database, ...args],
     {
       encoding: "utf8",
     },
@@ -123,10 +123,14 @@ try {
     "email_service.send_otp = lambda recipient, code, purpose: Path(sys.argv[1]).write_text(code, encoding='utf-8')",
     "app.run(host='127.0.0.1', port=int(os.environ['PHARMASENSE_PORT']))",
   ].join("\n");
+  manage(
+    "initialize",
+    "--catalogue",
+    "backend/database/pharmasense_updated.db",
+  );
   start(python, ["-c", testServer, outbox], {
     PHARMASENSE_DATABASE: database,
-    PHARMASENSE_AUTO_INITIALIZE_DATABASE: "true",
-    PHARMASENSE_SECRET_KEY: "smoke-only-signing-key",
+    PHARMASENSE_SECRET_KEY: "disposable-smoke-only-signing-key-32",
     PHARMASENSE_PORT: String(apiPort),
     PHARMASENSE_CORS_ORIGINS: web,
     PHARMASENSE_DEBUG: "false",
@@ -217,7 +221,7 @@ try {
   let dialog = owner.getByRole("dialog");
   const defaults = dialog.getByRole("checkbox");
   assert.equal(await defaults.count(), 10);
-  assert.equal(await dialog.locator("input:checked").count(), 10);
+  assert.equal(await dialog.locator("input:checked").count(), 0);
   assert.equal(await button(dialog, "Verify email").count(), 0);
   await dialog.getByLabel("Email address").fill("invalid");
   assert.equal(await button(dialog, "Verify email").count(), 0);
@@ -257,6 +261,9 @@ try {
   await dialog.getByLabel("Full name").fill("Smoke Staff");
   await dialog.getByLabel("Initial password", { exact: true }).fill(password);
   await dialog.getByLabel("Phone", { exact: true }).fill("5550123");
+  await button(dialog, "Counter").click();
+  await dialog.getByLabel("View inventory and expiry").check();
+  assert.equal(await dialog.locator("input:checked").count(), 3);
   await button(dialog, "Create staff").click();
   await owner.getByText("Smoke Staff can now sign in.").waitFor();
   await owner
@@ -509,7 +516,27 @@ try {
     .fill("75");
   for (let i = 0; i < 4; i++)
     await button(dialog, `Increase ${medicine} quantity`).click();
+  const orderKeys = [];
+  const orderRoute = "**/api/orders";
+  await owner.route(orderRoute, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    orderKeys.push(route.request().headers()["idempotency-key"]);
+    if (orderKeys.length > 1) return route.continue();
+    const committed = await route.fetch();
+    assert.equal(committed.status(), 201);
+    await route.abort("failed");
+  });
   await button(dialog, "Create order").click();
+  await owner.getByText(/ORDER_OUTCOME_UNCERTAIN/).waitFor();
+  await owner.goto(`${web}/orders`);
+  await button(owner, "Retry saved order").click();
+  await owner
+    .getByRole("dialog", { name: "Confirm pending purchase order" })
+    .waitFor({ state: "detached" });
+  assert.equal(orderKeys.length, 2);
+  assert.equal(orderKeys[0], orderKeys[1]);
+  assert.equal((await get("/orders")).total, 1);
+  await owner.unroute(orderRoute);
   const orderLink = link(owner, /^PO-/);
   await orderLink.waitFor();
   const orderNumber = await orderLink.textContent();
@@ -537,7 +564,7 @@ try {
     await receipt.getByLabel("Packs received").fill(String(packs));
     await receipt.getByLabel("Batch number").fill("SMOKE-BATCH");
     await receipt.getByLabel("Expiry date").fill(dateAfter(15));
-    await receipt.getByLabel("Cost per pack (₹)", { exact: true }).fill("75");
+    await receipt.getByLabel("Cost per pack (₹)", { exact: true }).fill("78");
     await receipt.getByLabel("MRP per pack (₹)", { exact: true }).fill("120");
     await button(receipt, "Record receipt").click();
     return receipt;
@@ -570,6 +597,17 @@ try {
   });
   await globalSearch.fill("SMOKE-MED");
   await owner.getByRole("option", { name: new RegExp(medicine) }).click();
+  await button(owner, "Approve lot price for batch SMOKE-BATCH").click();
+  dialog = owner.getByRole("dialog", { name: "Approve lot price" });
+  await dialog.getByLabel("Printed pack MRP").fill("120");
+  await dialog.getByLabel("Verified units per pack").fill("10");
+  await dialog.getByLabel("Verified pack unit").fill("strip");
+  await dialog.getByLabel("Verified base unit").fill("tablet");
+  await dialog
+    .getByLabel("Label and price-list reference")
+    .fill("Verified synthetic label");
+  await button(dialog, "Approve lot price").click();
+  await owner.getByText("Lot price approval recorded.").waitFor();
   await button(owner, "Adjust stock for batch SMOKE-BATCH").click();
   dialog = owner.getByRole("dialog", { name: "Adjust batch stock" });
   await dialog.getByLabel(/Quantity change/).fill("-1");
@@ -633,6 +671,7 @@ try {
   await button(owner, new RegExp(medicine)).click();
   await button(owner, `Increase ${medicine} quantity`).click();
   await owner.getByLabel("Payment method", { exact: true }).selectOption("UPI");
+  await button(owner, "Review Prices").click();
   await button(owner, "Complete Sale").click();
   const savedInvoice = owner.getByRole("status").filter({ hasText: /INV-/ });
   await savedInvoice.getByText(/Total ₹224\.00/).waitFor();
@@ -803,6 +842,7 @@ try {
       await owner.getByLabel(`Sale unit for ${medicine}`).selectOption("loose");
       await button(owner, `Increase ${medicine} quantity`).click();
     }
+    await button(owner, "Review Prices").click();
     await button(owner, "Complete Sale").click();
     const saved = owner.getByRole("status").filter({ hasText: /INV-/ });
     await saved.getByRole("link").click();
@@ -833,6 +873,15 @@ try {
     "Order Management",
   ).click();
   await link(owner, orderNumber).click();
+  await button(owner, "Approve payable").click();
+  dialog = owner.getByRole("dialog", { name: "Approve payable" });
+  await dialog
+    .getByLabel("Source reference")
+    .fill("Synthetic receipts confirmed");
+  await button(dialog, "Approve payable").click();
+  await owner.getByText("Payable approval recorded.").waitFor();
+  assert.equal((await get(`/orders/${orderId}`)).payableAmount, 390);
+  assert.equal((await get(`/orders/${orderId}`)).totalAmount, 375);
   await button(owner, "Record supplier payment").click();
   dialog = owner.getByRole("dialog", { name: "Record supplier payment" });
   await dialog
@@ -860,11 +909,11 @@ try {
     (label) =>
       [...document.querySelectorAll("input")].some(
         (input) =>
-          input.getAttribute("aria-label") === label && input.value === "75",
+          input.getAttribute("aria-label") === label && input.value === "78",
       ),
     `Purchase cost per pack for ${medicine}`,
   );
-  assert.equal(await suggested.inputValue(), "75");
+  assert.equal(await suggested.inputValue(), "78");
   await heading(dialog, "New purchase order").waitFor();
   await button(dialog, "Close").click();
   const confirmation = owner.getByRole("alertdialog");
@@ -896,23 +945,40 @@ try {
     owner.getByRole("dialog", { name: "Edit catalogue entry" }),
     "Cancel",
   ).click();
-  const removeMedicine = button(owner, `Delete ${medicine}`);
+  const removeMedicine = button(owner, `Archive ${medicine}`);
   await removeMedicine.click();
   const deletePrompt = owner.getByRole("alertdialog", {
-    name: "Delete medicine?",
+    name: "Archive medicine?",
   });
   await deletePrompt.waitFor();
   const anchorBounds = await removeMedicine.boundingBox();
   const promptBounds = await deletePrompt.boundingBox();
   assert.ok(promptBounds.y + promptBounds.height <= anchorBounds.y);
+  await deletePrompt.getByText(/6 base units/).waitFor();
+  assert.ok(await button(deletePrompt, "Archive").isDisabled());
   await button(deletePrompt, "Cancel").click();
-  await link(owner, medicine).waitFor();
+  await link(owner, medicine).click();
+  await button(owner, "Adjust stock for batch SMOKE-BATCH").click();
+  dialog = owner.getByRole("dialog", { name: "Adjust batch stock" });
+  await dialog.getByLabel("Adjust by").selectOption("loose");
+  await dialog.getByLabel(/Quantity change/).fill("-6");
+  await dialog
+    .getByLabel("Reason")
+    .fill("Clear synthetic stock before archive");
+  await button(dialog, "Save adjustment").click();
+  await dialog.waitFor({ state: "detached" });
+  await button(owner, "Back to stock").click();
+  await owner.getByRole("textbox", { name: "Search medicines" }).fill(medicine);
   await removeMedicine.click();
-  await button(deletePrompt, "Delete").click();
+  await button(deletePrompt, "Archive").click();
   await owner
     .getByText("Medicine removed from active stock.", { exact: true })
     .waitFor();
   assert.equal((await get("/medicines?q=SMOKE-MED")).total, 0);
+  assert.equal(
+    (await get("/medicines?q=SMOKE-MED&status=archived")).items[0].id,
+    medicineId,
+  );
 
   await owner.emulateMedia({ reducedMotion: "reduce" });
   await owner.setViewportSize({ width: 390, height: 844 });
@@ -930,6 +996,7 @@ try {
   await button(owner, "Logout").click();
   await button(owner.getByRole("dialog"), "Log out").click();
   await button(owner, "Login to Dashboard").waitFor();
+  await get("/auth/me", ownerToken, 401);
   await owner.goBack();
   await button(owner, "Login to Dashboard").waitFor();
   assert.equal(new URL(owner.url()).pathname, "/login");

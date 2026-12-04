@@ -14,15 +14,17 @@ from app import create_app
 from functions.auth_functions import create_user
 from functions.errors import ConflictError, InvalidDataError
 from functions.inventory_functions import insert_batch, pack_size
+from functions.permissions import PERMISSIONS
 from database.db import DatabaseUnavailable, transaction
 from database.demo_import import import_extended_demo
 from database.initialize import SCHEMA, initialize
 from database.main_inventory_import import import_main_inventory
 from database.migrations import migrate
+from database.store_operations import migration_preflight, transfer_store
 
 
 def seed_demo_stock(database, seed):
-    application = create_app({"DATABASE": str(database), "AUTO_INITIALIZE_DATABASE": False})
+    application = create_app({"DATABASE": str(database)})
     random = Random(seed)
     today = date.today()
     opened_on = today - timedelta(days=120)
@@ -54,7 +56,7 @@ def seed_demo_stock(database, seed):
 
 
 def seed_demo_users(database):
-    application = create_app({"DATABASE": str(database), "AUTO_INITIALIZE_DATABASE": False})
+    application = create_app({"DATABASE": str(database)})
     with application.app_context():
         with transaction() as connection:
             count = 0
@@ -63,7 +65,7 @@ def seed_demo_users(database):
                 if connection.execute("SELECT 1 FROM users WHERE lower(email) = ?", (email,)).fetchone():
                     continue
                 connection.execute("""
-                    INSERT INTO users (full_name, email, password_hash, role) VALUES (?, ?, ?, 'staff')
+                    INSERT INTO users (full_name, email, password_hash, role, permissions_json) VALUES (?, ?, ?, 'staff', '[]')
                 """, (name, email, generate_password_hash("123456")))
                 count += 1
     return count
@@ -88,12 +90,33 @@ def main():
     account.add_argument("--email", required=True)
     account.add_argument("--phone")
     account.add_argument("--role", choices=("owner", "staff"), default="staff")
+    account.add_argument("--grant", action="append", choices=PERMISSIONS, default=None,
+                         help="Repeat to grant staff capabilities.")
+    account.add_argument("--no-grants", action="store_true", help="Explicitly create staff without capabilities.")
+    for command, path_option in (("backup", "--backup"), ("restore", "--database")):
+        transfer = sub.add_parser(command)
+        transfer.add_argument("--source", type=Path, required=True)
+        transfer.add_argument(path_option, type=Path, required=True, dest="destination")
+        if command == "restore":
+            transfer.add_argument("--sha256", required=True)
+            transfer.add_argument("--store-id")
     demo_stock = sub.add_parser("seed-demo-stock", help="Add synthetic opening stock to a fresh demo store.")
     demo_stock.add_argument("--database", type=Path, required=True)
     demo_stock.add_argument("--seed", type=int, default=42)
-    for command in ("migrate", "seed-demo-users"):
+    for command in ("migrate", "seed-demo-users", "preflight"):
         sub.add_parser(command).add_argument("--database", type=Path, required=True)
     args = parser.parse_args()
+    if args.action in ("backup", "restore", "preflight"):
+        try:
+            if args.action == "preflight":
+                report = migration_preflight(args.database)
+            else:
+                report = transfer_store(args.source, args.destination, checksum=getattr(args, "sha256", None),
+                                        expected_id=getattr(args, "store_id", None))
+        except (OSError, ValueError, sqlite3.Error) as error:
+            parser.error(str(error))
+        print(json.dumps(report, indent=2))
+        return
     if args.action == "initialize":
         try:
             initialize(args.database.resolve(), args.catalogue.resolve() if args.catalogue else None)
@@ -116,7 +139,7 @@ def main():
         print(json.dumps(report, indent=2))
         return
     if not args.database.is_file():
-        parser.error("Initialize the database first.")
+        parser.error("Store database is missing. Locate or restore the existing store, or explicitly initialize a new one.")
     if args.action == "migrate":
         try:
             migrate(args.database)
@@ -145,16 +168,21 @@ def main():
     phone = args.phone.strip() if args.phone else None
     if args.role == "staff" and (not phone or len(phone) > 30):
         parser.error("Provide a staff phone number of 1–30 characters using --phone.")
+    if args.role == "staff" and bool(args.grant) == args.no_grants:
+        parser.error("Provide one or more --grant options or explicitly choose --no-grants.")
+    if args.role == "owner" and (args.grant or args.no_grants):
+        parser.error("Owner access is built in. Staff grant options apply to staff only.")
+    grants = list(dict.fromkeys(args.grant or [])) if args.role == "staff" else None
     minimum = 8 if args.role == "owner" else 6
     password = getpass.getpass("Password: ")
     if not minimum <= len(password) <= 256:
         parser.error(f"Use a password of {minimum}–256 characters.")
     if password != getpass.getpass("Confirm password: "):
         parser.error("Passwords do not match.")
-    application = create_app({"DATABASE": str(args.database), "AUTO_INITIALIZE_DATABASE": False})
+    application = create_app({"DATABASE": str(args.database)})
     with application.app_context():
         try:
-            user = create_user(args.name.strip(), args.email, generate_password_hash(password), phone, args.role)
+            user = create_user(args.name.strip(), args.email, generate_password_hash(password), phone, args.role, grants)
         except (ConflictError, DatabaseUnavailable, sqlite3.Error) as error:
             parser.error(str(error))
     print(f"Provisioned {user['email']} as {user['role']}.")

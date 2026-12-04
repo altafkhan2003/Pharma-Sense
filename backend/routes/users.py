@@ -15,7 +15,9 @@ bp = Blueprint("users", __name__, url_prefix="/api/users")
 
 
 def permissions(data):
-    value = data.get("permissions")
+    if "permissions" not in data:
+        raise InvalidDataError("Provide an explicit permission list. Use an empty list for no grants.")
+    value = data["permissions"]
     if not isinstance(value, list) or any(not isinstance(key, str) or key not in PERMISSIONS for key in value):
         raise InvalidDataError("Choose valid account permissions.")
     return [key for key in PERMISSIONS if key in value]
@@ -26,7 +28,7 @@ def permissions(data):
 @owner_required
 def list_users():
     result = auth_functions.list_users(query_text(), *pagination_args())
-    return success({**result, "permissionOptions": PERMISSIONS, "defaultPermissions": list(PERMISSIONS)})
+    return success({**result, "permissionOptions": PERMISSIONS, "defaultPermissions": []})
 
 
 @bp.post("")
@@ -36,11 +38,12 @@ def create_user():
     data = get_json_object()
     if data.get("role", "staff") != "staff":
         raise InvalidDataError("Only staff accounts can be added here.")
+    grants = permissions(data)
     details = {
         "full_name": required_string(data, "fullName", "Name", 120),
         "email": account_email(data), "password_hash": password_hash(data),
         "phone": required_string(data, "phone", "Phone", 30),
-        "permissions": permissions(data) if "permissions" in data else list(PERMISSIONS),
+        "permissions": grants,
     }
     if "verifiedChallengeId" in data:
         challenge = required_string(data, "verifiedChallengeId", "Email verification", 64)

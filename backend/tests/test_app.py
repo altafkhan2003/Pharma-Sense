@@ -9,6 +9,7 @@ from threading import Barrier
 import unittest
 from unittest.mock import patch
 from app import create_app
+from database.initialize import BUNDLED_CATALOGUE
 from manage import initialize
 
 
@@ -19,7 +20,6 @@ class PharmaSenseRouteShellTests(unittest.TestCase):
             "TESTING": True,
             "SECRET_KEY": "test-only-secret",
             "DATABASE": str(Path(self.tmp.name) / "store.sqlite3"),
-            "AUTO_INITIALIZE_DATABASE": False,
             "CORS_ORIGINS": ["http://localhost:5173"],
         })
         self.client = self.app.test_client()
@@ -54,9 +54,11 @@ class PharmaSenseRouteShellTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), original)
 
     def test_fresh_store_imports_catalogue_and_accepts_exactly_one_owner(self):
-        self.app.config["AUTO_INITIALIZE_DATABASE"] = True
         path = Path(self.app.config["DATABASE"])
+        self.app.config["AUTO_INITIALIZE_DATABASE"] = True
+        self.assertEqual(self.client.get("/api/auth/setup").status_code, 503)
         self.assertFalse(path.exists())
+        initialize(path, BUNDLED_CATALOGUE)
         status = self.client.get("/api/auth/setup")
         self.assertTrue(status.get_json()["data"]["setupRequired"])
         self.assertIn("no-store", status.headers["Cache-Control"])
@@ -80,7 +82,7 @@ class PharmaSenseRouteShellTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/auth/setup/confirm", json=confirmation).status_code, 409)
         self.assertFalse(self.client.get("/api/auth/setup").get_json()["data"]["setupRequired"])
 
-        reopened = create_app({**self.app.config, "AUTO_INITIALIZE_DATABASE": True}).test_client()
+        reopened = create_app(self.app.config).test_client()
         second = reopened.post("/api/auth/setup", json={**owner, "email": "second@example.test"})
         self.assertEqual(second.status_code, 409)
         self.assertEqual(second.get_json()["error"]["code"], "SETUP_COMPLETE")
@@ -92,7 +94,7 @@ class PharmaSenseRouteShellTests(unittest.TestCase):
             self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_concurrent_first_run_requests_create_one_owner(self):
-        self.app.config["AUTO_INITIALIZE_DATABASE"] = True
+        initialize(Path(self.app.config["DATABASE"]), None)
         barrier = Barrier(2)
         confirmations = []
         for number in (1, 2):
@@ -113,7 +115,7 @@ class PharmaSenseRouteShellTests(unittest.TestCase):
             self.assertEqual(sorted(executor.map(submit, confirmations)), [201, 409])
 
     def test_verification_delivery_failure_cooldown_expiry_and_attempt_limit(self):
-        self.app.config["AUTO_INITIALIZE_DATABASE"] = True
+        initialize(Path(self.app.config["DATABASE"]), None)
         owner = {"fullName": "Owner", "email": "owner@example.test", "password": "setup-only-password"}
         with patch("routes.verification.time.time", return_value=1000):
             with patch("email_service.send_otp", side_effect=RuntimeError("SMTP unavailable")):

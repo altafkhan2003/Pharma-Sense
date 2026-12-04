@@ -1,7 +1,6 @@
 """Runtime configuration for the PharmaSense API."""
 from pathlib import Path
 import os
-import secrets
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -18,13 +17,12 @@ def default_database():
 
 
 class Config:
-    SECRET_KEY = os.getenv("PHARMASENSE_SECRET_KEY") or secrets.token_hex(32)
-    DATABASE = os.getenv(
-        "PHARMASENSE_DATABASE",
-        str(default_database()),
-    )
-    AUTO_INITIALIZE_DATABASE = os.getenv("PHARMASENSE_AUTO_INITIALIZE_DATABASE", "true").lower() == "true"
+    SECRET_KEY = os.getenv("PHARMASENSE_SECRET_KEY")
+    DATABASE = os.getenv("PHARMASENSE_DATABASE") or str(default_database())
+    EXPECTED_STORE_ID = os.getenv("PHARMASENSE_STORE_ID", "").strip()
+    TRUSTED_PROXIES = tuple(filter(None, (value.strip() for value in os.getenv("PHARMASENSE_TRUSTED_PROXIES", "").split(","))))
     AUTH_TOKEN_MAX_AGE_SECONDS = int(os.getenv("PHARMASENSE_TOKEN_TTL", "43200"))
+    AUTH_IDLE_SECONDS = int(os.getenv("PHARMASENSE_IDLE_TTL", "1800"))
     CORS_ORIGINS = [
         value.strip()
         for value in os.getenv(
@@ -37,4 +35,5 @@ class Config:
     GMAIL_USERNAME = os.getenv("PHARMASENSE_GMAIL_USERNAME", "").strip()
     GMAIL_APP_PASSWORD = os.getenv("PHARMASENSE_GMAIL_APP_PASSWORD", "").replace(" ", "")
     GMAIL_SENDER_NAME = os.getenv("PHARMASENSE_GMAIL_SENDER_NAME", "PharmaSense")
+    MAX_CONTENT_LENGTH = 512 * 1024
     JSON_SORT_KEYS = False

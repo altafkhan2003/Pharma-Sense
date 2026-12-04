@@ -10,7 +10,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { accessToken, apiRequest, setAccessToken } from "../services/api";
-import { currentUser, login } from "../services/auth";
+import { currentUser, login, logout } from "../services/auth";
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status });
@@ -53,6 +53,27 @@ describe("Flask authentication", () => {
       '{"fullName":"Legacy User"}',
     );
     expect(accessToken()).toBe("server-token");
+  });
+
+  it("retries server logout when delivery fails before clearing the browser token", async () => {
+    setAccessToken("server-token");
+    const fetch = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("connection lost"))
+      .mockResolvedValueOnce(
+        failure("SESSION_REVOKED", "Please sign in.", 401),
+      );
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(logout()).rejects.toMatchObject({ code: "NETWORK_ERROR" });
+    expect(accessToken()).toBe("server-token");
+    await expect(logout()).resolves.toBeUndefined();
+    expect(accessToken()).toBeNull();
+    for (const [url, request] of fetch.mock.calls) {
+      expect(url).toMatch(/\/api\/auth\/logout$/);
+      expect(request.method).toBe("POST");
+      expect(request.headers.Authorization).toBe("Bearer server-token");
+    }
   });
 
   it("clears rejected credentials and retains a token on DATA_LAYER_PENDING", async () => {
