@@ -38,7 +38,7 @@ def load_catalogue(conn, source):
         conn.execute("""
             INSERT INTO medicines (sku, name, brand, category, dosage_form, package_quantity, package_unit,
                 base_unit, unit, hsn_code, gst_rate, selling_price, minimum_stock, description, is_active,
-                loose_sale_allowed, unit_selling_price, catalogue_only)
+                loose_sale_allowed, unit_selling_price, catalogue_only, created_at)
             SELECT m.sku, m.name, m.brand, m.category, m.dosage_form,
                 CASE WHEN r.package_unit = 'bottle' THEN 1 ELSE m.package_quantity END,
                 r.package_unit, CASE WHEN r.package_unit = 'bottle' THEN 'bottle' ELSE r.base_unit END,
@@ -48,7 +48,7 @@ def load_catalogue(conn, source):
                      TRIM(COALESCE(m.description || ' ', '') || m.package_quantity || ' ' || r.base_unit || ' per bottle')
                      ELSE m.description END,
                 m.is_active, COALESCE(r.loose_sale_allowed = 'TRUE' AND r.unit_selling_price IS NOT NULL, 0),
-                r.unit_selling_price, m.selling_price IS NULL
+                r.unit_selling_price, m.selling_price IS NULL, utc_now()
             FROM legacy.medicines m LEFT JOIN legacy.manufacturer_reference r ON r.sku = m.sku
         """)
         report["medicines"], report["missingGst"], report["unpricedMedicines"] = conn.execute("""
@@ -95,7 +95,7 @@ def configure_demo_fixture(conn):
     if fixture is None:
         raise ValueError("The extended demo source is missing its 10-tablet fixture.")
     supplier = conn.execute("""
-        INSERT INTO suppliers (supplier_code, name) VALUES ('DEMO-SUPPLIER', 'Demo Supplier (Fictional)')
+        INSERT INTO suppliers (supplier_code, name, created_at) VALUES ('DEMO-SUPPLIER', 'Demo Supplier (Fictional)', utc_now())
     """).lastrowid
     conn.execute("""
         UPDATE medicines SET gst_rate = 0, selling_price = 100, unit_selling_price = 10 WHERE id = ?

@@ -26,7 +26,7 @@ def initialize(destination, source):
                 conn.execute("""
                     INSERT INTO medicines (id, sku, name, brand, category, dosage_form, package_quantity,
                         package_unit, base_unit, unit, selling_price, minimum_stock, description,
-                        hsn_code, is_active)
+                        hsn_code, is_active, created_at)
                     SELECT id, sku, name, brand, category, dosage_form,
                         CASE WHEN package_unit = 'bottle' THEN 1 ELSE package_quantity END,
                         package_unit,
@@ -37,7 +37,7 @@ def initialize(destination, source):
                                  AND base_unit IS NOT NULL AND lower(base_unit) <> 'bottle'
                             THEN trim(COALESCE(description || ' ', '') || package_quantity || ' ' || base_unit || ' per bottle')
                             ELSE description END,
-                        hsn_code, is_active
+                        hsn_code, is_active, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                     FROM catalogue.medicines
                     WHERE NULLIF(trim(package_unit), '') IS NOT NULL
                 """)

@@ -245,10 +245,14 @@ def _receive_purchase_order(conn, order_id, payload, user_id):
     pending = conn.execute("""
         SELECT 1 FROM purchase_order_items WHERE purchase_order_id = ? AND quantity_received < quantity_ordered LIMIT 1
     """, (order_id,)).fetchone()
+    status = "partially_received" if pending else "received"
     conn.execute("""
         UPDATE purchase_orders SET status = ?, received_at = CASE WHEN ? THEN utc_now() ELSE received_at END,
             supplier_invoice_number = COALESCE(?, supplier_invoice_number), updated_at = utc_now() WHERE id = ?
-    """, ("partially_received" if pending else "received", not pending, payload["supplierInvoiceNumber"], order_id))
+    """, (status, not pending, payload["supplierInvoiceNumber"], order_id))
+    if order["status"] != status:
+        record_event(conn, user_id, "order.received", "purchase_order", order_id,
+                     before={"status": order["status"]}, after={"status": status, "receiptId": receipt_id})
     return get_purchase_order(order_id)
 
 

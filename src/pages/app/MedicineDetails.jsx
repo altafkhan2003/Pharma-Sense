@@ -28,6 +28,7 @@ import { apiRequest } from "../../services/api";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 import {
   displayDate,
+  displayEventTimestamp,
   medicineView,
   recordPath,
   statusLabel,
@@ -330,7 +331,7 @@ export function MedicineDetails() {
                       {movement.performedBy || "—"}
                     </td>
                     <td className="table-cell whitespace-nowrap">
-                      {movement.createdAt}
+                      {displayEventTimestamp(movement.createdAt)}
                     </td>
                     <td className="table-cell">
                       {movement.referenceNumber ||

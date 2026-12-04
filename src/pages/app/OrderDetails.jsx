@@ -26,6 +26,7 @@ import { apiRequest } from "../../services/api";
 import { can } from "../../services/permissions";
 import {
   displayDate,
+  displayEventTimestamp,
   recordPath,
   statusLabel,
 } from "../../services/records";
@@ -308,7 +309,7 @@ export function OrderDetails() {
                       ["Short-close reason", order.shortClosure.reason],
                       [
                         "Closed by",
-                        `${order.shortClosure.closedByName} · ${order.shortClosure.closedAt}`,
+                        `${order.shortClosure.closedByName} · ${displayEventTimestamp(order.shortClosure.closedAt)}`,
                       ],
                     ]
                   : []),
@@ -386,7 +387,8 @@ export function OrderDetails() {
               <article key={receipt.id} className="mt-4 rounded-lg border p-4">
                 <h3 className="text-sm font-semibold">Receipt #{receipt.id}</h3>
                 <p className="text-sm text-slate-500">
-                  {receipt.createdAt} · {receipt.performedBy || "—"}
+                  {displayEventTimestamp(receipt.createdAt)} ·{" "}
+                  {receipt.performedBy || "—"}
                 </p>
                 {receipt.supplierInvoiceNumber && (
                   <p className="mt-1 text-sm">
@@ -419,9 +421,10 @@ export function OrderDetails() {
                 <ul className="mt-2 space-y-1 text-sm">
                   {order.legacyReceiptMovements.map((movement) => (
                     <li key={movement.id}>
-                      {movement.createdAt} · {movement.performedBy || "—"} ·{" "}
-                      {movement.medicineName} · Batch {movement.batchNumber} ·{" "}
-                      {movement.quantityChange} {movement.unit}
+                      {displayEventTimestamp(movement.createdAt)} ·{" "}
+                      {movement.performedBy || "—"} · {movement.medicineName} ·
+                      Batch {movement.batchNumber} · {movement.quantityChange}{" "}
+                      {movement.unit}
                     </li>
                   ))}
                 </ul>

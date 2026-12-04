@@ -64,7 +64,7 @@ def approve_invoice_profile(payload, user_id):
         """, (payload["documentType"], payload["sellerName"], payload["address"], payload["gstin"],
               payload["licenseNumber"], payload["phone"], payload["stateName"], payload["localTaxLabel"],
               payload["sourceReference"], user_id))
-        record_event(conn, user_id, "settings.invoice_profile_approved", "store_settings", 1,
+        record_event(conn, user_id, "settings.invoice_profile_approved", "invoice_profile", result.lastrowid,
                      before={"profileId": current["id"], "documentType": current["documentType"]} if current else None,
                      after={"profileId": result.lastrowid, "documentType": payload["documentType"]})
         return invoice_profile(conn, result.lastrowid)

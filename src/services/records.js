@@ -9,10 +9,19 @@ export function displayDate(
   options = { day: "numeric", month: "short", year: "numeric" },
 ) {
   if (!value) return "—";
-  const date = new Date(`${value.slice(0, 10)}T00:00:00`);
+  const date = new Date(`${value.slice(0, 10)}T00:00:00Z`);
   return Number.isNaN(date.getTime())
     ? value
-    : new Intl.DateTimeFormat("en-IN", options).format(date);
+    : new Intl.DateTimeFormat("en-IN", { ...options, timeZone: "UTC" }).format(
+        date,
+      );
+}
+
+export function displayEventTimestamp(value) {
+  if (!value) return "—";
+  return value.endsWith("Z")
+    ? `${value.slice(0, 19).replace("T", " ")} UTC`
+    : value;
 }
 
 export function statusKey(status) {

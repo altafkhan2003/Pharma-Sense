@@ -1,5 +1,5 @@
 """Dashboard and report endpoints."""
-from flask import Blueprint, g
+from flask import Blueprint, current_app, g
 
 from database.business_time import utc_timestamp
 from database.db import read_snapshot
@@ -24,7 +24,7 @@ REPORTS = {
 @api_endpoint
 @auth_required
 def business_calendar():
-    response, status = success({"businessDate": day()})
+    response, status = success({"businessDate": day(), "timeZone": current_app.config["BUSINESS_TIMEZONE"]})
     response.headers["Cache-Control"] = "private, no-store"
     return response, status
 
@@ -44,10 +44,20 @@ def dashboard_summary():
 
 
 @bp.get("/reports/<report_type>")
-@bp.get("/reports/<report_type>/snapshot", defaults={"snapshot": True})
 @api_endpoint
 @require_permissions("reports.view")
-def report(report_type, snapshot=False):
+def report(report_type):
+    return read_report(report_type)
+
+
+@bp.get("/reports/<report_type>/snapshot")
+@api_endpoint
+@require_permissions("reports.view")
+def report_snapshot(report_type):
+    return read_report(report_type, snapshot=True)
+
+
+def read_report(report_type, *, snapshot=False):
     if report_type not in REPORTS:
         return failure("VALIDATION_ERROR", "Choose an inventory, expiry, sales, credit or orders report.", 422)
     permission, filters = REPORTS[report_type]
@@ -56,13 +66,17 @@ def report(report_type, snapshot=False):
     values, detail = filters(), query_bool("detail", False)
     if not snapshot:
         return success(report_functions.get_report(report_type, values, *pagination_args(), detail=detail))
-    with read_snapshot():
+    with read_snapshot() as connection:
+        # SQLite establishes a deferred transaction's snapshot on the first read.
+        connection.execute("SELECT identity FROM store_identity WHERE singleton = 1").fetchone()
         snapshot_at = utc_timestamp()
         result = report_functions.get_report(report_type, values, 1, MAX_EXPORT_ROWS, detail=detail)
     if result["total"] > MAX_EXPORT_ROWS:
         return export_limit()
-    response, status = success({"items": result["items"], "total": result["total"],
-                        "snapshotAt": snapshot_at, "businessDate": day()})
+    response, status = success({
+        "items": result["items"], "total": result["total"],
+        "snapshotAt": snapshot_at, "businessDate": day(),
+    })
     response.headers["Cache-Control"] = "private, no-store"
     if response.calculate_content_length() > MAX_EXPORT_BYTES:
         return export_limit()

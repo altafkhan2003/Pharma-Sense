@@ -16,6 +16,7 @@ const actions = {
   "lot.price_approved": "Lot price approved",
   "supplier.created": "Supplier added",
   "supplier.updated": "Supplier updated",
+  "order.received": "Purchase order receipt status changed",
   "order.transitioned": "Purchase order status changed",
   "order.short_closed": "Purchase order short closed",
   "order.payable_approved": "Payable approved",
@@ -43,7 +44,19 @@ export function AdminAudit() {
   const audit = useApiPage("/settings/admin-audit", {}, 10);
   return (
     <section className="card p-4 sm:p-5 lg:col-span-2">
-      <SectionHeading icon={History} title="Administrative history" />
+      <SectionHeading
+        icon={History}
+        title="Administrative history"
+        action={
+          <button
+            className="btn-secondary"
+            type="button"
+            onClick={audit.refresh}
+          >
+            Reload administrative history
+          </button>
+        }
+      />
       <ApiFeedback request={audit} />
       {!audit.loading && !audit.error && !audit.total && (
         <p className="mt-3 text-sm text-slate-500">

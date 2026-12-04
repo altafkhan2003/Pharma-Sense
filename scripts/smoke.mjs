@@ -134,27 +134,45 @@ try {
     PHARMASENSE_PORT: String(apiPort),
     PHARMASENSE_CORS_ORIGINS: web,
     PHARMASENSE_DEBUG: "false",
+    PHARMASENSE_BUSINESS_TIMEZONE: "Asia/Kolkata",
   });
+  const vite = "node_modules/vite/bin/vite.js";
+  const viteEnv = { VITE_API_BASE_URL: `http://127.0.0.1:${apiPort}` };
+  const production = process.env.PHARMASENSE_SMOKE_PRODUCTION === "1";
+  const buildPath = join(temporary, "dist");
+  if (production) {
+    const build = spawnSync(
+      process.execPath,
+      [vite, "build", "--outDir", buildPath],
+      {
+        env: { ...process.env, ...viteEnv },
+        encoding: "utf8",
+      },
+    );
+    assert.equal(build.status, 0, build.stderr || build.stdout);
+  }
   start(
     process.execPath,
     [
-      "node_modules/vite/bin/vite.js",
+      vite,
+      ...(production ? ["preview", "--outDir", buildPath] : []),
       "--host",
       "127.0.0.1",
       "--port",
       String(webPort),
       "--strictPort",
     ],
-    {
-      VITE_API_BASE_URL: `http://127.0.0.1:${apiPort}`,
-    },
+    viteEnv,
   );
   await Promise.all([ready(`${api}/health`), ready(web)]);
 
   browser = await chromium.launch({
     executablePath: process.env.PHARMASENSE_CHROMIUM_EXECUTABLE,
   });
-  const owner = await browser.newPage({ acceptDownloads: true });
+  const owner = await browser.newPage({
+    acceptDownloads: true,
+    timezoneId: "Pacific/Honolulu",
+  });
   const staff = await browser.newPage();
   const clientErrors = [];
   for (const page of [owner, staff]) {
@@ -904,7 +922,17 @@ try {
 
   await link(owner, "Reports").click();
   await owner.getByText("1312 records", { exact: true }).waitFor();
+  const snapshots = [];
+  const trackSnapshot = (request) => {
+    if (new URL(request.url()).pathname === "/api/reports/inventory/snapshot") {
+      snapshots.push(request.url());
+    }
+  };
+  owner.on("request", trackSnapshot);
   const catalogue = await csv(owner, "Export CSV");
+  owner.off("request", trackSnapshot);
+  assert.equal(snapshots.length, 1);
+  assert.equal(new URL(snapshots[0]).searchParams.has("page"), false);
   assert.equal(catalogue.trimEnd().split("\r\n").length, 1313);
   assert.match(
     catalogue,
@@ -1165,6 +1193,30 @@ try {
   await button(owner, "Save store profile").click();
   await owner.getByText("Store profile saved.").waitFor();
   assert.equal((await get("/settings")).storeName, "Smoke Pharmacy");
+  const history = owner.getByRole("region", { name: "Administrative history" });
+  await owner
+    .getByRole("button", { name: "Reload administrative history" })
+    .click();
+  const event = history
+    .getByRole("row")
+    .filter({ hasText: "Store profile updated" })
+    .first();
+  await event.getByText("View change").click();
+  await event.getByText(/storeName/).waitFor();
+  await get("/settings/admin-audit", staffToken, 403);
+  const compact = owner.getByRole("checkbox", { name: /Compact tables/ });
+  const confirmDiscardSetting = owner.getByRole("checkbox", {
+    name: /Confirm discard/,
+  });
+  await compact.check();
+  await confirmDiscardSetting.uncheck();
+  await owner.reload();
+  await heading(owner, "Settings").waitFor();
+  await compact.waitFor();
+  assert.equal(await compact.isChecked(), true);
+  assert.equal(await confirmDiscardSetting.isChecked(), false);
+  await compact.uncheck();
+  await confirmDiscardSetting.check();
   await link(owner, "Users").click();
   await button(owner, "Deactivate Smoke Staff").click();
   await button(owner.getByRole("dialog"), "Deactivate account").click();

@@ -12,7 +12,12 @@ import {
 } from "../../components/app/PageLayout";
 import { useApiData } from "../../hooks/useApiData";
 import { ApiFeedback } from "../../components/app/ApiFeedback";
-import { displayDate, invoiceView, recordPath } from "../../services/records";
+import {
+  displayDate,
+  displayEventTimestamp,
+  invoiceView,
+  recordPath,
+} from "../../services/records";
 
 import { PaymentDialog } from "../../components/app/PaymentDialog";
 import { useCurrentUser } from "../../components/auth/Protected";
@@ -157,7 +162,7 @@ export function InvoiceDetails() {
                     ["Settlement amount", money(invoice.settlementAmount)],
                     [
                       "Recorded",
-                      `${invoice.settledAt} · ${invoice.settledBy || "—"}`,
+                      `${displayEventTimestamp(invoice.settledAt)} · ${invoice.settledBy || "—"}`,
                     ],
                   ]
                 : []),
