@@ -1,8 +1,10 @@
 """Merge the pinned main-branch inventory into an existing PharmaSense store."""
 from collections import Counter, defaultdict
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import date, timedelta
 from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import sqlite3
 
 from functions.inventory_functions import CATALOGUE, EXPIRY_SOON_DAYS, MAX_STOCK, insert_batch
@@ -158,15 +160,26 @@ def merge_batches(source, target, medicines, report):
                                          "sealedBottleConversion": converted})
 
 
+@contextmanager
+def open_verified_source(path):
+    contents = path.read_bytes()
+    if sha256(contents).hexdigest() != SOURCE_SHA256:
+        raise ValueError("Source does not match the pinned main-branch inventory database.")
+    # Read exactly the approved bytes. SQLite journals and later path replacements
+    # beside the supplied file cannot change what the import sees.
+    with TemporaryDirectory(prefix="pharmasense-verified-inventory-") as directory:
+        staged = Path(directory) / "inventory.sqlite3"
+        staged.write_bytes(contents)
+        with closing(sqlite3.connect(staged.as_uri() + "?mode=ro&immutable=1", uri=True)) as source:
+            yield source
+
+
 def import_main_inventory(source_path, target_path, *, apply=False):
     source_path, target_path = source_path.resolve(strict=True), target_path.resolve(strict=True)
     if source_path.samefile(target_path):
         raise ValueError("Source and target must be different files.")
-    if sha256(source_path.read_bytes()).hexdigest() != SOURCE_SHA256:
-        raise ValueError("Source does not match the pinned main-branch inventory database.")
-
     today = business_date()
-    with (closing(sqlite3.connect(source_path.as_uri() + "?mode=ro", uri=True)) as source,
+    with (open_verified_source(source_path) as source,
           closing(open_existing(target_path)) as target, target):
         source.row_factory = target.row_factory = sqlite3.Row
         register_calendar(target)
