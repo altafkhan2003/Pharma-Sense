@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
+import { WorkspaceContent } from "./WorkspaceContent";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import {
   accessToken,
@@ -110,7 +111,9 @@ export function Protected() {
           inert={!authenticated || undefined}
         >
           <UserContext.Provider value={user}>
-            <Outlet />
+            <WorkspaceContent>
+              <Outlet />
+            </WorkspaceContent>
           </UserContext.Provider>
         </div>
       )}

@@ -1,23 +1,37 @@
+import { lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { RequirePage } from "./components/auth/RequirePage";
-import { Profile } from "./pages/app/Profile";
-import { Users } from "./pages/app/Users";
-import { OrderDetails } from "./pages/app/OrderDetails";
 import { Protected } from "./components/auth/Protected";
 import { FirstRun } from "./pages/auth/FirstRun";
 import { Landing, Login } from "./pages/AuthPages";
-import {
-  Dashboard,
-  Stock,
-  Expiry,
-  Sales,
-  Orders,
-  Suppliers,
-  MedicineDetails,
-  InvoiceDetails,
-  Reports,
-  Settings,
-} from "./pages/AppPages";
+
+function lazyPage(load, name) {
+  return lazy(() => load().then((module) => ({ default: module[name] })));
+}
+
+const Dashboard = lazyPage(() => import("./pages/app/Dashboard"), "Dashboard");
+const Stock = lazyPage(() => import("./pages/app/Stock"), "Stock");
+const Expiry = lazyPage(() => import("./pages/app/Expiry"), "Expiry");
+const Sales = lazyPage(() => import("./pages/app/Sales"), "Sales");
+const Orders = lazyPage(() => import("./pages/app/Orders"), "Orders");
+const Suppliers = lazyPage(() => import("./pages/app/Suppliers"), "Suppliers");
+const MedicineDetails = lazyPage(
+  () => import("./pages/app/MedicineDetails"),
+  "MedicineDetails",
+);
+const InvoiceDetails = lazyPage(
+  () => import("./pages/app/InvoiceDetails"),
+  "InvoiceDetails",
+);
+const Reports = lazyPage(() => import("./pages/app/Reports"), "Reports");
+const Settings = lazyPage(() => import("./pages/app/Settings"), "Settings");
+const Profile = lazyPage(() => import("./pages/app/Profile"), "Profile");
+const Users = lazyPage(() => import("./pages/app/Users"), "Users");
+const OrderDetails = lazyPage(
+  () => import("./pages/app/OrderDetails"),
+  "OrderDetails",
+);
+
 export default function App() {
   return (
     <Routes>
