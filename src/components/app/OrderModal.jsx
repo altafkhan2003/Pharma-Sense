@@ -1,4 +1,4 @@
-import { displayDate } from "../../services/records";
+import { displayDate, medicineIdentity } from "../../services/records";
 import { Dialog, DialogHeading } from "./Dialog";
 import { useState } from "react";
 import { ArrowRight, Search } from "lucide-react";
@@ -374,12 +374,16 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
                         {...picker.optionProps(index)}
                         key={item.id}
                         aria-label={`Add ${item.name}`}
+                        aria-describedby={`order-medicine-identity-${item.id}`}
                         className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-sm [overflow-wrap:anywhere] hover:bg-brand-50 aria-selected:bg-brand-50"
                       >
                         <span className="min-w-0">
                           <b>{item.name}</b>
-                          <span className="ml-1 text-slate-500">
-                            · {item.brand}
+                          <span
+                            className="block text-xs text-slate-600"
+                            id={`order-medicine-identity-${item.id}`}
+                          >
+                            {medicineIdentity(item)}
                           </span>
                         </span>
                         <span className="font-medium text-brand-700">Add</span>

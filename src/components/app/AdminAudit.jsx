@@ -12,6 +12,7 @@ const actions = {
   "account.updated": "Account updated",
   "account.password_reset": "Password reset by administrator",
   "account.recovery_completed": "Account recovery completed",
+  "catalogue.identity_approved": "Medicine identity approved",
   "catalogue.created": "Catalogue item added",
   "catalogue.updated": "Catalogue item edited",
   "catalogue.archived": "Catalogue item archived",

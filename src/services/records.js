@@ -57,6 +57,26 @@ export function medicineView(medicine) {
   };
 }
 
+export function medicinePack(record) {
+  if (!record.packageUnit) return "";
+  return record.packageQuantity && record.baseUnit
+    ? `${record.packageUnit} · ${record.packageQuantity} × ${record.baseUnit}`
+    : record.packageUnit;
+}
+
+export function medicineIdentity(record) {
+  return [
+    record.brand,
+    record.sku,
+    record.activeIngredient,
+    record.strength,
+    record.dosageForm,
+    medicinePack(record),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function stockQuantity(record) {
   const packCount = record.quantityOnHand ?? record.stockQty;
   if (packCount == null) return "—";

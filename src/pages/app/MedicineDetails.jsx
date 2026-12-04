@@ -17,6 +17,7 @@ import {
   InventoryStatuses,
   money,
 } from "../../components/app/PageLayout";
+import { MedicineIdentityDialog } from "../../components/app/MedicineIdentityDialog";
 import { BatchQualityDialog } from "../../components/app/BatchQualityDialog";
 import { StockAdjustmentDialog } from "../../components/app/StockAdjustmentDialog";
 import { useCurrentUser } from "../../components/auth/Protected";
@@ -30,6 +31,7 @@ import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 import {
   displayDate,
   displayEventTimestamp,
+  medicinePack,
   medicineView,
   recordPath,
   statusLabel,
@@ -42,6 +44,7 @@ export function MedicineDetails() {
   const owner = user?.role === "owner";
   const [pricing, setPricing] = useState(null);
   const reactivation = useWrite();
+  const [identityOpen, setIdentityOpen] = useState(false);
   const [quality, setQuality] = useState(null);
   const [adjusting, setAdjusting] = useState(null);
   const [mode, setMode] = useState(null);
@@ -130,6 +133,14 @@ export function MedicineDetails() {
                 Reactivate medicine
               </button>
             )}
+            {owner && user.phase5Enabled && (
+              <button
+                className="btn-secondary"
+                onClick={() => setIdentityOpen(true)}
+              >
+                Review medicine identity
+              </button>
+            )}
             {canChange && (
               <button
                 className="btn-secondary"
@@ -170,7 +181,12 @@ export function MedicineDetails() {
               ["Category", medicine.category || "—"],
               ["Available stock", stockQuantity(medicine)],
               ["Type", medicine.dosageForm || medicine.unit],
-              ["Package quantity", medicine.packageQuantity ?? "—"],
+              ["Pack", medicinePack(medicine) || "—"],
+              ...(medicine.strength ? [["Strength", medicine.strength]] : []),
+              ...(medicine.activeIngredient
+                ? [["Active ingredient", medicine.activeIngredient]]
+                : []),
+              ...(medicine.barcode ? [["Pack barcode", medicine.barcode]] : []),
               ["Selling price per pack", money(medicine.price)],
               [
                 "GST rate",
@@ -387,6 +403,18 @@ export function MedicineDetails() {
           onSaved={() => {
             setPricing(null);
             setFeedback("Lot price approval recorded.");
+            refresh();
+          }}
+        />
+      )}
+      {identityOpen && owner && user.phase5Enabled && (
+        <MedicineIdentityDialog
+          path={path}
+          medicine={medicine}
+          close={() => setIdentityOpen(false)}
+          onSaved={() => {
+            setIdentityOpen(false);
+            setFeedback("Medicine identity approved.");
             refresh();
           }}
         />

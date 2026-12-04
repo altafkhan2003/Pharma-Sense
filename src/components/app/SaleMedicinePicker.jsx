@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Search } from "lucide-react";
 import { useCombobox } from "../../hooks/useCombobox";
 import { queryPath, useApiData } from "../../hooks/useApiData";
-import { medicineView } from "../../services/records";
+import { medicineIdentity, medicineView } from "../../services/records";
 import { ApiFeedback } from "./ApiFeedback";
 import { money } from "./PageLayout";
 
@@ -16,6 +16,7 @@ export function SaleMedicinePicker({
   availability,
   looseAvailable,
   disabled,
+  pilot,
 }) {
   const [pages, setPages] = useState({ query, previous: [] });
   const previous = pages.query === query ? pages.previous : [];
@@ -77,7 +78,11 @@ export function SaleMedicinePicker({
           maxLength={200}
           disabled={disabled}
           onChange={(event) => change(event.target.value)}
-          placeholder="Name, brand or SKU…"
+          placeholder={
+            pilot
+              ? "Name, SKU, strength or pack barcode…"
+              : "Name, brand or SKU…"
+          }
         />
         {query && (
           <button
@@ -120,7 +125,7 @@ export function SaleMedicinePicker({
                   >
                     <b>{item.name}</b>
                     <span className="block text-xs text-slate-600">
-                      {[item.brand, item.sku].filter(Boolean).join(" · ")}
+                      {medicineIdentity(item)}
                     </span>
                     <small className="block">
                       {unavailable || (

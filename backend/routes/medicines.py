@@ -1,12 +1,13 @@
 """Medicine catalogue, batches and expiry endpoints."""
 from flask import Blueprint, g
 from database.db import get_db_connection
-from functions import catalogue_review, inventory_functions, sales_functions
+from functions import catalogue_review, inventory_functions, medicine_identity, sales_functions
+from functions.pilot import phase5_enabled
 from functions.errors import InvalidDataError
 from functions.records import day
 from .filters import expiry_filters, inventory_filters
 from .common import (
-    api_endpoint, owner_required, require_permissions, money_amount, current_user_id, get_json_object, optional_bool, optional_string, pagination_args,
+    api_endpoint, failure, owner_required, require_permissions, money_amount, current_user_id, get_json_object, optional_bool, optional_string, pagination_args,
     positive_int, positive_number, query_bool, query_choice, query_text, required_string, success, iso_date,
 )
 
@@ -263,3 +264,43 @@ def apply_catalogue_rates():
     return success(catalogue_review.review_rates(
         rate_review_payload(data), current_user_id(), preview_id=required_string(data, "previewId", "Preview ID", 256),
     ))
+
+
+@bp.get("/medicines/<int:medicine_id>/identity")
+@api_endpoint
+@owner_required
+def medicine_identity_details(medicine_id):
+    if not phase5_enabled():
+        return failure("PILOT_DISABLED", "Medicine identity review is unavailable for this store.", 403)
+    response, status = success(medicine_identity.get_identity(medicine_id))
+    response.cache_control.no_store = True
+    return response, status
+
+
+@bp.put("/medicines/<int:medicine_id>/identity")
+@api_endpoint
+@owner_required
+def review_medicine_identity(medicine_id):
+    if not phase5_enabled():
+        return failure("PILOT_DISABLED", "Medicine identity review is unavailable for this store.", 403)
+    data = get_json_object()
+    if "expectedRevision" not in data:
+        raise InvalidDataError("Provide the reviewed identity revision.")
+    revision = data["expectedRevision"]
+    barcode = medicine_identity.normalize_barcode(optional_string(data, "barcode", 64))
+    pack = data.get("pack")
+    if barcode and not isinstance(pack, dict):
+        raise InvalidDataError("Provide the reviewed pack quantity and units.")
+    payload = {
+        "expectedRevision": positive_int(revision, "Reviewed identity revision") if revision is not None else None,
+        "strength": optional_string(data, "strength", 80),
+        "activeIngredient": optional_string(data, "activeIngredient", 160),
+        "barcode": barcode,
+        "sourceReference": required_string(data, "sourceReference", "Evidence reference", 250),
+        "pack": (
+            positive_int(pack.get("quantity"), "Reviewed pack quantity"),
+            required_string(pack, "packageUnit", "Reviewed pack unit", 40),
+            optional_string(pack, "baseUnit", 40),
+        ) if barcode else None,
+    }
+    return success(medicine_identity.approve_identity(medicine_id, payload, current_user_id()))

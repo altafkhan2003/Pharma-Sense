@@ -488,6 +488,7 @@ export function Sales() {
                 >
                   <SaleMedicinePicker
                     input={medicineSearchInput}
+                    pilot={user?.phase5Enabled}
                     query={query}
                     setQuery={setQuery}
                     onSelect={add}

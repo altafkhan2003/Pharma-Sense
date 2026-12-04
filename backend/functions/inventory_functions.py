@@ -6,6 +6,7 @@ from database.business_time import business_midnight
 from database.db import get_db_connection, transaction
 from .admin_audit import record_event
 from .errors import ConflictError, DomainConflict, InsufficientStockError, InvalidDataError, RecordNotFound
+from .medicine_identity import catalogue_identity_match
 from .records import date_bounds, day, dto, match_filter, match_rank, page, rows, search_page
 
 MAX_STOCK = 2_147_483_647
@@ -24,7 +25,8 @@ SELLABLE = """m.catalogue_only = 0 AND (COALESCE(stock.packs, 0) > 0 OR
     (m.loose_sale_allowed AND m.unit_selling_price IS NOT NULL AND COALESCE(stock.units, 0) > 0))"""
 
 MEDICINE_PROJECTION = f"""
-    SELECT m.*, COALESCE(stock.packs, 0) AS quantity_on_hand,
+    SELECT m.*, identity.strength, identity.active_ingredient, identity.barcode,
+           COALESCE(stock.packs, 0) AS quantity_on_hand,
            CASE WHEN COALESCE(stock.packs, 0) < m.minimum_stock AND ({SELLABLE})
                 THEN 1 ELSE 0 END AS is_low_stock,
            CASE WHEN b.expiry_date BETWEEN business_day() AND date(business_day(), '+{EXPIRY_SOON_DAYS} days')
@@ -39,6 +41,7 @@ MEDICINE_PROJECTION = f"""
                 WHEN b.expiry_date <= date(business_day(), '+{EXPIRY_SOON_DAYS} days') THEN 'expiring_soon'
                 ELSE 'in_stock' END AS status
     FROM candidates AS m
+    LEFT JOIN medicine_identities identity ON identity.medicine_id = m.id
     LEFT JOIN (
         SELECT medicine_id, SUM(quantity_on_hand) AS packs, SUM(stock_in_base_units) AS units
         FROM medicine_batches WHERE quality_status = 'available' AND expiry_date >= business_day() AND medicine_id IN (SELECT id FROM candidates) GROUP BY medicine_id
@@ -115,28 +118,41 @@ def list_medicine_brands(query):
 
 
 def list_sale_catalogue(query, number, size, *, include_unavailable=False):
-    fields = ("name", "sku", "brand")
+    conn = get_db_connection()
+    barcode_only, medicine_id = catalogue_identity_match(conn, query)
+    fields = ("name", "sku", "brand", "strength", "active_ingredient")
+    source_fields = ("m.name", "m.sku", "m.brand", "identity.strength", "identity.active_ingredient")
     sql = f"""
         WITH candidates AS MATERIALIZED (
-            SELECT * FROM medicines WHERE is_active = 1 AND {match_filter(*fields)}
-                AND (:include_unavailable OR gst_rate BETWEEN 0 AND 100)
+            SELECT m.* FROM medicines m LEFT JOIN medicine_identities identity ON identity.medicine_id = m.id
+            WHERE m.is_active = 1 AND
+                ((:barcode_only AND m.id = :medicine_id) OR (NOT :barcode_only AND {match_filter(*source_fields)}))
+                AND (:include_unavailable OR m.gst_rate BETWEEN 0 AND 100)
         )
         SELECT id, name, sku, brand, unit, package_unit, package_quantity, base_unit, quantity_on_hand,
-               stock_in_base_units, loose_quantity, loose_sale_allowed, unit_selling_price,
-               selling_price, gst_rate, status, is_active, is_out_of_stock
+               stock_in_base_units, loose_quantity, loose_sale_allowed, unit_selling_price, dosage_form,
+               selling_price, gst_rate, status, is_active, is_out_of_stock, strength, active_ingredient, barcode
         FROM ({MEDICINE_PROJECTION})
         WHERE :include_unavailable OR is_out_of_stock = 0
         ORDER BY {match_rank(*fields)}, name COLLATE NOCASE, id
     """
-    return page(get_db_connection(), sql, {"search": query, "include_unavailable": include_unavailable},
-                number, size)
+    return page(conn, sql, {"search": query, "include_unavailable": include_unavailable,
+                           "barcode_only": barcode_only, "medicine_id": medicine_id}, number, size)
 
 
 def list_order_catalogue(query, number, size):
-    return search_page(get_db_connection(), """
-        SELECT id, name, sku, brand, unit, package_unit, is_active, catalogue_only FROM medicines
-    """, "is_active = 1 AND package_unit IS NOT NULL AND catalogue_only = 0",
-        ("name", "sku", "brand"), query, number, size)
+    conn = get_db_connection()
+    barcode_only, medicine_id = catalogue_identity_match(conn, query)
+    source = """
+        SELECT m.id, m.name, m.sku, m.brand, m.unit, m.package_unit, m.package_quantity, m.base_unit,
+               m.dosage_form, m.is_active, m.catalogue_only, identity.strength, identity.active_ingredient, identity.barcode
+        FROM medicines m LEFT JOIN medicine_identities identity ON identity.medicine_id = m.id
+    """
+    available = "is_active = 1 AND package_unit IS NOT NULL AND catalogue_only = 0"
+    if barcode_only:
+        return page(conn, f"SELECT * FROM ({source}) WHERE id = ? AND {available}", (medicine_id,), number, size)
+    return search_page(conn, source, available, ("name", "sku", "brand", "strength", "active_ingredient"),
+                       query, number, size)
 
 
 def get_medicine(medicine_id):
@@ -241,6 +257,10 @@ def update_medicine(medicine_id, payload, user_id):
         """, (medicine_id,)).fetchone()
         if changed_pack and recorded_stock:
             raise ConflictError("Package units cannot change once stock has been recorded.")
+        if changed_pack and connection.execute("""
+            SELECT 1 FROM medicine_identities WHERE medicine_id = ? AND barcode IS NOT NULL
+        """, (medicine_id,)).fetchone():
+            raise ConflictError("Remove the reviewed barcode before changing its pack definition.")
         try:
             connection.execute(
                 f"UPDATE medicines SET {', '.join(f'{field} = ?' for field in CATALOGUE.values())}, updated_at = utc_now() WHERE id = ?",

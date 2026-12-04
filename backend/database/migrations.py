@@ -6,7 +6,7 @@ import sqlite3
 from .integrity import integrity_preflight
 
 DIRECTORY = Path(__file__).resolve().parent
-MIGRATIONS = ("completion.sql", "otp.sql", "checklist.sql", "email_verification.sql", "phase1_finance.sql", "phase1_access.sql", "phase2.sql", "phase4_indexes.sql", "phase4_integrity.sql", "phase4_audit.sql", "phase5_lots.sql")
+MIGRATIONS = ("completion.sql", "otp.sql", "checklist.sql", "email_verification.sql", "phase1_finance.sql", "phase1_access.sql", "phase2.sql", "phase4_indexes.sql", "phase4_integrity.sql", "phase4_audit.sql", "phase5_lots.sql", "phase5_identity.sql")
 VERSION = len(MIGRATIONS)
 
 
