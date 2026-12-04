@@ -126,14 +126,14 @@ def archive_check(medicine_id):
 @api_endpoint
 @owner_required
 def reactivate_medicine(medicine_id):
-    return success(inventory_functions.reactivate_medicine(medicine_id))
+    return success(inventory_functions.reactivate_medicine(medicine_id, current_user_id()))
 
 
 @bp.delete("/medicines/<int:medicine_id>")
 @api_endpoint
 @require_permissions("inventory.view", "inventory.change")
 def deactivate_medicine(medicine_id):
-    inventory_functions.deactivate_medicine(medicine_id)
+    inventory_functions.deactivate_medicine(medicine_id, current_user_id())
     return success({"id": medicine_id, "isActive": False}, message="Medicine archived.")
 
 

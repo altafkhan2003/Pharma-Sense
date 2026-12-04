@@ -4,6 +4,7 @@ import sqlite3
 from .write_operations import replayable_write
 from database.business_time import business_midnight
 from database.db import get_db_connection, transaction
+from .admin_audit import record_event
 from .errors import ConflictError, DomainConflict, InsufficientStockError, InvalidDataError, RecordNotFound
 from .records import date_bounds, day, dto, page, rows, search_page
 
@@ -174,6 +175,13 @@ def insert_batch(connection, medicine, payload, user_id, *, opened_on=None, impo
     return cursor.lastrowid
 
 
+def catalogue_summary(medicine):
+    return {field: medicine[field] for field in (
+        "is_active", "package_quantity", "gst_rate", "selling_price",
+        "minimum_stock", "loose_sale_allowed", "unit_selling_price",
+    )}
+
+
 def create_medicine(payload, user_id):
     fields = tuple(CATALOGUE.values())
     with transaction() as connection:
@@ -189,6 +197,8 @@ def create_medicine(payload, user_id):
         medicine = require_medicine(connection, cursor.lastrowid)
         if payload.get("initialBatch"):
             insert_batch(connection, medicine, payload["initialBatch"], user_id)
+        record_event(connection, user_id, "catalogue.created", "medicine", medicine["id"],
+                     after=catalogue_summary(medicine))
         return get_medicine(medicine["id"])
 
 
@@ -214,6 +224,12 @@ def update_medicine(medicine_id, payload, user_id):
             if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
                 raise
             raise ConflictError("This SKU already exists.") from error
+        changed = [key for key, field in CATALOGUE.items() if current[field] != payload[key]]
+        if changed:
+            updated = require_medicine(connection, medicine_id, active=False)
+            record_event(connection, user_id, "catalogue.updated", "medicine", medicine_id,
+                         before=catalogue_summary(current),
+                         after={**catalogue_summary(updated), "changedFields": changed})
         return get_medicine(medicine_id)
 
 
@@ -232,21 +248,27 @@ def archive_dependencies(connection, medicine_id):
     return {"baseUnits": stock[0], "stockedBatches": stock[1], "openOrders": pending}
 
 
-def deactivate_medicine(medicine_id):
+def deactivate_medicine(medicine_id, user_id=None):
     with transaction() as connection:
-        require_medicine(connection, medicine_id, active=False)
+        current = require_medicine(connection, medicine_id, active=False)
         dependencies = archive_dependencies(connection, medicine_id)
         if dependencies["stockedBatches"] or dependencies["openOrders"]:
             raise DomainConflict("ARCHIVE_BLOCKED",
                                  f"Resolve stock in {dependencies['stockedBatches']} batch(es) and "
                                  f"{len(dependencies['openOrders'])} open purchase order line(s) before archiving.")
-        connection.execute("UPDATE medicines SET is_active = 0, updated_at = utc_now() WHERE id = ?", (medicine_id,))
+        if current["is_active"]:
+            connection.execute("UPDATE medicines SET is_active = 0, updated_at = utc_now() WHERE id = ?", (medicine_id,))
+            record_event(connection, user_id, "catalogue.archived", "medicine", medicine_id,
+                         before={"active": True}, after={"active": False})
 
 
-def reactivate_medicine(medicine_id):
+def reactivate_medicine(medicine_id, user_id=None):
     with transaction() as connection:
-        require_medicine(connection, medicine_id, active=False)
-        connection.execute("UPDATE medicines SET is_active = 1, updated_at = utc_now() WHERE id = ?", (medicine_id,))
+        current = require_medicine(connection, medicine_id, active=False)
+        if not current["is_active"]:
+            connection.execute("UPDATE medicines SET is_active = 1, updated_at = utc_now() WHERE id = ?", (medicine_id,))
+            record_event(connection, user_id, "catalogue.reactivated", "medicine", medicine_id,
+                         before={"active": False}, after={"active": True})
         return get_medicine(medicine_id)
 
 

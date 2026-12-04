@@ -3,8 +3,8 @@ import re
 
 from flask import Blueprint
 from functions.errors import InvalidDataError
-from functions import settings_functions
-from .common import api_endpoint, auth_required, current_user_id, failure, get_json_object, optional_string, owner_required, positive_int, required_string, success
+from functions import admin_audit, settings_functions
+from .common import api_endpoint, auth_required, current_user_id, failure, get_json_object, optional_string, owner_required, pagination_args, positive_int, required_string, success
 
 bp = Blueprint("settings", __name__, url_prefix="/api/settings")
 ALLOWED_FIELDS = {
@@ -38,7 +38,16 @@ def update_settings():
         "invoicePrefix": optional_string(data, "invoicePrefix", 10),
         "logoPath": optional_string(data, "logoPath", 500),
     }
-    return success(settings_functions.update_store_settings({key: payload[key] for key in data}), message="Store settings updated.")
+    return success(settings_functions.update_store_settings({key: payload[key] for key in data}, current_user_id()), message="Store settings updated.")
+
+
+@bp.get("/admin-audit")
+@api_endpoint
+@owner_required
+def list_admin_audit():
+    response, status = success(admin_audit.list_events(*pagination_args()))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response, status
 
 
 @bp.get("/invoice-profile")

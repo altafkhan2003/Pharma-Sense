@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { SlidersHorizontal, UserRound } from "lucide-react";
 import { PageHeading } from "../../components/AppShell";
+import { AdminAudit } from "../../components/app/AdminAudit";
 import { StoreProfile } from "../../components/app/StoreProfile";
 import {
   Layout,
@@ -97,6 +98,7 @@ export function Settings() {
           </div>
         </section>
         <StoreProfile canEdit={user?.role === "owner"} />
+        {user?.role === "owner" && <AdminAudit />}
       </div>
     </Layout>
   );

@@ -9,8 +9,9 @@ from flask import current_app
 from werkzeug.security import generate_password_hash
 
 from database.db import get_db_connection, row_to_dict, store_identity, transaction
+from .admin_audit import record_event
 from .errors import ConflictError, OwnerAlreadyExists, RecordNotFound
-from .permissions import effective_permissions
+from .permissions import PERMISSIONS, effective_permissions
 from .records import page
 
 PUBLIC_COLUMNS = "id, full_name, email, phone, role, status, permissions_json, email_verified_at"
@@ -52,7 +53,9 @@ def insert_user(connection, full_name, email, password_hash, phone, role, permis
         if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
             raise
         raise ConflictError("An account already exists for this email.") from error
-    return public_user(get_user_by_id(cursor.lastrowid))
+    user = get_user_by_id(cursor.lastrowid)
+    record_event(connection, creator, "account.created", "user", user["id"], after=account_summary(user))
+    return public_user(user)
 
 
 def check_email(connection, email, user_id=None):
@@ -141,7 +144,18 @@ def list_users(query, number, size):
     return result
 
 
-def update_user(user_id, changes):
+def account_summary(user):
+    return {
+        "role": user["role"], "status": user["status"].lower(),
+        "grantMode": "owner" if user["role"] == "owner" else (
+            "legacy-full" if user["permissions_json"] is None else "explicit"
+        ),
+        "permissions": [name for name in PERMISSIONS if name in effective_permissions(user)],
+        "emailVerified": user["email_verified_at"] is not None,
+    }
+
+
+def update_user(user_id, changes, actor=None):
     with transaction() as connection:
         user = connection.execute(f"SELECT {SESSION_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
         if user is None:
@@ -173,7 +187,16 @@ def update_user(user_id, changes):
             connection.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user_id,))
         if status_changed or {"email", "password_hash"} & changes.keys():
             connection.execute("DELETE FROM password_reset_otps WHERE email = ?", (user["email"],))
-        return public_user(connection.execute(f"SELECT {PUBLIC_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone())
+        updated = connection.execute(f"SELECT {PUBLIC_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
+        before, after = account_summary(user), account_summary(updated)
+        profile_changes = [key for key in ("full_name", "email", "phone") if updated[key] != user[key]]
+        if before != after or profile_changes:
+            record_event(connection, actor, "account.updated", "user", user_id,
+                         before=before, after={**after, "changedProfileFields": profile_changes})
+        if "password_hash" in changes:
+            record_event(connection, actor, "account.password_reset", "user", user_id,
+                         after={"sessionsRevoked": True})
+        return public_user(updated)
 
 
 # Password-reset OTP helpers. These functions own all SQL for this feature.
@@ -275,6 +298,8 @@ def complete_password_reset(email, otp_hash, new_password, now, max_attempts=5):
             WHERE id = ?
         """, (generate_password_hash(new_password), user["id"]))
         connection.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user["id"],))
+        record_event(connection, user["id"], "account.recovery_completed", "user", user["id"],
+                     after={"sessionsRevoked": True})
         connection.execute(
             "DELETE FROM password_reset_otps WHERE email = ? COLLATE NOCASE",
             (normalized_email,),

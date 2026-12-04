@@ -2,6 +2,7 @@
 import re
 
 from database.db import get_db_connection, transaction
+from .admin_audit import record_event
 from .errors import DomainConflict, InvalidDataError
 from .records import dto
 
@@ -17,7 +18,7 @@ def get_store_settings():
     return saved or {"storeName": "PharmaSense", "invoicePrefix": "INV"}
 
 
-def update_store_settings(payload):
+def update_store_settings(payload, user_id=None):
     with transaction() as conn:
         current = get_store_settings()
         prefix = payload.get("invoicePrefix") or current["invoicePrefix"]
@@ -33,7 +34,13 @@ def update_store_settings(payload):
             )
         else:
             conn.execute(f"INSERT INTO store_settings ({','.join(fields)},updated_at) VALUES ({','.join('?' for _ in fields)},utc_now())", params)
-        return get_store_settings()
+        saved = get_store_settings()
+        changed = [key for key in values if current.get(key) != saved.get(key)]
+        if changed or "id" not in current:
+            record_event(conn, user_id, "settings.updated", "store_settings", saved["id"],
+                         before={"profileExists": "id" in current},
+                         after={"changedFields": changed, "profileExists": True})
+        return saved
 
 
 def invoice_profile(conn=None, profile_id=None):
@@ -57,4 +64,7 @@ def approve_invoice_profile(payload, user_id):
         """, (payload["documentType"], payload["sellerName"], payload["address"], payload["gstin"],
               payload["licenseNumber"], payload["phone"], payload["stateName"], payload["localTaxLabel"],
               payload["sourceReference"], user_id))
+        record_event(conn, user_id, "settings.invoice_profile_approved", "store_settings", 1,
+                     before={"profileId": current["id"], "documentType": current["documentType"]} if current else None,
+                     after={"profileId": result.lastrowid, "documentType": payload["documentType"]})
         return invoice_profile(conn, result.lastrowid)

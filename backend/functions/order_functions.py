@@ -1,6 +1,7 @@
 """Purchase orders and atomic pack receipts."""
 from .write_operations import replayable_write
 from database.db import get_db_connection, transaction
+from .admin_audit import record_event
 from .errors import ConflictError, DomainConflict, InvalidDataError, RecordNotFound
 from .inventory_functions import MAX_STOCK, insert_batch, pack_size, require_medicine, stock_movement
 from .records import amount, bounded_total, date_bounds, day, dto, next_number, page, rows
@@ -304,7 +305,7 @@ def latest_purchase_cost(medicine_id):
     return {"unitCost": row["cost"] if row else None}
 
 
-def transition_order(order_id, status):
+def transition_order(order_id, status, user_id=None):
     with transaction() as conn:
         order = conn.execute("SELECT status FROM purchase_orders WHERE id = ?", (order_id,)).fetchone()
         if order is None:
@@ -319,6 +320,8 @@ def transition_order(order_id, status):
             raise ConflictError("This order can no longer move to that status.")
         conn.execute("UPDATE purchase_orders SET status = ?, updated_at = utc_now() WHERE id = ?",
                      (status, order_id))
+        record_event(conn, user_id, "order.transitioned", "purchase_order", order_id,
+                     before={"status": order["status"]}, after={"status": status})
         return get_purchase_order(order_id)
 
 
@@ -339,6 +342,9 @@ def short_close(order_id, payload, user_id, key):
                      (order_id, payload["reason"], user_id))
         conn.execute("UPDATE purchase_orders SET status = 'short_closed', updated_at = utc_now() WHERE id = ?",
                      (order_id,))
+        record_event(conn, user_id, "order.short_closed", "purchase_order", order_id,
+                     before={"status": order["status"]},
+                     after={"status": "short_closed", "receivedPacks": received, "shortClosedPacks": ordered - received})
         return get_purchase_order(order_id)
 
     with transaction() as conn:
@@ -376,10 +382,13 @@ def approve_payable(order_id, payload, user_id):
                 raise DomainConflict("RECEIPT_COST_INCOMPLETE", "Receipt costs are incomplete. Review the supplier invoice.")
             if amount(received) != amount(payload["amount"]):
                 raise DomainConflict("PAYABLE_CHANGED", "The proposed amount must match the recorded receipt total.")
-        conn.execute("""
+        approval = conn.execute("""
             INSERT INTO order_payable_approvals (order_id, amount, received_amount, basis, source_reference, approved_by, approved_at)
             VALUES (?, ?, ?, ?, ?, ?, utc_now())
         """, (order_id, str(payload["amount"]), received, payload["basis"], payload["sourceReference"], user_id))
+        record_event(conn, user_id, "order.payable_approved", "purchase_order", order_id,
+                     before={"approvalId": order["payable_approval_id"], "amount": order["payable_amount"]},
+                     after={"approvalId": approval.lastrowid, "amount": str(payload["amount"]), "basis": payload["basis"]})
         return get_purchase_order(order_id)
 
 

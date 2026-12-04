@@ -116,7 +116,7 @@ def transition_order(order_id):
     status = required_string(get_json_object(), "status", "Status", 20)
     if status not in ("in_transit", "cancelled"):
         raise InvalidDataError("Choose In Transit or Cancelled.")
-    return success(order_functions.transition_order(order_id, status))
+    return success(order_functions.transition_order(order_id, status, current_user_id()))
 
 
 @bp.post("/<int:order_id>/short-close")

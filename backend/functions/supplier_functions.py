@@ -1,6 +1,7 @@
 """Supplier directory and purchasing balances."""
 from database.db import get_db_connection, transaction
 from .records import dto, next_number, page
+from .admin_audit import record_event
 from .errors import ConflictError
 
 FIELDS = {
@@ -80,7 +81,7 @@ def get_supplier(supplier_id):
     return supplier
 
 
-def create_supplier(payload):
+def create_supplier(payload, user_id=None):
     fields = tuple(FIELDS.values())
     with transaction() as conn:
         check_duplicate(conn, payload)
@@ -88,16 +89,25 @@ def create_supplier(payload):
             f"INSERT INTO suppliers (supplier_code,{','.join(fields)},created_at) VALUES (?,{','.join('?' for _ in fields)},utc_now())",
             (next_number(conn, "suppliers", "SUP"), *[payload[field] for field in FIELDS]),
         )
+        record_event(conn, user_id, "supplier.created", "supplier", cursor.lastrowid,
+                     after={"status": payload["status"], "followUpRequired": payload["followUpRequired"]})
         return get_supplier(cursor.lastrowid)
 
 
-def update_supplier(supplier_id, payload):
+def update_supplier(supplier_id, payload, user_id=None):
     with transaction() as conn:
-        if not conn.execute("SELECT 1 FROM suppliers WHERE id = ?", (supplier_id,)).fetchone():
+        current = conn.execute("SELECT * FROM suppliers WHERE id = ?", (supplier_id,)).fetchone()
+        if current is None:
             return None
         check_duplicate(conn, payload, supplier_id)
         conn.execute(
             f"UPDATE suppliers SET {','.join(f'{field} = ?' for field in FIELDS.values())}, updated_at = utc_now() WHERE id = ?",
             (*[payload[field] for field in FIELDS], supplier_id),
         )
+        changed = [key for key, field in FIELDS.items() if current[field] != payload[key]]
+        if changed:
+            record_event(conn, user_id, "supplier.updated", "supplier", supplier_id,
+                         before={"status": current["status"], "followUpRequired": bool(current["follow_up_required"])},
+                         after={"status": payload["status"], "followUpRequired": payload["followUpRequired"],
+                                "changedFields": changed})
         return get_supplier(supplier_id)

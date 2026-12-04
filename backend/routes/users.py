@@ -92,14 +92,14 @@ def update_user(user_id):
         if data["status"] not in ("active", "inactive"):
             raise InvalidDataError("Status must be active or inactive.")
         changes["status"] = data["status"]
-    return success(auth_functions.update_user(user_id, changes), message="Account updated.")
+    return success(auth_functions.update_user(user_id, changes, current_user_id()), message="Account updated.")
 
 
 @bp.post("/<int:user_id>/password")
 @api_endpoint
 @owner_required
 def reset_password(user_id):
-    result = auth_functions.update_user(user_id, {"password_hash": password_hash(get_json_object())})
+    result = auth_functions.update_user(user_id, {"password_hash": password_hash(get_json_object())}, current_user_id())
     return success(result, message="Password reset and existing sessions revoked.")
 
 
@@ -107,4 +107,4 @@ def reset_password(user_id):
 @api_endpoint
 @owner_required
 def remove_user(user_id):
-    return success(auth_functions.update_user(user_id, {"status": "inactive"}), message="Account deactivated.")
+    return success(auth_functions.update_user(user_id, {"status": "inactive"}, current_user_id()), message="Account deactivated.")

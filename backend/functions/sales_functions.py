@@ -9,6 +9,7 @@ from flask import current_app
 
 from .write_operations import replayable_write
 from database.db import get_db_connection, transaction
+from .admin_audit import record_event
 from .errors import ConflictError, DomainConflict, InsufficientStockError, InvalidDataError, RecordNotFound
 from .inventory_functions import pack_size, require_medicine, stock_movement
 from .records import amount, bounded_total, date_bounds, day, dto, next_number, page, range_conditions, rows
@@ -96,6 +97,10 @@ def approve_lot_price(medicine_id, batch_id, data, user_id):
         printed = data["printedMrp"]
         if batch["mrp"] is not None and Decimal(str(batch["mrp"])) != printed and not data["correctRecordedMrp"]:
             raise DomainConflict("LOT_MRP_CONFLICT", "The printed MRP differs from the recorded MRP. Review and confirm the correction.")
+        prior = conn.execute(
+            "SELECT id, current_price_limit FROM lot_price_approvals WHERE batch_id = ? ORDER BY id DESC LIMIT 1",
+            (batch_id,),
+        ).fetchone()
         approval = conn.execute("""
             INSERT INTO lot_price_approvals (batch_id, printed_mrp, current_price_limit,
                 pack_quantity, pack_unit, base_unit, source_reference, approved_by, approved_at)
@@ -104,6 +109,11 @@ def approve_lot_price(medicine_id, batch_id, data, user_id):
               *pack, data["sourceReference"], user_id)).lastrowid
         conn.execute("UPDATE medicine_batches SET mrp = ?, updated_at = utc_now() WHERE id = ?",
                      (str(printed), batch_id))
+        record_event(conn, user_id, "lot.price_approved", "batch", batch_id,
+                     before={"printedMrp": batch["mrp"], "approvalId": prior["id"] if prior else None,
+                             "currentPriceLimit": prior["current_price_limit"] if prior else None},
+                     after={"printedMrp": str(printed), "approvalId": approval,
+                            "currentPriceLimit": str(data["currentPriceLimit"]) if data["currentPriceLimit"] is not None else None})
         return dto(conn.execute("SELECT * FROM lot_price_approvals WHERE id = ?", (approval,)).fetchone())
 
 

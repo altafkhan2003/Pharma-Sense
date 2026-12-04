@@ -1,7 +1,7 @@
 """Supplier CRUD endpoints."""
 from flask import Blueprint, g
 from functions import supplier_functions
-from .common import api_endpoint, require_permissions, get_json_object, optional_bool, optional_string, pagination_args, query_bool, query_choice, query_text, required_string, success
+from .common import api_endpoint, current_user_id, require_permissions, get_json_object, optional_bool, optional_string, pagination_args, query_bool, query_choice, query_text, required_string, success
 
 bp = Blueprint("suppliers", __name__, url_prefix="/api/suppliers")
 
@@ -43,7 +43,7 @@ def list_suppliers():
 @api_endpoint
 @require_permissions("suppliers.manage")
 def create_supplier():
-    result = supplier_functions.create_supplier(_supplier_payload(get_json_object()))
+    result = supplier_functions.create_supplier(_supplier_payload(get_json_object()), current_user_id())
     return success(supplier_functions.supplier_fields(result, "orders.view" in g.permissions), 201, "Supplier created.")
 
 
@@ -62,7 +62,7 @@ def get_supplier(supplier_id):
 @api_endpoint
 @require_permissions("suppliers.manage")
 def update_supplier(supplier_id):
-    result = supplier_functions.update_supplier(supplier_id, _supplier_payload(get_json_object()))
+    result = supplier_functions.update_supplier(supplier_id, _supplier_payload(get_json_object()), current_user_id())
     if result is None:
         from functions.errors import RecordNotFound
         raise RecordNotFound("Supplier not found.")

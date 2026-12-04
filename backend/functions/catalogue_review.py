@@ -6,6 +6,7 @@ from flask import current_app
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 from database.db import get_db_connection, transaction
+from .admin_audit import record_event
 from .errors import DomainConflict
 from .records import day, page
 
@@ -129,4 +130,7 @@ def review_rates(payload, user_id, *, preview_id=None):
                 INSERT INTO catalogue_rate_reviews (medicine_id, previous_rate, approved_rate, source_reference,
                     effective_date, approved_by, approved_at) VALUES (?, ?, ?, ?, ?, ?, utc_now())
             """, (row["id"], row["previousRate"], row["gstRate"], payload["sourceReference"], payload["effectiveDate"], user_id))
+            record_event(conn, user_id, "catalogue.gst_approved", "medicine", row["id"],
+                         before={"gstRate": row["previousRate"]},
+                         after={"gstRate": row["gstRate"], "effectiveDate": payload["effectiveDate"]})
         return {"applied": len(changes)}
