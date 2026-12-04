@@ -1,6 +1,6 @@
 # Phase 4 rollout and verification
 
-Phase 4 addresses PS-A18, PS-A19, PS-A20, PS-A21, PS-A26, PS-A28 and PS-A29. The current schema is **v10**. The implementation and rehearsals used disposable stores.
+Phase 4 addresses PS-A18, PS-A19, PS-A20, PS-A21, PS-A26, PS-A28 and PS-A29. Phase 4 introduced schema **v10**. See the [Phase 5 pilot guide](PHASE_5_ROLLOUT.md) when upgrading to v12. The implementation and rehearsals used disposable stores.
 
 ## Upgrade an existing store
 
