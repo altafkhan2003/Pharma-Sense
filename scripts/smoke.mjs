@@ -295,6 +295,12 @@ try {
     "inventory.view",
   ]);
   await get("/sales", staffToken, 403);
+  await get("/sales/1/pdf", staffToken, 403);
+  await get("/medicines/brands?q=Health", staffToken, 403);
+  assert.equal(
+    (await get("/inventory/notifications", staffToken)).outOfStock,
+    1310,
+  );
   assert.equal(
     "salesTotal" in (await get("/dashboard/summary", staffToken)),
     false,
@@ -306,6 +312,10 @@ try {
   await link(staff, "Stock Management").click();
   await heading(staff, "Stock Management").waitFor();
   assert.equal(await button(staff, "Add Medicine").count(), 0);
+  await button(staff, "Inventory notifications").click();
+  const alerts = staff.getByRole("region", { name: "Inventory alerts" });
+  await link(alerts, /^Out-of-stock medicines/).click();
+  await staff.waitForURL(`${web}/stock?status=out_of_stock`);
   await link(staff, "Settings").click();
   await heading(staff, "Store profile").waitFor();
   assert.equal(await button(staff, "Save store profile").count(), 0);
@@ -633,6 +643,14 @@ try {
   const invoiceNumber = await invoiceLink.textContent();
   await invoiceLink.click();
   await heading(owner, invoiceNumber).waitFor();
+  const downloadingInvoice = owner.waitForEvent("download");
+  await button(owner, "Download PDF").click();
+  const invoicePdf = await downloadingInvoice;
+  assert.equal(invoicePdf.suggestedFilename(), `${invoiceNumber}.pdf`);
+  assert.equal(
+    (await readFile(await invoicePdf.path())).subarray(0, 5).toString(),
+    "%PDF-",
+  );
   await owner.getByText("Smoke Customer", { exact: true }).waitFor();
   await heading(owner, "Line items").waitFor();
   await owner.getByText("₹200.00", { exact: true }).waitFor();

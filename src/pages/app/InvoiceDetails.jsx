@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, CircleDollarSign, FileText } from "lucide-react";
+import { ArrowLeft, CircleDollarSign, Download, FileText } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { PageHeading } from "../../components/AppShell";
 import {
@@ -17,6 +17,9 @@ import { invoiceView, recordPath } from "../../services/records";
 import { PaymentDialog } from "../../components/app/PaymentDialog";
 import { useCurrentUser } from "../../components/auth/Protected";
 import { can } from "../../services/permissions";
+import { apiRequest } from "../../services/api";
+import { downloadBlob } from "../../services/export";
+import { useWrite } from "../../hooks/useWrite";
 
 export function InvoiceDetails() {
   const user = useCurrentUser();
@@ -26,6 +29,7 @@ export function InvoiceDetails() {
   const navigate = useNavigate();
   const path = recordPath("sales", invoiceId);
   const request = useApiData(path);
+  const pdf = useWrite();
   const invoice = request.data ? invoiceView(request.data) : null;
   const back = (
     <button className="btn-secondary" onClick={() => navigate("/sales")}>
@@ -60,6 +64,24 @@ export function InvoiceDetails() {
         action={
           <>
             {back}
+            {can(user, "sales.view") && (
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={pdf.saving}
+                onClick={() =>
+                  pdf.submit(
+                    () =>
+                      apiRequest(`${path}/pdf`, { accept: "application/pdf" }),
+                    (blob) =>
+                      downloadBlob(`${invoice.invoiceNumber}.pdf`, blob),
+                  )
+                }
+              >
+                <Download size={16} aria-hidden="true" />
+                {pdf.saving ? "Preparing PDF…" : "Download PDF"}
+              </button>
+            )}
             {canSettle && (
               <button className="btn-primary" onClick={() => setPaying(true)}>
                 Clear Credit
@@ -68,6 +90,11 @@ export function InvoiceDetails() {
           </>
         }
       />
+      {pdf.error && (
+        <p role="alert" className="api-error mb-4">
+          {pdf.error}
+        </p>
+      )}
       {feedback && (
         <p role="status" className="mb-4 text-sm text-brand-700">
           {feedback}

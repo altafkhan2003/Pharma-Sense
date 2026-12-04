@@ -64,6 +64,13 @@ def medicine_name_matches():
     return success(inventory_functions.list_medicine_name_matches(query_text(), *pagination_args()))
 
 
+@bp.get("/medicines/brands")
+@api_endpoint
+@require_permissions("inventory.view", "inventory.change")
+def medicine_brands():
+    return success(inventory_functions.list_medicine_brands(query_text(maximum=120)))
+
+
 @bp.post("/medicines")
 @api_endpoint
 @require_permissions("inventory.view", "inventory.change")
@@ -149,6 +156,13 @@ def create_batch(medicine_id):
 def expiry_alerts():
     page, page_size = pagination_args()
     return success(inventory_functions.list_expiry_alerts(expiry_filters(), page, page_size))
+
+
+@bp.get("/inventory/notifications")
+@api_endpoint
+@require_permissions("inventory.view")
+def inventory_notifications():
+    return success(inventory_functions.inventory_notifications())
 
 
 @bp.get("/sales/catalogue")

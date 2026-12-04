@@ -1,6 +1,7 @@
 """Sales and invoice endpoints."""
-from flask import Blueprint
+from flask import Blueprint, send_file
 from functions import sales_functions
+from functions.invoice_pdf import invoice_pdf
 from .filters import PAYMENT_METHODS, sales_filters
 from functions.errors import RecordNotFound
 from .common import (
@@ -73,6 +74,18 @@ def get_sale(sale_id):
         raise RecordNotFound("Invoice not found.")
     return success(result)
 
+
+@bp.get("/<int:sale_id>/pdf")
+@api_endpoint
+@require_permissions("sales.view")
+def download_sale_pdf(sale_id):
+    result = sales_functions.get_sale(sale_id)
+    if result is None:
+        raise RecordNotFound("Invoice not found.")
+    response = send_file(invoice_pdf(result), mimetype="application/pdf", as_attachment=True,
+                         download_name=f"{result['invoiceNumber']}.pdf")
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @bp.post("/<int:sale_id>/settlement")

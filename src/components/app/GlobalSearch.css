@@ -7,6 +7,12 @@
   text-overflow: ellipsis;
 }
 
+@media (max-width: 767px) {
+  .global-search > .global-search-results {
+    width: min(22rem, calc(100vw - 6rem));
+  }
+}
+
 .global-search > .global-search-border {
   position: absolute;
   inset: 0;

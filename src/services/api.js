@@ -56,6 +56,7 @@ export async function apiRequest(
     signal,
     protectedRequest = true,
     idempotencyKey,
+    accept = "application/json",
   } = {},
 ) {
   const params = new URLSearchParams();
@@ -63,7 +64,7 @@ export async function apiRequest(
     if (value !== "" && value != null) params.set(key, value);
   }
   const token = protectedRequest ? accessToken() : null;
-  const headers = { Accept: "application/json" };
+  const headers = { Accept: accept };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -84,6 +85,13 @@ export async function apiRequest(
       "NETWORK_ERROR",
       "Could not reach PharmaSense. Check your connection and try again.",
     );
+  }
+  if (
+    response.ok &&
+    accept === "application/pdf" &&
+    response.headers.get("Content-Type")?.split(";")[0] === accept
+  ) {
+    return response.blob();
   }
   let envelope;
   try {

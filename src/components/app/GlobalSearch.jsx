@@ -108,7 +108,7 @@ export function GlobalSearch({ scope }) {
         <div
           id="global-search-results"
           role="listbox"
-          className="card absolute left-0 z-40 mt-2 max-h-80 w-full min-w-[min(15rem,100%)] overflow-auto py-1 shadow-lg"
+          className="global-search-results card absolute left-0 z-40 mt-2 max-h-80 w-full overflow-auto py-1 shadow-lg"
         >
           {search.loading || debounced !== query ? (
             <p role="status" className="p-4 text-sm text-slate-500">
@@ -137,8 +137,8 @@ export function GlobalSearch({ scope }) {
                     <Icon size={16} />
                   </span>
                   <span className="min-w-0">
-                    <b className="block truncate text-sm">{result.title}</b>
-                    <small className="block truncate text-slate-500">
+                    <b className="block break-words text-sm md:truncate">{result.title}</b>
+                    <small className="block break-words text-slate-500 md:truncate">
                       {result.type === "medicine" ? "Medicine" : "Invoice"} ·{" "}
                       {result.subtitle}
                     </small>

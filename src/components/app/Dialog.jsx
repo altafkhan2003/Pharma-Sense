@@ -41,6 +41,7 @@ export function Dialog({
     const oldOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     (
+      panel.current?.querySelector("[data-dialog-autofocus]") ||
       panel.current?.querySelector("input:not([readonly]), select, textarea") ||
       panel.current?.querySelector("button")
     )?.focus();

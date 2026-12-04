@@ -1,7 +1,7 @@
 import { stockQuantity } from "../../services/records";
 import { FilterBar } from "../../components/app/FilterBar";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   Boxes,
@@ -31,11 +31,21 @@ const expiryTone = {
   month: "bg-amber-50 text-amber-700",
   safe: "bg-emerald-50 text-emerald-700",
 };
+const statusFilters = [
+  ["all", "All"],
+  ["expired", "Expired"],
+  ["week", "7 Days"],
+  ["month", "8–30 Days"],
+  ["expiring_soon", "Expiring Soon"],
+  ["safe", "Safe"],
+];
 
 export function Expiry() {
   const user = useCurrentUser();
   const [query, setQuery] = useState("");
-  const [state, setState] = useState("all");
+  const [params, setParams] = useSearchParams();
+  const status = params.get("status");
+  const state = statusFilters.some(([key]) => key === status) ? status : "all";
   const [feedback, setFeedback] = useState("");
   const navigate = useNavigate();
   const request = useApiPage("/expiry", { q: query.trim(), status: state });
@@ -129,16 +139,11 @@ export function Expiry() {
               placeholder="Search medicine, brand or batch…"
               query={query}
               setQuery={setQuery}
-              options={[
-                ["all", "All"],
-                ["expired", "Expired"],
-                ["week", "7 Days"],
-                ["month", "8–30 Days"],
-                ["expiring_soon", "Expiring Soon"],
-                ["safe", "Safe"],
-              ]}
+              options={statusFilters}
               value={state}
-              onChange={setState}
+              onChange={(next) =>
+                setParams(next === "all" ? {} : { status: next })
+              }
             />
           </div>
           <ApiFeedback request={request} loadingText="Loading expiry alerts…" />

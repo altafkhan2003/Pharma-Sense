@@ -13,9 +13,14 @@ export function toCsv(headers, rows) {
 }
 export function exportCsv(filename, headers, rows) {
   const csv = toCsv(headers, rows);
-  const url = URL.createObjectURL(
+  downloadBlob(
+    filename,
     new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }),
   );
+}
+
+export function downloadBlob(filename, blob) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;

@@ -7,6 +7,7 @@ import { useWrite } from "../../hooks/useWrite";
 import { DecimalField } from "../DecimalField";
 import { MedicineMaintenanceDialog } from "./MedicineMaintenanceDialog";
 import { MedicineNameField } from "./MedicineNameField";
+import { MedicineBrandField } from "./MedicineBrandField";
 
 const typeDetails = {
   tablets: {
@@ -219,29 +220,28 @@ export function MedicineModal({ close, onSaved, onEdited, canAdjust = true }) {
                   Generated from name, brand, and stock. You can edit it.
                 </span>
               </label>
-              {[
-                ["brand", "Brand", "text"],
-                ["stockQty", `Opening stock (${packaging.pack}s)`, "number"],
-              ]
-                .filter(([key]) => canAdjust || key !== "stockQty")
-                .map(([key, label, type]) => (
-                  <label className="text-sm font-medium" key={key}>
-                    {label}
-                    <input
-                      required={key === "stockQty"}
-                      type={type}
-                      min={key === "stockQty" ? "0" : undefined}
-                      value={data[key]}
-                      onChange={(e) => update(key, e.target.value)}
-                      aria-invalid={Boolean(errors[key])}
-                      aria-describedby={
-                        errors[key] ? `medicine-${key}-error` : undefined
-                      }
-                      className="input mt-1"
-                    />
-                    <FieldError name={key} errors={errors} />
-                  </label>
-                ))}
+              <MedicineBrandField
+                value={data.brand}
+                onChange={(brand) => update("brand", brand)}
+              />
+              {canAdjust && (
+                <label className="text-sm font-medium">
+                  Opening stock ({packaging.pack}s)
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    value={data.stockQty}
+                    onChange={(e) => update("stockQty", e.target.value)}
+                    aria-invalid={Boolean(errors.stockQty)}
+                    aria-describedby={
+                      errors.stockQty ? "medicine-stockQty-error" : undefined
+                    }
+                    className="input mt-1"
+                  />
+                  <FieldError name="stockQty" errors={errors} />
+                </label>
+              )}
               <label className="text-sm font-medium">
                 Type
                 <select

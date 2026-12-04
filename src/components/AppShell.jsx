@@ -22,6 +22,7 @@ import { can, canOpen } from "../services/permissions";
 import { AccountMenu } from "./app/AccountMenu";
 import { useCurrentUser } from "./auth/Protected";
 import { GlobalSearch } from "./app/GlobalSearch";
+import { InventoryNotifications } from "./app/InventoryNotifications";
 const links = [
   ["/dashboard", LayoutDashboard, "Dashboard"],
   ["/stock", Boxes, "Stock Management"],
@@ -253,6 +254,7 @@ export function AppShell({ children }) {
             <GlobalSearch scope={`${searchMedicines}:${searchInvoices}`} />
           )}
           {!searchMedicines && !searchInvoices && <div className="flex-1" />}
+          {searchMedicines && <InventoryNotifications />}
           <AccountMenu user={currentUser} />
         </header>
         <main className="workspace-content">{children}</main>

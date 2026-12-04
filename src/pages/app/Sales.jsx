@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useBlocker } from "react-router-dom";
 import {
   ArrowRight,
@@ -70,6 +70,7 @@ function saleAvailability(medicine, line) {
 }
 
 export function Sales() {
+  const medicineSearchInput = useRef(null);
   const user = useCurrentUser();
   const canCreate = can(user, "sales.create");
   const canView = can(user, "sales.view");
@@ -206,6 +207,7 @@ export function Sales() {
     setError("");
     closeMedicineSearch();
     setFeedback("");
+    requestAnimationFrame(() => medicineSearchInput.current?.focus());
   }
 
   function dismissDiscard() {
@@ -366,6 +368,7 @@ export function Sales() {
                     <Search aria-hidden="true" size={15} />
                     <input
                       id="sale-medicine-search"
+                      ref={medicineSearchInput}
                       aria-label="Search medicines for sale"
                       className="input pr-14"
                       value={query}
@@ -599,7 +602,9 @@ export function Sales() {
               {saving ? "Saving…" : "Complete Sale"} <ArrowRight size={18} />
             </button>
             <p className="mt-3 text-xs leading-5 text-slate-400">
-              Completing this sale records the invoice and updates stock.
+              {cart.length
+                ? "Completing this sale records the invoice and updates stock."
+                : "Add an available medicine to complete the sale."}
             </p>
             {error && (
               <p role="alert" className="mt-3 text-sm text-rose-700">
