@@ -109,13 +109,21 @@ class SqliteWorkflowTests(unittest.TestCase):
         self.assertEqual(self.call("GET", f"/medicines/{med_id}")["stockInBaseUnits"], 60)
         self.call("POST", f"/medicines/{med_id}/batches", {"batchNumber":"THIRD", "expiryDate":second,
             "quantityOnHand":1,"stockInBaseUnits":10},201)
-        sale = self.call("POST", "/sales", {"paymentMethod": "Credit", "customerName": "Credit customer", "customerPhone": "5550102", "items": [{"medicineId": med_id, "quantity": 3}]}, 201)
+        for batch in self.call("GET", f"/medicines/{med_id}/batches")["items"]:
+            self.call("POST", f"/medicines/{med_id}/batches/{batch['id']}/price-approval", {
+                "printedMrp": 112, "packQuantity": 10, "packUnit": "strip", "baseUnit": "tablet",
+                "sourceReference": "Fixture pack label",
+            }, 201)
+        items = [{"medicineId": med_id, "quantity": 3}]
+        quote = self.call("POST", "/sales/preview", {"items": items})
+        sale = self.call("POST", "/sales", {"paymentMethod": "Credit", "customerName": "Credit customer",
+            "customerPhone": "5550102", "items": items, "quoteId": quote["quoteId"]}, 201)
         self.assertEqual(sale["totalAmount"], 336)
         self.assertEqual(sale["taxAmount"], 36)
         self.assertEqual(sale["paymentStatus"], "pending")
         self.assertEqual([(line["batchNumber"], line["quantity"]) for line in sale["lines"]], [("FIRST", 2), ("SECOND", 1)])
         self.assertEqual(self.call("GET", f"/sales/{sale['id']}")["invoiceNumber"], sale["invoiceNumber"])
-        error = self.call("POST", "/sales", {"items": [{"medicineId": med_id, "quantity": 5}]}, 409)
+        error = self.call("POST", "/sales/preview", {"items": [{"medicineId": med_id, "quantity": 5}]}, 409)
         self.assertEqual(error["code"], "INSUFFICIENT_STOCK")
         self.assertEqual(self.call("GET", "/sales")["total"], 1)
         self.assertEqual(self.call("GET", f"/medicines/{med_id}")["stockInBaseUnits"], 40)

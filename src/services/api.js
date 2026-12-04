@@ -19,6 +19,15 @@ export function errorText(error) {
     : error.message;
 }
 
+export function uncertainWrite(error) {
+  return (
+    error.name === "TimeoutError" ||
+    error.code === "NETWORK_ERROR" ||
+    error.code === "INVALID_RESPONSE" ||
+    error.status >= 500
+  );
+}
+
 export function accessToken() {
   return localStorage.getItem(tokenKey);
 }

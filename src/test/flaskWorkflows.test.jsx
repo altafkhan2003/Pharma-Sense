@@ -161,7 +161,7 @@ it("submits numeric IDs, an ISO date and explicit purchase cost without updating
   });
 });
 
-it("preserves a rejected sale and shows the server's saved invoice after a successful retry", async () => {
+it("reviews lot pricing and retries an uncertain sale with its original intent", async () => {
   const invoice = {
     id: 43,
     invoiceNumber: "INV-900",
@@ -172,16 +172,27 @@ it("preserves a rejected sale and shows the server's saved invoice after a succe
     paymentMethod: "Cash",
   };
   let postCount = 0;
+  const quote = {
+    quoteId: "server-quote",
+    totalAmount: 10.45,
+    taxAmount: 0.45,
+    lines: [
+      {
+        medicineId: 72,
+        medicineName: "Test medicine",
+        batchNumber: "LOT-1",
+        quantity: 1,
+        unitPrice: 10.45,
+        lineTotal: 10.45,
+      },
+    ],
+  };
   const fetch = vi.fn(async (url, options) => {
+    if (url.endsWith("/sales/preview")) return success(quote);
     if (options.method === "POST") {
       postCount++;
-      return postCount === 1
-        ? failure(
-            "INSUFFICIENT_STOCK",
-            "The batch has insufficient stock.",
-            409,
-          )
-        : success(invoice);
+      if (postCount === 1) throw new Error("Lost response");
+      return success(invoice);
     }
     if (url.includes("/sales/catalogue"))
       return success({ items: [medicine], total: 1 });
@@ -207,14 +218,16 @@ it("preserves a rejected sale and shows the server's saved invoice after a succe
     "Test",
   );
   fireEvent.click(await screen.findByRole("button", { name: /Test medicine/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Review Prices" }));
+  expect(await screen.findByText(/LOT-1/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Complete Sale" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "INSUFFICIENT_STOCK · The batch has insufficient stock.",
+    "The sale outcome is uncertain.",
   );
   expect(screen.getByLabelText("Customer name")).toHaveValue(
     invoice.customerName,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Complete Sale" }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry Sale" }));
   const link = await screen.findAllByRole("link", { name: "INV-900" });
   expect(link[0]).toHaveAttribute("href", "/sales/43");
   expect(link[0].parentElement).toHaveTextContent("₹10.45 · Paid");
@@ -222,15 +235,15 @@ it("preserves a rejected sale and shows the server's saved invoice after a succe
     screen.queryByRole("dialog", { name: "New Sale" }),
   ).not.toBeInTheDocument();
   const writes = fetch.mock.calls.filter(
-    ([, options]) => options.method !== "GET",
+    ([url, options]) => options.method === "POST" && url.endsWith("/api/sales"),
   );
   expect(writes).toHaveLength(2);
-  expect(writes.every(([url]) => url.endsWith("/api/sales"))).toBe(true);
   expect(writes[0][1].headers["Idempotency-Key"]).toMatch(/^[a-f0-9]{32}$/);
   expect(writes[1][1].headers["Idempotency-Key"]).toBe(
     writes[0][1].headers["Idempotency-Key"],
   );
   expect(JSON.parse(writes[0][1].body)).toEqual({
+    quoteId: quote.quoteId,
     customerName: invoice.customerName,
     customerPhone: "",
     paymentMethod: "Cash",
@@ -268,5 +281,5 @@ it("removes the selected sale line even when it contains 100 packs", async () =>
   expect(
     screen.queryByRole("button", { name: "Remove Test medicine" }),
   ).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Complete Sale" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Review Prices" })).toBeDisabled();
 });

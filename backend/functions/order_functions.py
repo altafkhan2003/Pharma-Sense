@@ -1,12 +1,14 @@
 """Purchase orders and atomic pack receipts."""
 from .write_operations import replayable_write
 from database.db import get_db_connection, transaction
-from .errors import ConflictError, InvalidDataError, RecordNotFound
+from .errors import ConflictError, DomainConflict, InvalidDataError, RecordNotFound
 from .inventory_functions import MAX_STOCK, insert_batch, pack_size, require_medicine, stock_movement
 from .records import amount, bounded_total, date_bounds, day, dto, next_number, page, rows
 
 ORDERS = """
-    SELECT o.*, s.name AS supplier_name, payment.method AS supplier_payment_method,
+    SELECT o.*, f.payable_approval_id, f.payable_amount, f.payable_basis, f.payable_source_reference,
+           f.payable_approved_by, f.payable_approved_at, f.received_amount, f.payable_balance,
+           s.name AS supplier_name, payment.method AS supplier_payment_method,
            payment.amount AS supplier_payment_amount, payment.recorded_at AS supplier_paid_at,
            payment.user_id AS supplier_paid_by_user_id, staff.full_name AS supplier_paid_by,
            COALESCE((SELECT SUM(quantity_ordered) FROM purchase_order_items WHERE purchase_order_id = o.id),0)
@@ -15,6 +17,7 @@ ORDERS = """
                      AND o.expected_delivery_date < date('now','localtime') THEN 'delayed'
                 ELSE o.status END AS display_status
     FROM purchase_orders o JOIN suppliers s ON s.id = o.supplier_id
+    JOIN order_finance f ON f.id = o.id
     LEFT JOIN supplier_payments payment ON payment.order_id = o.id
     LEFT JOIN users staff ON staff.id = payment.user_id
 """
@@ -27,10 +30,10 @@ def list_purchase_orders(filters, number, size):
     connection = get_db_connection()
     result = page(connection, f"""
         SELECT * FROM ({ORDERS})
-        WHERE (order_number LIKE ? OR supplier_name LIKE ?) AND (? = 'all' OR status = ? OR display_status = ?)
+        WHERE (order_number LIKE ? OR supplier_name LIKE ?) AND (? = 'all' OR status = ? OR display_status = ? OR (? = 'unpaid_received' AND status = 'received' AND payable_balance > 0))
           AND (? IS NULL OR supplier_id = ?) AND (? IS NULL OR order_date >= ?) AND (? IS NULL OR order_date <= ?)
         ORDER BY id DESC
-    """, (text, text, status, status, status, supplier, supplier, start, start, end, end), number, size)
+    """, (text, text, status, status, status, status, supplier, supplier, start, start, end, end), number, size)
     result["items"] = [order_status(order) for order in result["items"]]
     row = connection.execute(f"""
         SELECT COUNT(CASE WHEN status NOT IN ('received','cancelled') THEN 1 END),
@@ -38,10 +41,13 @@ def list_purchase_orders(filters, number, size):
                COUNT(CASE WHEN display_status = 'in_transit' THEN 1 END),
                COUNT(CASE WHEN display_status = 'delayed' THEN 1 END),
                COUNT(CASE WHEN status = 'received' THEN 1 END),
-               COALESCE(SUM(CASE WHEN status NOT IN ('received','cancelled') THEN total_amount - amount_paid END),0)
+               COALESCE(SUM(CASE WHEN status NOT IN ('received','cancelled') THEN total_amount - amount_paid END),0),
+               ROUND(COALESCE(SUM(CASE WHEN status = 'received' AND payable_balance > 0 THEN payable_balance END),0),2),
+               COUNT(CASE WHEN status = 'received' AND payable_approval_id IS NULL THEN 1 END),
+               ROUND(COALESCE(SUM(CASE WHEN status = 'received' AND payable_balance < 0 THEN -payable_balance END),0),2)
         FROM ({ORDERS})
     """).fetchone()
-    result["summary"] = dict(zip(("activeCount", "processingCount", "inTransitCount", "delayedCount", "receivedCount", "outstandingValue"), row))
+    result["summary"] = dict(zip(("activeCount", "processingCount", "inTransitCount", "delayedCount", "receivedCount", "outstandingValue", "approvedAmountDue", "pendingPayableApprovals", "overpaidAmount"), row))
     return result
 
 
@@ -82,6 +88,10 @@ def read_purchase_order(conn, order_id):
             by_receipt.setdefault(line["receiptId"], []).append(line)
         for receipt in order["receipts"]:
             receipt["lines"] = by_receipt.get(receipt["id"], [])
+        order["payableApprovals"] = rows(conn.execute("""
+            SELECT p.*, u.full_name AS approved_by_name FROM order_payable_approvals p
+            JOIN users u ON u.id = p.approved_by WHERE p.order_id = ? ORDER BY p.id DESC
+        """, (order_id,)))
         order["legacyReceiptMovements"] = rows(conn.execute("""
             SELECT s.id, s.created_at, s.reason, u.full_name AS performed_by, b.batch_number, b.expiry_date,
                    m.name AS medicine_name, s.quantity_change, COALESCE(m.base_unit, m.unit) AS unit
@@ -161,7 +171,7 @@ def _receive_purchase_order(conn, order_id, payload, user_id):
         if item["expiryDate"] < day():
             raise InvalidDataError("Expired batches cannot be received.")
         medicine = require_medicine(conn, line["medicine_id"])
-        purchase_price = item["purchasePrice"] if item["purchasePrice"] is not None else line["unit_cost"]
+        purchase_price = str(amount(item["purchasePrice"] if item["purchasePrice"] is not None else line["unit_cost"]))
         if not medicine["package_unit"] or medicine["catalogue_only"]:
             raise InvalidDataError("Set the pack unit before receiving this medicine.")
         batches = conn.execute("""
@@ -251,19 +261,66 @@ def transition_order(order_id, status):
         return get_purchase_order(order_id)
 
 
-def pay_supplier(order_id, method, user_id, operation_key):
-    def record():
-        order = conn.execute("SELECT * FROM purchase_orders WHERE id = ?", (order_id,)).fetchone()
+def approve_payable(order_id, payload, user_id):
+    with transaction() as conn:
+        order = conn.execute("""
+            SELECT o.status, f.* FROM purchase_orders o JOIN order_finance f ON f.id = o.id
+            WHERE o.id = ?
+        """, (order_id,)).fetchone()
         if order is None:
             raise RecordNotFound("Purchase order not found.")
-        due = amount(order["total_amount"]) - amount(order["amount_paid"])
-        if order["status"] != "received" or due <= 0:
-            raise ConflictError("Only fully received orders with a balance can be paid.")
+        if order["status"] != "received":
+            raise DomainConflict("ORDER_NOT_RECEIVED", "Fully receive the order before approving a payable.")
+        if payload["previousApprovalId"] != order["payable_approval_id"]:
+            raise DomainConflict("PAYABLE_CHANGED", "Another approval was recorded. Reload the order before continuing.")
+        if order["payable_approval_id"] is not None and conn.execute(
+            "SELECT 1 FROM supplier_payments WHERE order_id = ?", (order_id,)
+        ).fetchone():
+            raise DomainConflict("PAYABLE_ALREADY_SETTLED", "This payable has a posted payment. Review corrections outside this workflow.")
+        received = order["received_amount"]
+        if payload["basis"] == "receipts":
+            incomplete = conn.execute("""
+                SELECT 1 FROM purchase_order_items i
+                WHERE i.purchase_order_id = ? AND (i.quantity_received <> i.quantity_ordered
+                    OR i.quantity_received <> COALESCE((
+                        SELECT SUM(line.quantity_received) FROM purchase_receipt_items line
+                        JOIN purchase_receipts receipt ON receipt.id = line.receipt_id
+                        WHERE line.order_item_id = i.id AND receipt.order_id = i.purchase_order_id
+                    ), 0)) LIMIT 1
+            """, (order_id,)).fetchone()
+            if received is None or incomplete:
+                raise DomainConflict("RECEIPT_COST_INCOMPLETE", "Receipt costs are incomplete. Review the supplier invoice.")
+            if amount(received) != amount(payload["amount"]):
+                raise DomainConflict("PAYABLE_CHANGED", "The proposed amount must match the recorded receipt total.")
+        conn.execute("""
+            INSERT INTO order_payable_approvals (order_id, amount, received_amount, basis, source_reference, approved_by)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (order_id, str(payload["amount"]), received, payload["basis"], payload["sourceReference"], user_id))
+        return get_purchase_order(order_id)
+
+
+def pay_supplier(order_id, payload, user_id, operation_key):
+    def record():
+        order = conn.execute("""
+            SELECT o.status, f.* FROM purchase_orders o JOIN order_finance f ON f.id = o.id
+            WHERE o.id = ?
+        """, (order_id,)).fetchone()
+        if order is None:
+            raise RecordNotFound("Purchase order not found.")
+        if order["status"] != "received" or order["payable_approval_id"] is None:
+            raise DomainConflict("PAYABLE_APPROVAL_REQUIRED", "Approve a fully received order's payable before settling it.")
+        if payload.get("payableApprovalId") != order["payable_approval_id"]:
+            raise DomainConflict("PAYABLE_CHANGED", "Review the current approval and payable balance before paying.")
+        due = amount(order["payable_balance"])
+        if due < 0:
+            raise DomainConflict("SUPPLIER_OVERPAID", "Posted payments exceed the approved payable. Review the overpayment.")
+        if due == 0 or conn.execute("SELECT 1 FROM supplier_payments WHERE order_id = ?", (order_id,)).fetchone():
+            raise DomainConflict("SUPPLIER_PAYMENT_CLOSED", "This order has no payable balance eligible for settlement.")
         conn.execute("INSERT INTO supplier_payments (order_id, amount, method, user_id) VALUES (?, ?, ?, ?)",
-                     (order_id, str(due), method, user_id))
-        conn.execute("UPDATE purchase_orders SET amount_paid = total_amount, updated_at = datetime('now','localtime') WHERE id = ?",
-                     (order_id,))
+                     (order_id, str(due), payload["method"], user_id))
+        conn.execute("UPDATE purchase_orders SET amount_paid = ?, updated_at = datetime('now','localtime') WHERE id = ?",
+                     (order["payable_amount"], order_id))
         return get_purchase_order(order_id)
 
     with transaction() as conn:
-        return replayable_write(conn, user_id, operation_key, f"supplier-payment:{order_id}", {"method": method}, record)
+        return replayable_write(conn, user_id, operation_key, f"supplier-payment:{order_id}", payload, record)

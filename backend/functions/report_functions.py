@@ -120,12 +120,14 @@ def purchase_line_report(filters, number, size):
     return page(get_db_connection(), f"""
         SELECT o.order_number, o.order_date, o.supplier_name, m.name AS medicine_name,
             line.quantity_ordered, line.quantity_received, m.package_unit, line.unit_cost,
-            line.line_total, o.status, o.display_status
+            line.line_total, o.status, o.display_status, o.received_amount, o.payable_amount,
+            o.amount_paid, o.payable_balance, o.payable_basis
         FROM ({ORDERS}) o JOIN purchase_order_items line ON line.purchase_order_id = o.id
         JOIN medicines m ON m.id = line.medicine_id
         WHERE (:q = '' OR instr(lower(o.order_number), lower(:q))
             OR instr(lower(o.supplier_name), lower(:q)) OR instr(lower(m.name), lower(:q)))
-            AND (:status = 'all' OR :status IN (o.status, o.display_status))
+            AND (:status = 'all' OR :status IN (o.status, o.display_status)
+                OR (:status = 'unpaid_received' AND o.status = 'received' AND o.payable_balance > 0))
             AND (:supplierId IS NULL OR o.supplier_id = :supplierId)
             AND (:supplier = '' OR instr(lower(o.supplier_name), lower(:supplier)))
             AND (:start IS NULL OR o.order_date >= :start) AND (:end IS NULL OR o.order_date <= :end)

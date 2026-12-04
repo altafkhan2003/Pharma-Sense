@@ -123,6 +123,7 @@ export function Orders() {
                     "In transit",
                     "Partially received",
                     "Received",
+                    "Unpaid received",
                     "Delayed",
                     "Cancelled",
                   ].map((option) => [option, option])}

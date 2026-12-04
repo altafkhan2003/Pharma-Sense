@@ -16,6 +16,9 @@ import { useCurrentUser } from "../../components/auth/Protected";
 import { can } from "../../services/permissions";
 import { useApiData, useApiPage } from "../../hooks/useApiData";
 import { MedicineMaintenanceDialog } from "../../components/app/MedicineMaintenanceDialog";
+import { Dialog, DialogHeading } from "../../components/app/Dialog";
+import { useWrite } from "../../hooks/useWrite";
+import { apiRequest } from "../../services/api";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 import {
   displayDate,
@@ -28,6 +31,9 @@ export function MedicineDetails() {
   const user = useCurrentUser();
   const canChange = can(user, "inventory.change");
   const canAdjust = can(user, "stock.adjust");
+  const owner = user?.role === "owner";
+  const [pricing, setPricing] = useState(null);
+  const reactivation = useWrite();
   const [adjusting, setAdjusting] = useState(null);
   const [mode, setMode] = useState(null);
   const [feedback, setFeedback] = useState("");
@@ -74,6 +80,23 @@ export function MedicineDetails() {
         action={
           <>
             {back}
+            {owner && !medicine.isActive && (
+              <button
+                className="btn-primary"
+                disabled={reactivation.saving}
+                onClick={() =>
+                  reactivation.submit(
+                    () => apiRequest(`${path}/reactivate`, { method: "POST" }),
+                    () => {
+                      setFeedback("Medicine reactivated.");
+                      refresh();
+                    },
+                  )
+                }
+              >
+                Reactivate medicine
+              </button>
+            )}
             {canChange && (
               <button
                 className="btn-secondary"
@@ -90,6 +113,11 @@ export function MedicineDetails() {
           </>
         }
       />
+      {reactivation.error && (
+        <p role="alert" className="api-error">
+          {reactivation.error}
+        </p>
+      )}
       {feedback && (
         <p role="status" className="mb-4 text-brand-700">
           {feedback}
@@ -154,6 +182,17 @@ export function MedicineDetails() {
                     <span className="text-slate-600">
                       Expires {displayDate(batch.expiryDate)}
                     </span>
+                    {owner && medicine.isActive && (
+                      <button
+                        className="btn-secondary"
+                        onClick={() => setPricing(batch)}
+                        aria-label={`Approve lot price for batch ${batch.batchNumber}`}
+                      >
+                        {batch.priceApprovalId
+                          ? "Review lot price"
+                          : "Approve lot price"}
+                      </button>
+                    )}
                     {canAdjust && Boolean(medicine.isActive) && (
                       <button
                         className="btn-secondary"
@@ -164,6 +203,11 @@ export function MedicineDetails() {
                       </button>
                     )}
                   </div>
+                  <p className="text-xs text-slate-600">
+                    {batch.priceApprovalId
+                      ? `Approved MRP ${money(batch.mrp)}${batch.currentPriceLimit == null ? "" : ` · Current limit ${money(batch.currentPriceLimit)}`}`
+                      : "Lot price approval required"}
+                  </p>
                 </li>
               ))}
             </ul>
@@ -242,6 +286,19 @@ export function MedicineDetails() {
           ))}
         <Pagination request={movements} />
       </section>
+      {pricing && owner && (
+        <LotPriceDialog
+          medicine={medicine}
+          batch={pricing}
+          path={path}
+          close={() => setPricing(null)}
+          onSaved={() => {
+            setPricing(null);
+            setFeedback("Lot price approval recorded.");
+            refresh();
+          }}
+        />
+      )}
       {adjusting && canAdjust && (
         <StockAdjustmentDialog
           batch={adjusting}
@@ -271,5 +328,130 @@ export function MedicineDetails() {
         />
       )}
     </Layout>
+  );
+}
+
+function LotPriceDialog({ medicine, batch, path, close, onSaved }) {
+  const write = useWrite();
+
+  function submit(event) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const currentPriceLimit = fields.get("currentPriceLimit");
+    write.submit(
+      () =>
+        apiRequest(`${path}/batches/${batch.id}/price-approval`, {
+          method: "POST",
+          body: {
+            printedMrp: fields.get("printedMrp"),
+            currentPriceLimit: currentPriceLimit || null,
+            packQuantity: fields.get("packQuantity"),
+            packUnit: fields.get("packUnit"),
+            baseUnit: fields.get("baseUnit"),
+            sourceReference: fields.get("sourceReference"),
+            correctRecordedMrp: fields.has("correctRecordedMrp"),
+          },
+        }),
+      onSaved,
+    );
+  }
+
+  return (
+    <Dialog title="Approve lot price" close={close} busy={write.saving}>
+      {({ requestClose }) => (
+        <form className="dialog-panel max-w-lg" onSubmit={submit}>
+          <DialogHeading
+            title="Approve lot price"
+            description={`${medicine.name} · ${batch.batchNumber}`}
+            onClose={requestClose}
+          />
+          <fieldset
+            disabled={write.saving}
+            className="dialog-body grid gap-3 sm:grid-cols-2"
+          >
+            <p className="text-sm sm:col-span-2">
+              Compare the label with the configured pack of{" "}
+              {medicine.packageQuantity ?? "—"} {medicine.baseUnit} per{" "}
+              {medicine.packageUnit}. Recorded MRP {money(batch.mrp)}.
+            </p>
+            <label className="text-sm font-medium">
+              Printed pack MRP
+              <input
+                className="input mt-1"
+                name="printedMrp"
+                type="number"
+                required
+                min="0"
+                step="0.01"
+              />
+            </label>
+            <label className="text-sm font-medium">
+              Current pack price limit, if applicable
+              <input
+                className="input mt-1"
+                name="currentPriceLimit"
+                type="number"
+                min="0"
+                step="0.01"
+              />
+            </label>
+            <label className="text-sm font-medium">
+              Verified units per pack
+              <input
+                className="input mt-1"
+                name="packQuantity"
+                type="number"
+                required
+                min="1"
+                step="1"
+              />
+            </label>
+            <label className="text-sm font-medium">
+              Verified pack unit
+              <input
+                className="input mt-1"
+                name="packUnit"
+                required
+                maxLength={40}
+              />
+            </label>
+            <label className="text-sm font-medium">
+              Verified base unit
+              <input className="input mt-1" name="baseUnit" maxLength={40} />
+            </label>
+            <label className="text-sm font-medium">
+              Label and price-list reference
+              <input
+                className="input mt-1"
+                name="sourceReference"
+                required
+                maxLength={500}
+              />
+            </label>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <input name="correctRecordedMrp" type="checkbox" /> Confirm
+              correction if the recorded MRP differs from the verified label.
+            </label>
+            {write.error && (
+              <p role="alert" className="api-error sm:col-span-2">
+                {write.error}
+              </p>
+            )}
+          </fieldset>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={requestClose}
+            >
+              Cancel
+            </button>
+            <button className="btn-primary" disabled={write.saving}>
+              Approve lot price
+            </button>
+          </div>
+        </form>
+      )}
+    </Dialog>
   );
 }

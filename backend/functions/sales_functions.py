@@ -1,9 +1,14 @@
 """Invoice reads and atomic, first-expiry-first-out pack sales."""
-from decimal import Decimal
+from decimal import Decimal, ROUND_DOWN
+import hashlib
+import hmac
+import json
+
+from flask import current_app
 
 from .write_operations import replayable_write
 from database.db import get_db_connection, transaction
-from .errors import ConflictError, InsufficientStockError, InvalidDataError, RecordNotFound
+from .errors import ConflictError, DomainConflict, InsufficientStockError, InvalidDataError, RecordNotFound
 from .inventory_functions import pack_size, require_medicine, stock_movement
 from .records import amount, bounded_total, date_bounds, day, dto, next_number, page, rows
 
@@ -67,6 +72,32 @@ def get_sale(sale_id):
     return invoice
 
 
+def approve_lot_price(medicine_id, batch_id, data, user_id):
+    with transaction() as conn:
+        medicine = require_medicine(conn, medicine_id)
+        batch = conn.execute(
+            "SELECT * FROM medicine_batches WHERE id = ? AND medicine_id = ?", (batch_id, medicine_id)
+        ).fetchone()
+        if batch is None:
+            raise RecordNotFound("Batch not found.")
+        pack = (medicine["package_quantity"], medicine["package_unit"], medicine["base_unit"])
+        if (None in pack[:2] or pack[0] <= 0 or pack !=
+                (data["packQuantity"], data["packUnit"], data["baseUnit"])):
+            raise InvalidDataError("The verified label pack and units must match the configured medicine.")
+        printed = data["printedMrp"]
+        if batch["mrp"] is not None and Decimal(str(batch["mrp"])) != printed and not data["correctRecordedMrp"]:
+            raise DomainConflict("LOT_MRP_CONFLICT", "The printed MRP differs from the recorded MRP. Review and confirm the correction.")
+        approval = conn.execute("""
+            INSERT INTO lot_price_approvals (batch_id, printed_mrp, current_price_limit,
+                pack_quantity, pack_unit, base_unit, source_reference, approved_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (batch_id, str(printed), str(data["currentPriceLimit"]) if data["currentPriceLimit"] is not None else None,
+              *pack, data["sourceReference"], user_id)).lastrowid
+        conn.execute("UPDATE medicine_batches SET mrp = ?, updated_at = datetime('now') WHERE id = ?",
+                     (str(printed), batch_id))
+        return dto(conn.execute("SELECT * FROM lot_price_approvals WHERE id = ?", (approval,)).fetchone())
+
+
 def allocate(connection, line):
     medicine = require_medicine(connection, line["medicineId"])
     mode = line.get("quantityMode", "pack")
@@ -79,8 +110,13 @@ def allocate(connection, line):
     stock_per_item = 1 if loose else size
     remaining = line["quantity"]
     batches = connection.execute("""
-        SELECT * FROM medicine_batches WHERE medicine_id = ? AND expiry_date >= ?
-          AND stock_in_base_units >= ? ORDER BY expiry_date, id
+        SELECT b.*, p.id AS approval_id, p.printed_mrp, p.current_price_limit,
+               p.pack_quantity, p.pack_unit, p.base_unit
+        FROM medicine_batches b LEFT JOIN lot_price_approvals p ON p.id = (
+            SELECT id FROM lot_price_approvals WHERE batch_id = b.id ORDER BY id DESC LIMIT 1
+        )
+        WHERE b.medicine_id = ? AND b.expiry_date >= ?
+            AND b.stock_in_base_units >= ? ORDER BY b.expiry_date, b.id
     """, (medicine["id"], day(), stock_per_item))
     allocation = []
     for batch in batches:
@@ -100,10 +136,62 @@ def allocate(connection, line):
     if not isinstance(price, (int, float)) or not 0 <= price <= 9_999_999_999.99:
         raise InvalidDataError(f"Set a valid selling price for {medicine['name']} before selling it.")
     price = amount(price)
-    total = price * line["quantity"]
+    unit = medicine["base_unit"] if loose else medicine["package_unit"]
+    priced = []
+    for batch, quantity in allocation:
+        if (batch["approval_id"] is None or batch["mrp"] != batch["printed_mrp"] or
+                (batch["pack_quantity"], batch["pack_unit"], batch["base_unit"]) !=
+                (medicine["package_quantity"], medicine["package_unit"], medicine["base_unit"])):
+            raise DomainConflict("LOT_PRICE_UNAPPROVED",
+                                 f"Verify the price and pack for {medicine['name']}, batch {batch['batch_number']}.")
+        limit = Decimal(str(batch["printed_mrp"]))
+        if batch["current_price_limit"] is not None:
+            limit = min(limit, Decimal(str(batch["current_price_limit"])))
+        ceiling = (limit / (size if loose else 1)).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+        charged = min(price, ceiling)
+        priced.append((batch, quantity, charged, ceiling))
+    total = sum(quantity * charged for _, quantity, charged, _ in priced)
     tax = amount(total * Decimal(str(tax_rate)) / (100 + Decimal(str(tax_rate))))
-    unit = medicine["base_unit"] if loose else medicine["package_unit"] or medicine["unit"]
-    return medicine, allocation, price, tax_rate, total, tax, stock_per_item, unit, mode
+    return medicine, priced, tax_rate, total, tax, stock_per_item, unit, mode
+
+
+def _quote_digest(value):
+    return hmac.new(current_app.secret_key.encode() if isinstance(current_app.secret_key, str)
+                    else current_app.secret_key, json.dumps(value, separators=(",", ":")).encode(),
+                    hashlib.sha256).hexdigest()
+
+
+def prepare_sale(conn, items):
+    prepared = [allocate(conn, line) for line in items]
+    total = sum(line[3] for line in prepared)
+    bounded_total(total, "Invoice total")
+    tax = sum(line[4] for line in prepared)
+    stock_signature = []
+    price_signature = []
+    lines = []
+    for medicine, batches, tax_rate, _, _, _, unit, mode in prepared:
+        for batch, quantity, price, ceiling in batches:
+            stock_signature.append([medicine["id"], batch["id"], quantity, mode, unit])
+            price_signature.append([batch["approval_id"], str(price), str(ceiling), tax_rate])
+            lines.append({
+                "medicineId": medicine["id"], "medicineName": medicine["name"],
+                "batchNumber": batch["batch_number"], "expiryDate": batch["expiry_date"],
+                "quantity": quantity, "unit": unit,
+                "unitPrice": float(price), "unitPriceCeiling": float(ceiling),
+                "lineTotal": float(price * quantity),
+            })
+    quote = {
+        "quoteId": f"{_quote_digest(stock_signature)}.{_quote_digest(price_signature)}",
+        "subtotal": float(total - tax), "taxAmount": float(tax), "totalAmount": float(total), "lines": lines,
+    }
+    return prepared, total, tax, quote
+
+
+def preview_sale(items):
+    conn = get_db_connection()
+    with conn:
+        conn.execute("BEGIN")
+        return prepare_sale(conn, items)[3]
 
 
 def create_sale(payload, user_id, operation_key):
@@ -113,10 +201,16 @@ def create_sale(payload, user_id, operation_key):
 
 
 def _create_sale(conn, payload, user_id):
-    prepared = [allocate(conn, line) for line in payload["items"]]
-    total = sum(line[4] for line in prepared)
-    bounded_total(total, "Invoice total")
-    tax = sum(line[5] for line in prepared)
+    submitted_quote = payload.get("quoteId")
+    if not submitted_quote:
+        raise DomainConflict("SALE_QUOTE_REQUIRED", "Review the lot prices before posting this sale.")
+    prepared, total, tax, quote = prepare_sale(conn, payload["items"])
+    expected_stock, expected_price = quote["quoteId"].split(".")
+    submitted_stock, submitted_price = submitted_quote.split(".")
+    if not hmac.compare_digest(expected_stock, submitted_stock):
+        raise DomainConflict("STOCK_CHANGED", "The allocated batches have changed. Review the updated sale preview.")
+    if not hmac.compare_digest(expected_price, submitted_price):
+        raise DomainConflict("STALE_PRICE", "The lot pricing has changed. Review the updated sale preview.")
     method = payload["paymentMethod"]
     paid = method != "Credit"
     prefix = conn.execute("SELECT invoice_prefix FROM store_settings ORDER BY id LIMIT 1").fetchone()
@@ -129,10 +223,10 @@ def _create_sale(conn, payload, user_id):
           "paid" if paid else "pending", str(total - tax), str(tax), str(total),
           str(total if paid else 0), user_id, payload["notes"]))
     sale_id = cursor.lastrowid
-    for medicine, batches, price, tax_rate, line_total, line_tax, stock_per_item, unit, mode in prepared:
+    for medicine, batches, tax_rate, line_total, line_tax, stock_per_item, unit, mode in prepared:
         cumulative = 0
         previous_tax = 0
-        for batch, quantity in batches:
+        for batch, quantity, price, ceiling in batches:
             gross = quantity * price
             cumulative += gross
             cumulative_tax = amount(line_tax * cumulative / line_total) if line_total else 0
@@ -141,10 +235,11 @@ def _create_sale(conn, payload, user_id):
             conn.execute("""
                 INSERT INTO sale_items (sale_id, medicine_id, medicine_batch_id, medicine_name_snapshot,
                     sku_snapshot, batch_number_snapshot, quantity, unit_price, tax_rate, tax_amount, line_total,
-                    quantity_mode, unit_snapshot)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    quantity_mode, unit_snapshot, lot_price_approval_id, unit_price_ceiling)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (sale_id, medicine["id"], batch["id"], medicine["name"], medicine["sku"],
-                  batch["batch_number"], quantity, str(price), tax_rate, str(batch_tax), str(gross), mode, unit))
+                  batch["batch_number"], quantity, str(price), tax_rate, str(batch_tax), str(gross), mode, unit,
+                  batch["approval_id"], str(ceiling)))
             units = quantity * stock_per_item
             remaining_units = batch["stock_in_base_units"] - units
             conn.execute("""

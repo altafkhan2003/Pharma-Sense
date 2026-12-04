@@ -39,6 +39,7 @@ export function OrderDetails() {
   const status = order?.workflowStatus ?? order?.status;
   const user = useCurrentUser();
   const [paying, setPaying] = useState(false);
+  const [approving, setApproving] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const statusWrite = useWrite();
   const [receiving, setReceiving] = useState(false);
@@ -53,14 +54,17 @@ export function OrderDetails() {
     canReceive &&
     ["processing", "in_transit"].includes(status) &&
     !order.lines.some((line) => line.quantityReceived > 0);
-  const due = order
-    ? Math.round((order.totalAmount - order.amountPaid) * 100) / 100
-    : 0;
+  const due = order?.payableBalance;
+  const canApprove =
+    user?.role === "owner" &&
+    status === "received" &&
+    !(order?.payableApprovalId && order?.supplierPaidAt);
   const canPay =
     can(user, "orders.view") &&
     can(user, "suppliers.manage") &&
     status === "received" &&
-    due > 0;
+    due > 0 &&
+    !order.supplierPaidAt;
 
   function transition(nextStatus) {
     statusWrite.submit(
@@ -109,6 +113,16 @@ export function OrderDetails() {
                 Cancel order
               </button>
             )}
+            {canApprove && (
+              <button
+                className="btn-secondary"
+                onClick={() => setApproving(true)}
+              >
+                {order.payableApprovalId
+                  ? "Revise payable approval"
+                  : "Approve payable"}
+              </button>
+            )}
             {canPay && (
               <button className="btn-primary" onClick={() => setPaying(true)}>
                 Record supplier payment
@@ -135,11 +149,24 @@ export function OrderDetails() {
           {statusWrite.error}
         </p>
       )}
+      {approving && canApprove && (
+        <PayableDialog
+          order={order}
+          path={path}
+          close={() => setApproving(false)}
+          onSaved={() => {
+            setApproving(false);
+            setFeedback("Payable approval recorded.");
+            request.refresh();
+          }}
+        />
+      )}
       {paying && canPay && (
         <PaymentDialog
           title="Record supplier payment"
           path={`${path}/payment`}
           amount={due}
+          payableApprovalId={order.payableApprovalId}
           close={() => setPaying(false)}
           onSaved={() => {
             setPaying(false);
@@ -218,9 +245,29 @@ export function OrderDetails() {
               items={[
                 ["Supplier", order.supplierName],
                 ["Expected delivery", displayDate(order.expectedDeliveryDate)],
-                ["Total amount", money(order.totalAmount)],
+                ["Original quote", money(order.totalAmount)],
+                ["Recorded receipt cost", money(order.receivedAmount)],
                 ...(status === "received"
-                  ? [["Supplier balance due", money(due)]]
+                  ? [
+                      [
+                        "Approved payable",
+                        order.payableAmount == null
+                          ? "Approval required"
+                          : money(order.payableAmount),
+                      ],
+                      ["Posted payments", money(order.amountPaid)],
+                      ...(due == null
+                        ? []
+                        : [
+                            [
+                              due < 0 ? "Overpayment" : "Supplier balance due",
+                              money(Math.abs(due)),
+                            ],
+                          ]),
+                      ...(order.payableSourceReference
+                        ? [["Approval source", order.payableSourceReference]]
+                        : []),
+                    ]
                   : []),
                 ...(order.supplierPaymentMethod
                   ? [
@@ -358,6 +405,106 @@ export function OrderDetails() {
         </>
       )}
     </Layout>
+  );
+}
+
+function PayableDialog({ order, path, close, onSaved }) {
+  const [basis, setBasis] = useState(
+    order.receivedAmount == null ? "invoice" : "receipts",
+  );
+  const [amount, setAmount] = useState("");
+  const [reference, setReference] = useState("");
+  const write = useWrite();
+
+  return (
+    <Dialog title="Approve payable" close={close} busy={write.saving}>
+      {({ requestClose }) => (
+        <form
+          className="dialog-panel max-w-md"
+          onSubmit={(event) => {
+            event.preventDefault();
+            write.submit(
+              () =>
+                apiRequest(`${path}/payable`, {
+                  method: "POST",
+                  body: {
+                    basis,
+                    amount:
+                      basis === "receipts" ? order.receivedAmount : amount,
+                    sourceReference: reference,
+                    previousApprovalId: order.payableApprovalId ?? null,
+                  },
+                }),
+              onSaved,
+            );
+          }}
+        >
+          <DialogHeading
+            title="Approve payable"
+            description={order.orderNumber}
+            onClose={requestClose}
+          />
+          <fieldset disabled={write.saving} className="dialog-body space-y-3">
+            <label className="block text-sm font-medium">
+              Approval basis
+              <select
+                className="input mt-1"
+                value={basis}
+                onChange={(event) => setBasis(event.target.value)}
+              >
+                {order.receivedAmount != null && (
+                  <option value="receipts">
+                    Recorded receipts · {money(order.receivedAmount)}
+                  </option>
+                )}
+                <option value="invoice">Supplier invoice</option>
+              </select>
+            </label>
+            {basis === "invoice" && (
+              <label className="block text-sm font-medium">
+                Approved invoice amount
+                <input
+                  className="input mt-1"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                />
+              </label>
+            )}
+            <label className="block text-sm font-medium">
+              Source reference
+              <input
+                className="input mt-1"
+                required
+                maxLength={500}
+                value={reference}
+                onChange={(event) => setReference(event.target.value)}
+              />
+            </label>
+            {write.error && (
+              <p className="api-error" role="alert">
+                {write.error}
+              </p>
+            )}
+          </fieldset>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={requestClose}
+            >
+              Cancel
+            </button>
+            <button className="btn-primary" disabled={write.saving}>
+              Approve payable
+            </button>
+          </div>
+        </form>
+      )}
+    </Dialog>
   );
 }
 

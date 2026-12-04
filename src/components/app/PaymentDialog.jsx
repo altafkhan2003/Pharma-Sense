@@ -4,7 +4,14 @@ import { money } from "./PageLayout";
 import { useOperation } from "../../hooks/useOperation";
 import { useWrite } from "../../hooks/useWrite";
 
-export function PaymentDialog({ title, path, amount, close, onSaved }) {
+export function PaymentDialog({
+  title,
+  path,
+  amount,
+  payableApprovalId,
+  close,
+  onSaved,
+}) {
   const [method, setMethod] = useState("Cash");
   const send = useOperation();
   const write = useWrite();
@@ -15,7 +22,14 @@ export function PaymentDialog({ title, path, amount, close, onSaved }) {
           className="dialog-panel max-w-md"
           onSubmit={(event) => {
             event.preventDefault();
-            write.submit(() => send(path, { method }), onSaved);
+            write.submit(
+              () =>
+                send(path, {
+                  method,
+                  ...(payableApprovalId == null ? {} : { payableApprovalId }),
+                }),
+              onSaved,
+            );
           }}
         >
           <DialogHeading

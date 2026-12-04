@@ -10,11 +10,14 @@ FIELDS = {
 }
 SUPPLIERS = """
     SELECT s.*, MAX(o.order_date) AS last_order_date,
-        COALESCE(SUM(CASE WHEN o.status = 'received' THEN MAX(o.total_amount - o.amount_paid, 0) END),0) AS outstanding_amount,
+        ROUND(COALESCE(SUM(CASE WHEN o.status = 'received' AND f.payable_balance > 0 THEN f.payable_balance END),0),2) AS outstanding_amount,
+        COUNT(CASE WHEN o.status = 'received' AND f.payable_approval_id IS NULL THEN 1 END) AS pending_payable_approvals,
+        ROUND(COALESCE(SUM(CASE WHEN o.status = 'received' AND f.payable_balance < 0 THEN -f.payable_balance END),0),2) AS overpaid_amount,
         COALESCE(SUM(CASE WHEN o.status != 'cancelled' AND strftime('%Y-%m',o.order_date) = strftime('%Y-%m','now','localtime')
                    THEN o.total_amount END),0) AS monthly_order_value,
         COUNT(CASE WHEN o.status NOT IN ('received','cancelled') THEN 1 END) AS pending_orders
-    FROM suppliers s LEFT JOIN purchase_orders o ON o.supplier_id = s.id GROUP BY s.id
+    FROM suppliers s LEFT JOIN purchase_orders o ON o.supplier_id = s.id
+    LEFT JOIN order_finance f ON f.id = o.id GROUP BY s.id
 """
 
 
@@ -34,16 +37,17 @@ def list_suppliers(filters, number, size, can_view_orders=True):
         supplier["followUpRequired"] = bool(supplier["followUpRequired"])
     totals = conn.execute(f"""
         SELECT COUNT(*), COUNT(CASE WHEN lower(status) = 'active' THEN 1 END),
-          COALESCE(SUM(pending_orders),0), COALESCE(SUM(outstanding_amount),0) FROM ({SUPPLIERS})
+          COALESCE(SUM(pending_orders),0), ROUND(COALESCE(SUM(outstanding_amount),0),2),
+          COALESCE(SUM(pending_payable_approvals),0), ROUND(COALESCE(SUM(overpaid_amount),0),2) FROM ({SUPPLIERS})
     """).fetchone()
-    summary = dict(zip(("total", "active", "pending", "payable"), totals))
+    summary = dict(zip(("total", "active", "pending", "payable", "pendingPayableApprovals", "overpaidAmount"), totals))
     if not can_view_orders:
         summary = {key: summary[key] for key in ("total", "active")}
     return {**result, "items": [supplier_fields(item, can_view_orders) for item in result["items"]], "summary": summary}
 
 
 def supplier_fields(supplier, can_view_orders):
-    order_fields = {"hasPendingOrder", "lastOrderDate", "monthlyOrderValue", "outstandingAmount", "pendingOrders"}
+    order_fields = {"hasPendingOrder", "lastOrderDate", "monthlyOrderValue", "outstandingAmount", "pendingOrders", "pendingPayableApprovals", "overpaidAmount"}
     return supplier if can_view_orders else {key: value for key, value in supplier.items() if key not in order_fields}
 
 

@@ -5,7 +5,7 @@ from .filters import order_filters
 from functions.errors import InvalidDataError, RecordNotFound
 from functions.records import day
 from .common import (
-    api_endpoint, require_permissions, current_user_id, get_json_object, optional_string,
+    api_endpoint, owner_required, money_amount, require_permissions, current_user_id, get_json_object, optional_string,
     operation_key, pagination_args, query_text, positive_int, positive_number, required_string, success, iso_date,
 )
 
@@ -119,12 +119,36 @@ def transition_order(order_id):
     return success(order_functions.transition_order(order_id, status))
 
 
+@bp.post("/<int:order_id>/payable")
+@api_endpoint
+@owner_required
+def approve_payable(order_id):
+    data = get_json_object()
+    basis = data.get("basis")
+    if basis not in ("receipts", "invoice"):
+        raise InvalidDataError("Choose receipts or supplier invoice as the approval source.")
+    if "previousApprovalId" not in data:
+        raise InvalidDataError("Supply the previous payable approval ID, or null for the first approval.")
+    previous = data["previousApprovalId"]
+    payload = {
+        "basis": basis,
+        "amount": money_amount(data.get("amount"), "Approved amount"),
+        "sourceReference": required_string(data, "sourceReference", "Approval source reference", 500),
+        "previousApprovalId": positive_int(previous, "Previous approval") if previous is not None else None,
+    }
+    return success(order_functions.approve_payable(order_id, payload, current_user_id()), 201)
+
+
 @bp.post("/<int:order_id>/payment")
 @api_endpoint
 @require_permissions("orders.view", "suppliers.manage")
 def pay_supplier(order_id):
-    method = required_string(get_json_object(), "method", "Payment method", 10)
+    data = get_json_object()
+    method = required_string(data, "method", "Payment method", 10)
     if method not in ("Cash", "UPI", "Card"):
         raise InvalidDataError("Choose Cash, UPI or Card.")
-    return success(order_functions.pay_supplier(order_id, method, current_user_id(), operation_key()),
+    payload = {"method": method}
+    if "payableApprovalId" in data:
+        payload["payableApprovalId"] = positive_int(data["payableApprovalId"], "Payable approval")
+    return success(order_functions.pay_supplier(order_id, payload, current_user_id(), operation_key()),
                    message="Supplier payment recorded.")

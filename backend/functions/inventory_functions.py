@@ -3,7 +3,7 @@ import sqlite3
 
 from .write_operations import replayable_write
 from database.db import get_db_connection, transaction
-from .errors import ConflictError, InsufficientStockError, InvalidDataError, RecordNotFound
+from .errors import ConflictError, DomainConflict, InsufficientStockError, InvalidDataError, RecordNotFound
 from .records import date_bounds, day, dto, page, rows, search_page
 
 MAX_STOCK = 2_147_483_647
@@ -53,8 +53,8 @@ def list_medicines(filters, number, size):
     status = filters.get("status", "all")
     query = f"""
         SELECT * FROM ({MEDICINES})
-        WHERE (? OR is_active = 1) AND (? IS NULL OR category = ?)
-          AND CASE ? WHEN 'all' THEN 1 WHEN 'out_of_stock' THEN is_out_of_stock
+        WHERE (? OR is_active = 1 OR ? = 'archived') AND (? IS NULL OR category = ?)
+          AND CASE ? WHEN 'all' THEN 1 WHEN 'archived' THEN NOT is_active WHEN 'out_of_stock' THEN is_out_of_stock
                            WHEN 'in_stock' THEN NOT is_out_of_stock
                            WHEN 'low_stock' THEN is_low_stock WHEN 'expiring_soon' THEN is_expiring_soon
                            ELSE status = ? END
@@ -64,7 +64,7 @@ def list_medicines(filters, number, size):
     text = f"%{filters.get('q', '')}%"
     category = filters.get("category")
     conn = get_db_connection()
-    result = page(conn, query, (filters.get("includeInactive", False), category, category, status, status, text, text, text), number, size)
+    result = page(conn, query, (filters.get("includeInactive", False), status, category, category, status, status, text, text, text), number, size)
     return {**result, "summary": inventory_summary(conn)}
 
 
@@ -215,15 +215,49 @@ def update_medicine(medicine_id, payload, user_id):
         return get_medicine(medicine_id)
 
 
-def deactivate_medicine(medicine_id, user_id):
+def archive_dependencies(connection, medicine_id):
+    stock = connection.execute("""
+        SELECT COALESCE(SUM(MAX(stock_in_base_units, 0)), 0), COUNT(*)
+        FROM medicine_batches WHERE medicine_id = ?
+            AND (stock_in_base_units > 0 OR quantity_on_hand > 0)
+    """, (medicine_id,)).fetchone()
+    pending = rows(connection.execute("""
+        SELECT o.id, o.order_number, i.quantity_ordered - i.quantity_received AS outstanding_packs
+        FROM purchase_order_items i JOIN purchase_orders o ON o.id = i.purchase_order_id
+        WHERE i.medicine_id = ? AND o.status NOT IN ('received', 'cancelled')
+            AND i.quantity_received < i.quantity_ordered ORDER BY o.id
+    """, (medicine_id,)))
+    return {"baseUnits": stock[0], "stockedBatches": stock[1], "openOrders": pending}
+
+
+def deactivate_medicine(medicine_id):
     with transaction() as connection:
-        return bool(connection.execute("UPDATE medicines SET is_active = 0 WHERE id = ?", (medicine_id,)).rowcount)
+        require_medicine(connection, medicine_id, active=False)
+        dependencies = archive_dependencies(connection, medicine_id)
+        if dependencies["stockedBatches"] or dependencies["openOrders"]:
+            raise DomainConflict("ARCHIVE_BLOCKED",
+                                 f"Resolve stock in {dependencies['stockedBatches']} batch(es) and "
+                                 f"{len(dependencies['openOrders'])} open purchase order line(s) before archiving.")
+        connection.execute("UPDATE medicines SET is_active = 0, updated_at = datetime('now') WHERE id = ?", (medicine_id,))
+
+
+def reactivate_medicine(medicine_id):
+    with transaction() as connection:
+        require_medicine(connection, medicine_id, active=False)
+        connection.execute("UPDATE medicines SET is_active = 1, updated_at = datetime('now') WHERE id = ?", (medicine_id,))
+        return get_medicine(medicine_id)
 
 
 def list_medicine_batches(medicine_id):
     conn = get_db_connection()
     require_medicine(conn, medicine_id, active=False)
-    return rows(conn.execute("SELECT * FROM medicine_batches WHERE medicine_id = ? ORDER BY expiry_date, id", (medicine_id,)))
+    return rows(conn.execute("""
+        SELECT b.*, p.id AS price_approval_id, p.source_reference AS price_source_reference,
+               p.current_price_limit
+        FROM medicine_batches b LEFT JOIN lot_price_approvals p ON p.id = (
+            SELECT id FROM lot_price_approvals WHERE batch_id = b.id ORDER BY id DESC LIMIT 1
+        ) WHERE b.medicine_id = ? ORDER BY b.expiry_date, b.id
+    """, (medicine_id,)))
 
 
 def create_medicine_batch(medicine_id, payload, user_id):

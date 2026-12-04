@@ -1,4 +1,6 @@
 """Sales and invoice endpoints."""
+import re
+
 from flask import Blueprint, send_file
 from functions import sales_functions
 from functions.invoice_pdf import invoice_pdf
@@ -12,10 +14,7 @@ from .common import (
 bp = Blueprint("sales", __name__, url_prefix="/api/sales")
 
 
-def _sale_payload(data):
-    method = data.get("paymentMethod", "Cash")
-    if method not in PAYMENT_METHODS:
-        raise ValueError("paymentMethod must be Cash, UPI, Card or Credit.")
+def _sale_items(data):
     lines = data.get("items")
     if not isinstance(lines, list) or not 1 <= len(lines) <= 200:
         raise ValueError("items must contain 1–200 lines.")
@@ -36,6 +35,16 @@ def _sale_payload(data):
             "medicineId": medicine_id,
             "quantity": positive_int(line.get("quantity"), f"items[{index}].quantity"),
         })
+    return normalized
+
+
+def _sale_payload(data):
+    method = data.get("paymentMethod", "Cash")
+    if method not in PAYMENT_METHODS:
+        raise ValueError("paymentMethod must be Cash, UPI, Card or Credit.")
+    quote = optional_string(data, "quoteId", 129)
+    if quote and not re.fullmatch(r"[0-9a-f]{64}\.[0-9a-f]{64}", quote):
+        raise ValueError("Provide the quote ID from the sale preview.")
     customer = optional_string(data, "customerName", 160)
     phone = optional_string(data, "customerPhone", 30)
     if method == "Credit" and (not customer or not phone):
@@ -45,7 +54,8 @@ def _sale_payload(data):
         "customerPhone": phone,
         "paymentMethod": method,
         "notes": optional_string(data, "notes", 1000),
-        "items": normalized,
+        "items": _sale_items(data),
+        **({"quoteId": quote} if quote else {}),
     }
 
 
@@ -55,6 +65,15 @@ def _sale_payload(data):
 def list_sales():
     page, page_size = pagination_args()
     return success(sales_functions.list_sales(sales_filters(), page, page_size))
+
+
+@bp.post("/preview")
+@api_endpoint
+@require_permissions("sales.create")
+def preview_sale():
+    response, status = success(sales_functions.preview_sale(_sale_items(get_json_object())))
+    response.cache_control.no_store = True
+    return response, status
 
 
 @bp.post("")

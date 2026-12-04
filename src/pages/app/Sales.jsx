@@ -21,7 +21,7 @@ import {
 } from "../../components/app/PageLayout";
 import { Dialog, DialogHeading } from "../../components/app/Dialog";
 import { shouldConfirmDiscard } from "../../services/preferences";
-import { accessToken } from "../../services/api";
+import { accessToken, apiRequest, uncertainWrite } from "../../services/api";
 import { useOperation } from "../../hooks/useOperation";
 import { useCurrentUser } from "../../components/auth/Protected";
 import { can } from "../../services/permissions";
@@ -44,12 +44,6 @@ function looseAvailable(medicine) {
 
 function stockFor(medicine, mode) {
   return mode === "loose" ? medicine?.stockInBaseUnits : medicine?.stockQty;
-}
-
-function priceFor(medicine) {
-  return medicine.quantityMode === "loose"
-    ? medicine.unitSellingPrice
-    : medicine.price;
 }
 
 function saleAvailability(medicine, line) {
@@ -77,6 +71,8 @@ export function Sales() {
   const [saleOpen, setSaleOpen] = useState(false);
   const send = useOperation();
   const [cart, setCart] = useState([]);
+  const [preview, setPreview] = useState(null);
+  const [pendingSale, setPendingSale] = useState(null);
   const [medicineSearch, setMedicineSearch] = useState({
     query: "",
     page: 1,
@@ -136,10 +132,14 @@ export function Sales() {
     );
   }
 
-  const estimate = cart.reduce(
-    (sum, item) => sum + priceFor(item) * item.quantity,
-    0,
-  );
+  const items = cart.map(({ id, quantity, quantityMode }) => ({
+    medicineId: id,
+    quantity,
+    ...(quantityMode === "loose" ? { quantityMode } : {}),
+  }));
+  const cartSignature = JSON.stringify(items);
+  const quote = preview?.cartSignature === cartSignature ? preview.quote : null;
+
   function add(item) {
     setSavedInvoice(null);
     setError("");
@@ -195,13 +195,15 @@ export function Sales() {
       canCreate &&
       saleOpen &&
       currentLocation.pathname !== nextLocation.pathname &&
-      (saving || (dirty && shouldConfirmDiscard())),
+      (saving || pendingSale || (dirty && shouldConfirmDiscard())),
     ),
   );
   const leaving = navigation.state === "blocked";
 
   function resetDraft() {
     setCart([]);
+    setPreview(null);
+    setPendingSale(null);
     setCustomer("");
     setCustomerPhone("");
     setPayment("Cash");
@@ -226,18 +228,36 @@ export function Sales() {
       setError("Customer name and phone are required for Credit.");
       return;
     }
+    if (!quote && !pendingSale) {
+      write(
+        () => apiRequest("/sales/preview", { method: "POST", body: { items } }),
+        (quote) => setPreview({ cartSignature, quote }),
+      );
+      return;
+    }
+    const payload = pendingSale ?? {
+      customerName: customer,
+      customerPhone,
+      paymentMethod: payment,
+      items,
+      quoteId: quote.quoteId,
+    };
     write(
-      () =>
-        send("/sales", {
-          customerName: customer,
-          customerPhone,
-          paymentMethod: payment,
-          items: cart.map(({ id, quantity, quantityMode }) => ({
-            medicineId: id,
-            quantity,
-            ...(quantityMode === "loose" ? { quantityMode } : {}),
-          })),
-        }),
+      async () => {
+        try {
+          return await send("/sales", payload);
+        } catch (error) {
+          if (uncertainWrite(error) || (pendingSale && error.status === 401)) {
+            setPendingSale(payload);
+            throw new Error(
+              "The sale outcome is uncertain. Retry this same sale before creating another invoice.",
+            );
+          }
+          setPendingSale(null);
+          setPreview(null);
+          throw error;
+        }
+      },
       (sale) => {
         setSavedInvoice(invoiceView(sale));
         closeSale();
@@ -396,12 +416,20 @@ export function Sales() {
         </section>
       )}
       {canCreate && saleOpen && !confirmClear && !leaving && (
-        <Dialog title="New Sale" close={closeSale} dirty={dirty} busy={saving}>
+        <Dialog
+          title="New Sale"
+          close={closeSale}
+          dirty={dirty}
+          busy={saving || Boolean(pendingSale)}
+        >
           {({ requestClose }) => (
             <section className="dialog-panel max-w-6xl">
               <DialogHeading title="New Sale" onClose={requestClose} />
               <div className="dialog-body grid items-start gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
-                <fieldset disabled={saving} className="min-w-0 space-y-4">
+                <fieldset
+                  disabled={saving || Boolean(pendingSale)}
+                  className="min-w-0 space-y-4"
+                >
                   <section className="card p-4 sm:p-5">
                     <SectionHeading icon={ShoppingCart} title="Sale details" />
                     <div className="mt-4 grid items-end gap-3 min-[390px]:grid-cols-2">
@@ -567,17 +595,13 @@ export function Sales() {
                     <Table minWidth={500}>
                       <thead className="table-head">
                         <tr>
-                          {[
-                            "Medicine",
-                            "Unit price",
-                            "Quantity",
-                            "Total",
-                            "",
-                          ].map((x) => (
-                            <th className="px-3 py-3" key={x}>
-                              {x}
-                            </th>
-                          ))}
+                          {["Medicine", "Sale unit", "Quantity", ""].map(
+                            (x) => (
+                              <th className="px-3 py-3" key={x}>
+                                {x}
+                              </th>
+                            ),
+                          )}
                         </tr>
                       </thead>
                       <tbody>
@@ -624,7 +648,6 @@ export function Sales() {
                                     : x.packageUnit || "Pack"}
                                 </span>
                               )}
-                              {money(priceFor(x))}
                             </td>
                             <td className="table-cell">
                               <button
@@ -647,9 +670,6 @@ export function Sales() {
                               </button>
                             </td>
                             <td className="table-cell">
-                              {money(priceFor(x) * x.quantity)}
-                            </td>
-                            <td className="table-cell">
                               <button
                                 aria-label={`Remove ${x.name}`}
                                 onClick={() =>
@@ -666,7 +686,7 @@ export function Sales() {
                         ))}
                         {!cart.length && (
                           <tr>
-                            <td className="empty-message" colSpan="5">
+                            <td className="empty-message" colSpan="4">
                               Search for a medicine to start this invoice.
                             </td>
                           </tr>
@@ -705,19 +725,38 @@ export function Sales() {
                       <dd className="font-semibold">{payment}</dd>
                     </div>
                     <div className="flex flex-wrap justify-between gap-2 border-t border-slate-200 pt-4 text-lg font-bold">
-                      <dt>Estimated total</dt>
-                      <dd>{money(estimate)}</dd>
+                      <dt>Invoice total</dt>
+                      <dd>
+                        {quote ? money(quote.totalAmount) : "Review prices"}
+                      </dd>
                     </div>
                   </dl>
-                  <p className="mt-2 text-xs text-slate-500">
-                    Selling prices include GST. The saved invoice shows the GST
-                    breakdown.
-                  </p>
-                  <p className="mt-3 text-xs leading-5 text-slate-400">
-                    {cart.length
-                      ? "Completing this sale records the invoice and updates stock."
-                      : "Add an available medicine to complete the sale."}
-                  </p>
+                  {quote && (
+                    <>
+                      <p className="mt-2 text-sm">
+                        GST included {money(quote.taxAmount)}
+                      </p>
+                      <ul className="mt-3 divide-y text-sm">
+                        {quote.lines.map((line) => (
+                          <li
+                            className="py-2"
+                            key={JSON.stringify([
+                              line.medicineId,
+                              line.batchNumber,
+                              line.expiryDate,
+                            ])}
+                          >
+                            <strong>{line.medicineName}</strong> ·{" "}
+                            {line.batchNumber}
+                            <div>
+                              {line.quantity} × {money(line.unitPrice)} ={" "}
+                              {money(line.lineTotal)}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
                   {feedback && (
                     <p
                       role="status"
@@ -738,7 +777,7 @@ export function Sales() {
                 <button
                   type="button"
                   className="btn-secondary"
-                  disabled={saving}
+                  disabled={saving || Boolean(pendingSale)}
                   onClick={requestClose}
                 >
                   Cancel
@@ -749,7 +788,13 @@ export function Sales() {
                   type="button"
                   className="btn-primary"
                 >
-                  {saving ? "Saving…" : "Complete Sale"}{" "}
+                  {saving
+                    ? "Working…"
+                    : pendingSale
+                      ? "Retry Sale"
+                      : quote
+                        ? "Complete Sale"
+                        : "Review Prices"}{" "}
                   <ArrowRight size={18} />
                 </button>
               </div>
@@ -768,7 +813,9 @@ export function Sales() {
               <p className="dialog-body">
                 {saving
                   ? "Wait for the current sale to finish saving."
-                  : "The invoice draft and its items will be cleared."}
+                  : pendingSale
+                    ? "Retry the current sale to confirm whether an invoice was recorded."
+                    : "The invoice draft and its items will be cleared."}
               </p>
               <div className="dialog-actions">
                 <button
@@ -781,7 +828,7 @@ export function Sales() {
                 <button
                   type="button"
                   className="btn-primary"
-                  disabled={saving}
+                  disabled={saving || Boolean(pendingSale)}
                   onClick={() => {
                     setConfirmClear(false);
                     if (leaving) navigation.proceed();

@@ -140,9 +140,13 @@ export function Suppliers() {
             />
             <StatCard
               icon={CircleDollarSign}
-              title="Amount Payable"
+              title="Approved Payable"
               value={money(summary?.payable)}
-              note="Balances on received orders"
+              note={
+                summary?.pendingPayableApprovals
+                  ? `${summary.pendingPayableApprovals} received orders need approval`
+                  : "Approved balances on received orders"
+              }
               tone="bg-amber-50 text-amber-600"
             />
           </>

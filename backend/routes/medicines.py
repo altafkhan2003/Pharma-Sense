@@ -1,9 +1,10 @@
 """Medicine catalogue, batches and expiry endpoints."""
 from flask import Blueprint, g
-from functions import inventory_functions
+from database.db import get_db_connection
+from functions import inventory_functions, sales_functions
 from .filters import expiry_filters, inventory_filters
 from .common import (
-    api_endpoint, require_permissions, get_json_object, optional_bool, optional_string, pagination_args,
+    api_endpoint, owner_required, require_permissions, money_amount, current_user_id, get_json_object, optional_bool, optional_string, pagination_args,
     positive_int, positive_number, query_bool, query_text, required_string, success, iso_date,
 )
 
@@ -42,7 +43,7 @@ def _medicine_payload(data, creating=False):
             "stockInBaseUnits": positive_int(batch.get("stockInBaseUnits"), "stockInBaseUnits", allow_zero=True),
             "purchasePrice": positive_number(batch["purchasePrice"], "purchasePrice", allow_zero=True) if batch.get("purchasePrice") is not None else None,
             "purchasePricePerPack": positive_number(batch["purchasePricePerPack"], "purchasePricePerPack", allow_zero=True) if batch.get("purchasePricePerPack") is not None else None,
-            "mrp": positive_number(batch["mrp"], "mrp", allow_zero=True) if batch.get("mrp") is not None else None,
+            "mrp": float(money_amount(batch["mrp"], "MRP")) if batch.get("mrp") is not None else None,
             "supplierId": positive_int(batch["supplierId"], "supplierId") if batch.get("supplierId") is not None else None,
         }
     return payload
@@ -75,7 +76,6 @@ def medicine_brands():
 @api_endpoint
 @require_permissions("inventory.view", "inventory.change")
 def create_medicine():
-    from .common import current_user_id
     data = get_json_object()
     payload = _medicine_payload(data, creating=True)
     if payload.get("initialBatch", {}).get("quantityOnHand") and "stock.adjust" not in g.permissions:
@@ -100,7 +100,6 @@ def get_medicine(medicine_id):
 @api_endpoint
 @require_permissions("inventory.view", "inventory.change")
 def update_medicine(medicine_id):
-    from .common import current_user_id
     result = inventory_functions.update_medicine(medicine_id, _medicine_payload(get_json_object()), current_user_id())
     if result is None:
         from functions.errors import RecordNotFound
@@ -108,15 +107,32 @@ def update_medicine(medicine_id):
     return success(result, message="Medicine updated.")
 
 
+@bp.get("/medicines/<int:medicine_id>/archive-check")
+@api_endpoint
+@require_permissions("inventory.view", "inventory.change")
+def archive_check(medicine_id):
+    conn = get_db_connection()
+    with conn:
+        conn.execute("BEGIN")
+        inventory_functions.require_medicine(conn, medicine_id, active=False)
+        dependencies = inventory_functions.archive_dependencies(conn, medicine_id)
+    return success({**dependencies, "openOrderCount": len(dependencies["openOrders"]),
+                    "openOrders": dependencies["openOrders"] if "orders.view" in g.permissions else []})
+
+
+@bp.post("/medicines/<int:medicine_id>/reactivate")
+@api_endpoint
+@owner_required
+def reactivate_medicine(medicine_id):
+    return success(inventory_functions.reactivate_medicine(medicine_id))
+
+
 @bp.delete("/medicines/<int:medicine_id>")
 @api_endpoint
 @require_permissions("inventory.view", "inventory.change")
 def deactivate_medicine(medicine_id):
-    from .common import current_user_id
-    if not inventory_functions.deactivate_medicine(medicine_id, current_user_id()):
-        from functions.errors import RecordNotFound
-        raise RecordNotFound("Medicine not found.")
-    return success({"id": medicine_id, "isActive": False}, message="Medicine deactivated.")
+    inventory_functions.deactivate_medicine(medicine_id)
+    return success({"id": medicine_id, "isActive": False}, message="Medicine archived.")
 
 
 @bp.get("/medicines/<int:medicine_id>/batches")
@@ -131,7 +147,6 @@ def list_batches(medicine_id):
 @api_endpoint
 @require_permissions("inventory.view", "inventory.change")
 def create_batch(medicine_id):
-    from .common import current_user_id
     data = get_json_object()
     payload = {
         "batchNumber": required_string(data, "batchNumber", "Batch number", 80),
@@ -140,7 +155,7 @@ def create_batch(medicine_id):
         "stockInBaseUnits": positive_int(data.get("stockInBaseUnits", 0), "stockInBaseUnits", allow_zero=True),
         "purchasePrice": positive_number(data["purchasePrice"], "purchasePrice", allow_zero=True) if data.get("purchasePrice") is not None else None,
         "purchasePricePerPack": positive_number(data["purchasePricePerPack"], "purchasePricePerPack", allow_zero=True) if data.get("purchasePricePerPack") is not None else None,
-        "mrp": positive_number(data["mrp"], "mrp", allow_zero=True) if data.get("mrp") is not None else None,
+        "mrp": float(money_amount(data["mrp"], "MRP")) if data.get("mrp") is not None else None,
         "supplierId": positive_int(data["supplierId"], "supplierId") if data.get("supplierId") is not None else None,
     }
     if payload["quantityOnHand"] and "stock.adjust" not in g.permissions:
@@ -180,3 +195,21 @@ def sale_catalogue():
 @require_permissions("orders.create")
 def order_catalogue():
     return success(inventory_functions.list_order_catalogue(query_text(), *pagination_args()))
+
+
+@bp.post("/medicines/<int:medicine_id>/batches/<int:batch_id>/price-approval")
+@api_endpoint
+@owner_required
+def approve_price(medicine_id, batch_id):
+    data = get_json_object()
+    limit = data.get("currentPriceLimit")
+    approval = {
+        "printedMrp": money_amount(data.get("printedMrp"), "Printed MRP"),
+        "currentPriceLimit": money_amount(limit, "Current price limit") if limit is not None else None,
+        "packQuantity": positive_int(data.get("packQuantity"), "Verified pack quantity"),
+        "packUnit": required_string(data, "packUnit", "Verified pack unit", 40),
+        "baseUnit": optional_string(data, "baseUnit", 40),
+        "sourceReference": required_string(data, "sourceReference", "Price source reference", 500),
+        "correctRecordedMrp": optional_bool(data, "correctRecordedMrp"),
+    }
+    return success(sales_functions.approve_lot_price(medicine_id, batch_id, approval, current_user_id()), 201)

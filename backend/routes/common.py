@@ -3,6 +3,7 @@ from functools import wraps
 import re
 import sqlite3
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from flask import current_app, g, jsonify, request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.security import generate_password_hash
@@ -105,6 +106,16 @@ def positive_number(value, label, allow_zero=False, maximum=9_999_999_999.99):
     if converted > maximum:
         raise InvalidDataError(f"{label} must be {maximum} or less.")
     return converted
+
+
+def money_amount(value, label):
+    try:
+        raw = Decimal(str(value))
+        if raw.is_finite() and 0 <= raw <= Decimal("9999999999.99") and raw == raw.quantize(Decimal("0.01")):
+            return raw.quantize(Decimal("0.01"))
+    except InvalidOperation:
+        pass
+    raise InvalidDataError(f"{label} must be a nonnegative amount with at most two decimal places.")
 
 
 def optional_bool(data, key, default=False):
@@ -232,7 +243,7 @@ def handle_data_error(error):
     if isinstance(error, RecordNotFound):
         return failure("NOT_FOUND", str(error) or "Record not found.", 404)
     if isinstance(error, ConflictError):
-        return failure("CONFLICT", str(error), 409)
+        return failure(getattr(error, "code", "CONFLICT"), str(error), 409)
     if isinstance(error, InsufficientStockError):
         return failure("INSUFFICIENT_STOCK", str(error), 409)
     if isinstance(error, InvalidDataError):

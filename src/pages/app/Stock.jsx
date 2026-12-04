@@ -32,6 +32,7 @@ const stockFilters = [
   ["expired", "Expired"],
   ["expiring_soon", "Expiring Soon"],
   ["out_of_stock", "Out of Stock"],
+  ["archived", "Archived"],
 ];
 
 export function Stock() {
@@ -162,7 +163,11 @@ export function Stock() {
                   })}
                 </td>
                 <td className="table-cell">
-                  <InventoryStatuses statuses={x.statuses} />
+                  {x.isActive ? (
+                    <InventoryStatuses statuses={x.statuses} />
+                  ) : (
+                    "Archived"
+                  )}
                 </td>
                 {canChange && (
                   <td className="table-cell">
@@ -176,15 +181,17 @@ export function Stock() {
                       >
                         <Pencil size={16} aria-hidden="true" />
                       </button>
-                      <DeleteMedicineButton
-                        medicine={x}
-                        onDeleted={() => {
-                          if (shown.length === 1 && request.page > 1)
-                            request.setPage(request.page - 1);
-                          request.refresh();
-                          setFeedback("Medicine removed from active stock.");
-                        }}
-                      />
+                      {x.isActive && (
+                        <DeleteMedicineButton
+                          medicine={x}
+                          onDeleted={() => {
+                            if (shown.length === 1 && request.page > 1)
+                              request.setPage(request.page - 1);
+                            request.refresh();
+                            setFeedback("Medicine removed from active stock.");
+                          }}
+                        />
+                      )}
                     </div>
                   </td>
                 )}
