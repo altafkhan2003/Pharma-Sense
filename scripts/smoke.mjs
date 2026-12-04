@@ -431,7 +431,8 @@ try {
       .url()
       .includes("/sales/catalogue?includeUnavailable=true&page=1&pageSize=12"),
   );
-  await saleSearch.click();
+  assert.equal(await saleSearch.count(), 0);
+  await button(owner, "New Sale").click();
   await firstCataloguePage;
   await saleResults.getByRole("button").nth(11).waitFor();
   const firstResult = await saleResults
@@ -461,6 +462,10 @@ try {
     /No stock available for sale/,
   );
   await button(owner, "Clear").click();
+  await button(
+    owner.getByRole("dialog", { name: "New Sale" }),
+    "Cancel",
+  ).click();
 
   await link(owner, "Suppliers").click();
   await button(owner, "Add Supplier").click();
@@ -579,55 +584,48 @@ try {
     owner.getByRole("navigation", { name: "Workspace pages" }),
     "Sales & Invoicing",
   ).click();
-  const customer = owner.getByLabel("Customer name");
+  const saleDialog = owner.getByRole("dialog", { name: "New Sale" });
+  const customer = saleDialog.getByLabel("Customer name");
+  await button(owner, "New Sale").click();
+  await owner.waitForFunction(
+    () => document.activeElement?.id === "sale-medicine-search",
+  );
   await customer.fill("Draft customer");
-  await button(owner, "New Sale").click();
-  let discard = owner.getByRole("dialog", { name: "Discard unfinished sale?" });
+  await button(saleDialog, "Cancel").click();
+  const discard = owner.getByRole("alertdialog", { name: "Discard changes?" });
   await button(discard, "Keep editing").click();
   assert.equal(await customer.inputValue(), "Draft customer");
-  await link(
-    owner.getByRole("navigation", { name: "Workspace pages" }),
-    "Order Management",
-  ).click();
-  discard = owner.getByRole("dialog", { name: "Discard unfinished sale?" });
-  await button(discard, "Keep editing").click();
-  assert.equal(await customer.inputValue(), "Draft customer");
+  await button(saleDialog, "Close").click();
+  await button(discard, "Discard").click();
+  await saleDialog.waitFor({ state: "detached" });
   await button(owner, "New Sale").click();
-  await button(discard, "Discard sale").click();
   assert.equal(await customer.inputValue(), "");
   await customer.fill("Draft to discard");
-  await link(
-    owner.getByRole("navigation", { name: "Workspace pages" }),
-    "Order Management",
-  ).click();
-  await button(discard, "Discard sale").click();
-  await heading(owner, "Order Management").waitFor();
+  await owner.evaluate(() => history.back());
+  const leave = owner.getByRole("dialog", { name: "Discard unfinished sale?" });
+  await button(leave, "Keep editing").click();
+  assert.equal(await customer.inputValue(), "Draft to discard");
+  await owner.evaluate(() => history.back());
+  await button(leave, "Discard sale").click();
+  await owner.waitForURL((url) => url.pathname !== "/sales");
   await link(
     owner.getByRole("navigation", { name: "Workspace pages" }),
     "Sales & Invoicing",
   ).click();
-  assert.equal(await customer.inputValue(), "");
   await owner.evaluate(() =>
     localStorage.setItem(
       "pharmaSensePreferences",
       JSON.stringify({ confirmDiscard: false }),
     ),
   );
-  await customer.fill("Draft with confirmation disabled");
   await button(owner, "New Sale").click();
-  assert.equal(await customer.inputValue(), "");
   await customer.fill("Draft with confirmation disabled");
-  await link(
-    owner.getByRole("navigation", { name: "Workspace pages" }),
-    "Order Management",
-  ).click();
-  await heading(owner, "Order Management").waitFor();
+  await button(saleDialog, "Cancel").click();
+  await saleDialog.waitFor({ state: "detached" });
   assert.equal(await discard.count(), 0);
   await owner.evaluate(() => localStorage.removeItem("pharmaSensePreferences"));
-  await link(
-    owner.getByRole("navigation", { name: "Workspace pages" }),
-    "Sales & Invoicing",
-  ).click();
+  await button(owner, "New Sale").click();
+  assert.equal(await customer.inputValue(), "");
   await customer.fill("Smoke Customer");
   await owner
     .getByRole("textbox", { name: "Search medicines for sale" })
@@ -789,6 +787,7 @@ try {
       owner.getByRole("navigation", { name: "Workspace pages" }),
       "Sales & Invoicing",
     ).click();
+    await button(owner, "New Sale").click();
     await owner
       .getByLabel("Customer name", { exact: true })
       .fill("Credit Smoke Customer");

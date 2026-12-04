@@ -196,6 +196,11 @@ it("preserves a rejected sale and shows the server's saved invoice after a succe
       router={createMemoryRouter([{ path: "/", element: <Sales /> }])}
     />,
   );
+  expect(
+    screen.queryByRole("textbox", { name: "Search medicines for sale" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "New Sale" }));
+  expect(screen.getByRole("dialog", { name: "New Sale" })).toBeInTheDocument();
   change(screen.getByLabelText("Customer name"), invoice.customerName);
   change(
     screen.getByRole("textbox", { name: "Search medicines for sale" }),
@@ -213,7 +218,9 @@ it("preserves a rejected sale and shows the server's saved invoice after a succe
   const link = await screen.findAllByRole("link", { name: "INV-900" });
   expect(link[0]).toHaveAttribute("href", "/sales/43");
   expect(link[0].parentElement).toHaveTextContent("₹10.45 · Paid");
-  expect(screen.getByLabelText("Customer name")).toHaveValue("");
+  expect(
+    screen.queryByRole("dialog", { name: "New Sale" }),
+  ).not.toBeInTheDocument();
   const writes = fetch.mock.calls.filter(
     ([, options]) => options.method !== "GET",
   );
@@ -247,6 +254,7 @@ it("removes the selected sale line even when it contains 100 packs", async () =>
       router={createMemoryRouter([{ path: "/", element: <Sales /> }])}
     />,
   );
+  fireEvent.click(screen.getByRole("button", { name: "New Sale" }));
   change(
     screen.getByRole("textbox", { name: "Search medicines for sale" }),
     "Test",
