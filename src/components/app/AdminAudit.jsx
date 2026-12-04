@@ -4,6 +4,10 @@ import { ApiFeedback, Pagination } from "./ApiFeedback";
 import { SectionHeading, Table } from "./PageLayout";
 
 const actions = {
+  "batch.hold": "Batch placed on hold",
+  "batch.recall": "Batch recall recorded",
+  "batch.release": "Batch released",
+  "batch.dispose": "Batch disposed",
   "account.created": "Account created",
   "account.updated": "Account updated",
   "account.password_reset": "Password reset by administrator",

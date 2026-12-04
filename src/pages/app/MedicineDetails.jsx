@@ -17,6 +17,7 @@ import {
   InventoryStatuses,
   money,
 } from "../../components/app/PageLayout";
+import { BatchQualityDialog } from "../../components/app/BatchQualityDialog";
 import { StockAdjustmentDialog } from "../../components/app/StockAdjustmentDialog";
 import { useCurrentUser } from "../../components/auth/Protected";
 import { can } from "../../services/permissions";
@@ -41,6 +42,7 @@ export function MedicineDetails() {
   const owner = user?.role === "owner";
   const [pricing, setPricing] = useState(null);
   const reactivation = useWrite();
+  const [quality, setQuality] = useState(null);
   const [adjusting, setAdjusting] = useState(null);
   const [mode, setMode] = useState(null);
   const [feedback, setFeedback] = useState("");
@@ -218,6 +220,16 @@ export function MedicineDetails() {
                 >
                   <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 tabular-nums">
                     <strong>{batch.batchNumber}</strong>
+                    {batch.qualityStatus &&
+                      batch.qualityStatus !== "available" && (
+                        <span className="status bg-amber-50 text-amber-900">
+                          {statusLabel(batch.qualityStatus)}
+                          {batch.qualityStatus === "held" &&
+                          batch.holdKind === "recall"
+                            ? " · Recall"
+                            : ""}
+                        </span>
+                      )}
                     {String(batch.id) === batchTarget && (
                       <span className="text-xs font-semibold text-slate-700">
                         Selected batch
@@ -246,15 +258,27 @@ export function MedicineDetails() {
                           : "Approve lot price"}
                       </button>
                     )}
-                    {canAdjust && Boolean(medicine.isActive) && (
+                    {owner && (user.phase5Enabled || batch.qualityEventId) && (
                       <button
                         className="btn-secondary"
-                        onClick={() => setAdjusting(batch)}
-                        aria-label={`Adjust stock for batch ${batch.batchNumber}`}
+                        onClick={() => setQuality(batch)}
+                        aria-label={`Batch quality for ${batch.batchNumber}`}
                       >
-                        Adjust stock
+                        Batch quality
                       </button>
                     )}
+                    {canAdjust &&
+                      Boolean(medicine.isActive) &&
+                      (!batch.qualityStatus ||
+                        batch.qualityStatus === "available") && (
+                        <button
+                          className="btn-secondary"
+                          onClick={() => setAdjusting(batch)}
+                          aria-label={`Adjust stock for batch ${batch.batchNumber}`}
+                        >
+                          Adjust stock
+                        </button>
+                      )}
                   </div>
                   {String(batch.id) === batchTarget &&
                     typeof expirySearch === "string" && (
@@ -363,6 +387,19 @@ export function MedicineDetails() {
           onSaved={() => {
             setPricing(null);
             setFeedback("Lot price approval recorded.");
+            refresh();
+          }}
+        />
+      )}
+      {quality && owner && (
+        <BatchQualityDialog
+          batch={quality}
+          baseUnit={medicine.baseUnit}
+          canChange={user.phase5Enabled}
+          close={() => setQuality(null)}
+          onSaved={() => {
+            setQuality(null);
+            setFeedback("Batch quality action recorded.");
             refresh();
           }}
         />

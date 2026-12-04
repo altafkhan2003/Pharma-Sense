@@ -31,6 +31,7 @@ const reports = {
       ["Pack unit", "packageUnit"],
       ["Loose quantity", "looseQuantity"],
       ["Base unit", "baseUnit"],
+      ["Lot status", "qualityStatus", statusLabel],
     ],
   },
   expiry: {
@@ -41,6 +42,7 @@ const reports = {
       ["month", "Due in 8–30 days"],
       "expiring_soon",
       "expired",
+      "held",
       "safe",
     ],
     columns: [

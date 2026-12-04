@@ -213,6 +213,8 @@ def _receive_purchase_order(conn, order_id, payload, user_id):
             raise ConflictError("This batch number already has a different expiry date for the medicine.")
         units = packs * pack_size(medicine)
         if batch:
+            if batch["quality_status"] != "available":
+                raise DomainConflict("BATCH_QUALITY_BLOCKED", "A held or disposed batch cannot receive stock.")
             if batch["stock_in_base_units"] // pack_size(medicine) != batch["quantity_on_hand"]:
                 raise ConflictError("The batch has inconsistent pack and base-unit quantities.")
             batch_cost = batch["purchase_price_per_pack"]

@@ -134,7 +134,7 @@ def allocate(connection, line):
         FROM medicine_batches b LEFT JOIN lot_price_approvals p ON p.id = (
             SELECT id FROM lot_price_approvals WHERE batch_id = b.id ORDER BY id DESC LIMIT 1
         )
-        WHERE b.medicine_id = ? AND b.expiry_date >= ?
+        WHERE b.medicine_id = ? AND b.quality_status = 'available' AND b.expiry_date >= ?
             AND b.stock_in_base_units >= ? ORDER BY b.expiry_date, b.id
     """, (medicine["id"], day(), stock_per_item))
     allocation = []
@@ -147,7 +147,7 @@ def allocate(connection, line):
         if not remaining:
             break
     if remaining:
-        raise InsufficientStockError(f"Not enough unexpired stock for {medicine['name']}.")
+        raise InsufficientStockError(f"Not enough available, unexpired stock for {medicine['name']}.")
     tax_rate = medicine["gst_rate"]
     if not isinstance(tax_rate, (int, float)) or not 0 <= tax_rate <= 100:
         raise InvalidDataError(f"Set a valid GST rate for {medicine['name']} before selling it.")

@@ -41,12 +41,12 @@ MEDICINE_PROJECTION = f"""
     FROM candidates AS m
     LEFT JOIN (
         SELECT medicine_id, SUM(quantity_on_hand) AS packs, SUM(stock_in_base_units) AS units
-        FROM medicine_batches WHERE expiry_date >= business_day() AND medicine_id IN (SELECT id FROM candidates) GROUP BY medicine_id
+        FROM medicine_batches WHERE quality_status = 'available' AND expiry_date >= business_day() AND medicine_id IN (SELECT id FROM candidates) GROUP BY medicine_id
     ) AS stock ON stock.medicine_id = m.id
     LEFT JOIN medicine_batches AS b ON b.id = COALESCE(
-        (SELECT id FROM medicine_batches WHERE medicine_id = m.id AND stock_in_base_units > 0
+        (SELECT id FROM medicine_batches WHERE medicine_id = m.id AND quality_status = 'available' AND stock_in_base_units > 0
          AND expiry_date >= business_day() ORDER BY expiry_date, id LIMIT 1),
-        (SELECT id FROM medicine_batches WHERE medicine_id = m.id AND stock_in_base_units > 0
+        (SELECT id FROM medicine_batches WHERE medicine_id = m.id AND quality_status = 'available' AND stock_in_base_units > 0
          ORDER BY expiry_date, id LIMIT 1)
     )
 """
@@ -91,7 +91,7 @@ def inventory_summary(connection):
         LEFT JOIN (
             SELECT medicine_id, SUM(quantity_on_hand) AS packs, SUM(stock_in_base_units) AS units,
                    MIN(expiry_date) FILTER (WHERE stock_in_base_units > 0) AS next_expiry
-            FROM medicine_batches WHERE expiry_date >= business_day() GROUP BY medicine_id
+            FROM medicine_batches WHERE quality_status = 'available' AND expiry_date >= business_day() GROUP BY medicine_id
         ) stock ON stock.medicine_id = m.id
         WHERE m.is_active = 1
     """).fetchone()
@@ -303,8 +303,10 @@ def list_medicine_batches(medicine_id):
     require_medicine(conn, medicine_id, active=False)
     return rows(conn.execute("""
         SELECT b.*, p.id AS price_approval_id, p.source_reference AS price_source_reference,
-               p.current_price_limit
-        FROM medicine_batches b LEFT JOIN lot_price_approvals p ON p.id = (
+               p.current_price_limit, quality.id AS quality_event_id, quality.hold_kind
+        FROM medicine_batches b LEFT JOIN batch_quality_events quality ON quality.id = (
+            SELECT id FROM batch_quality_events WHERE batch_id = b.id ORDER BY id DESC LIMIT 1
+        ) LEFT JOIN lot_price_approvals p ON p.id = (
             SELECT id FROM lot_price_approvals WHERE batch_id = b.id ORDER BY id DESC LIMIT 1
         ) WHERE b.medicine_id = ? ORDER BY b.expiry_date, b.id
     """, (medicine_id,)))
@@ -323,16 +325,16 @@ def list_expiry_alerts(filters, number, size):
     days = filters.get("days")
     source = """
         SELECT b.id, b.id AS batch_id, m.id AS medicine_id, m.name AS medicine_name, m.brand,
-               b.batch_number, b.expiry_date, b.quantity_on_hand, b.stock_in_base_units,
+               b.batch_number, b.expiry_date, b.quantity_on_hand, b.stock_in_base_units, b.quality_status,
                b.stock_in_base_units % COALESCE(NULLIF(m.package_quantity, 0), 1) AS loose_quantity,
                m.package_unit, m.base_unit, supplier.name AS supplier_name,
                CAST(julianday(b.expiry_date) - julianday(business_day()) AS INTEGER) AS days_remaining
         FROM medicine_batches AS b JOIN medicines AS m ON m.id = b.medicine_id
         LEFT JOIN suppliers supplier ON supplier.id = b.supplier_id
-        WHERE m.is_active = 1 AND b.stock_in_base_units > 0 AND
+        WHERE (b.quality_status = 'held' OR (m.is_active = 1 AND b.stock_in_base_units > 0)) AND
               (m.name LIKE ? OR m.brand LIKE ? OR b.batch_number LIKE ?)
     """
-    flagged = f"""SELECT *, CASE WHEN days_remaining < 0 THEN 'expired'
+    flagged = f"""SELECT *, CASE WHEN quality_status = 'held' THEN 'held' WHEN days_remaining < 0 THEN 'expired'
                      WHEN days_remaining <= 7 THEN 'week'
                      WHEN days_remaining <= {EXPIRY_SOON_DAYS} THEN 'month' ELSE 'safe' END AS status
                   FROM ({source}) WHERE (? IS NULL OR days_remaining <= ?)"""
@@ -341,7 +343,7 @@ def list_expiry_alerts(filters, number, size):
         SELECT * FROM ({flagged}) WHERE (? = 'all' OR status = ? OR (? = 'expiring_soon' AND status IN ('week','month')))
         ORDER BY expiry_date, id
     """, (*args, status, status, status), number, size)
-    counts = dict.fromkeys(("expired", "week", "month", "safe"), 0)
+    counts = dict.fromkeys(("expired", "week", "month", "safe", "held"), 0)
     counts.update(dict(conn.execute(f"SELECT status, COUNT(*) FROM ({flagged}) GROUP BY status", args)))
     expiring_medicines = conn.execute(
         f"SELECT COUNT(DISTINCT medicine_id) FROM ({flagged}) WHERE status IN ('week','month')", args
@@ -366,6 +368,8 @@ def _create_stock_adjustment(connection, payload, user_id):
     batch = connection.execute("SELECT * FROM medicine_batches WHERE id = ?", (payload["batchId"],)).fetchone()
     if batch is None:
         raise RecordNotFound("Batch not found.")
+    if batch["quality_status"] != "available":
+        raise DomainConflict("BATCH_QUALITY_BLOCKED", "Use the batch quality workflow for held or disposed stock.")
     medicine = require_medicine(connection, batch["medicine_id"])
     size = pack_size(medicine)
     if batch["stock_in_base_units"] // size != batch["quantity_on_hand"]:

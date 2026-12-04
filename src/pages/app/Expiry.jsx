@@ -26,12 +26,14 @@ import { useWrite } from "../../hooks/useWrite";
 
 const labels = {
   expired: "Expired",
+  held: "Held",
   week: "Due in 7 days",
   month: "Due in 8–30 days",
   safe: "Safe",
 };
 const expiryTone = {
   expired: "bg-rose-50 text-rose-700",
+  held: "bg-amber-50 text-amber-900",
   week: "bg-orange-50 text-orange-700",
   month: "bg-amber-50 text-amber-700",
   safe: "bg-emerald-50 text-emerald-700",
@@ -39,6 +41,7 @@ const expiryTone = {
 const statusFilters = [
   ["all", "All"],
   ["expired", "Expired"],
+  ["held", "Held batches"],
   ["week", "7 Days"],
   ["month", "8–30 Days"],
   ["expiring_soon", "Expiring Soon"],

@@ -11,6 +11,7 @@ from werkzeug.security import generate_password_hash
 from database.db import get_db_connection, row_to_dict, store_identity, transaction
 from .admin_audit import record_event
 from .errors import ConflictError, OwnerAlreadyExists, RecordNotFound
+from .pilot import payment_policy, phase5_enabled
 from .permissions import PERMISSIONS, effective_permissions
 from .records import page
 
@@ -127,7 +128,8 @@ def end_session(session_id):
 
 
 def session_profile(user):
-    return {**public_user(user), "storeId": store_identity(get_db_connection())}
+    return {**public_user(user), "storeId": store_identity(get_db_connection()),
+            "phase5Enabled": phase5_enabled(), "paymentPolicy": payment_policy()}
 
 
 def list_users(query, number, size):

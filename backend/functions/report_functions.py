@@ -72,7 +72,7 @@ def dashboard_chart(days, metric, permissions):
 def stock_report(filters, number, size):
     return page(get_db_connection(), """
         SELECT m.id AS medicine_id, m.name AS medicine_name, m.sku, m.category,
-            supplier.name AS supplier_name, b.batch_number, b.expiry_date,
+            supplier.name AS supplier_name, b.batch_number, b.expiry_date, b.quality_status,
             COALESCE(b.quantity_on_hand, 0) AS quantity_on_hand,
             COALESCE(b.stock_in_base_units, 0) AS stock_in_base_units,
             COALESCE(b.stock_in_base_units % COALESCE(NULLIF(m.package_quantity, 0), 1), 0) AS loose_quantity,
@@ -85,7 +85,7 @@ def stock_report(filters, number, size):
             AND (:q = '' OR instr(lower(m.name), lower(:q)) OR instr(lower(m.sku), lower(:q))
                  OR instr(lower(b.batch_number), lower(:q)))
             AND (:inStock IS NULL OR
-                (COALESCE(b.expiry_date >= business_day() AND b.stock_in_base_units > 0, 0)) = :inStock)
+                (COALESCE(b.quality_status = 'available' AND b.expiry_date >= business_day() AND b.stock_in_base_units > 0, 0)) = :inStock)
         ORDER BY m.name COLLATE NOCASE, m.id, b.expiry_date, b.id
     """, filters, number, size)
 
