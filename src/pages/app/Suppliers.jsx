@@ -9,7 +9,7 @@ import {
   UserCheck,
   UserRoundX,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { PageHeading, StatCard } from "../../components/AppShell";
 import {
   Layout,
@@ -334,7 +334,14 @@ export function Suppliers() {
                     <div>
                       <p className="text-sm font-semibold">{order.supplier}</p>
                       <p className="text-xs text-slate-400">
-                        {order.orderNumber} · {order.expected}
+                        <Link
+                          className="workspace-link"
+                          to={`/orders/${order.id}`}
+                        >
+                          {order.orderNumber}
+                        </Link>
+                        {" · "}
+                        {order.expected} · {order.status}
                       </p>
                     </div>
                     <span className="text-xs font-medium text-rose-700">

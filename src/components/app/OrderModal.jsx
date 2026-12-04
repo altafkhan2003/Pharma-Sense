@@ -1,4 +1,4 @@
-import { localDate } from "../../services/records";
+import { displayDate, localDate } from "../../services/records";
 import { Dialog, DialogHeading } from "./Dialog";
 import { useState } from "react";
 import { ArrowRight, Search } from "lucide-react";
@@ -56,26 +56,32 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
     0,
   );
   function add(item) {
-    const existing = lineItems.find((line) => line.id === item.id);
-    if (existing) {
+    if (lineItems.some((line) => line.id === item.id)) {
       setLineItems((current) =>
         current.map((line) =>
           line.id === item.id ? { ...line, quantity: line.quantity + 1 } : line,
         ),
       );
     } else {
-      const lookup = Symbol();
+      const lookup = supplier ? Symbol() : null;
       setLineItems((current) => [
         ...current,
         { ...item, quantity: 1, unitCost: "", lookup },
       ]);
-      apiRequest(`/orders/catalogue/${item.id}/purchase-cost`).then(
-        ({ unitCost }) => finishCostLookup(lookup, unitCost),
-        () => finishCostLookup(lookup, null, true),
-      );
+      if (lookup) lookupCost(item.id, supplier, lookup);
     }
     setError("");
     setQuery("");
+  }
+
+  function lookupCost(medicineId, supplierId, lookup) {
+    const path = queryPath(`/orders/catalogue/${medicineId}/purchase-cost`, {
+      supplierId,
+    });
+    apiRequest(path).then(
+      (cost) => finishCostLookup(lookup, cost),
+      () => finishCostLookup(lookup, null, true),
+    );
   }
 
   function finishCostLookup(lookup, cost, failed = false) {
@@ -85,12 +91,40 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
           ? {
               ...line,
               lookup: null,
-              unitCost: cost == null ? "" : String(cost),
+              unitCost: cost?.unitCost == null ? "" : String(cost.unitCost),
+              provenance: cost?.source ? cost : null,
               lookupFailed: failed,
             }
           : line,
       ),
     );
+  }
+
+  function chooseSupplier(next, name) {
+    setSupplier(next);
+    setSelectedName(name);
+    setError("");
+    const lookups = new Map(
+      lineItems
+        .filter((line) => !line.manualCost)
+        .map((line) => [line.id, next ? Symbol() : null]),
+    );
+    setLineItems((current) =>
+      current.map((line) =>
+        lookups.has(line.id) && !line.manualCost
+          ? {
+              ...line,
+              unitCost: "",
+              provenance: null,
+              lookupFailed: false,
+              lookup: lookups.get(line.id),
+            }
+          : line,
+      ),
+    );
+    for (const [medicineId, lookup] of lookups) {
+      if (lookup) lookupCost(medicineId, next, lookup);
+    }
   }
 
   function submit(event) {
@@ -231,13 +265,12 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
                 <select
                   className="input mt-1"
                   value={supplier}
-                  onChange={(event) => {
-                    setSupplier(event.target.value);
-                    setSelectedName(
+                  onChange={(event) =>
+                    chooseSupplier(
+                      event.target.value,
                       event.target.selectedOptions[0]?.text || "",
-                    );
-                    setError("");
-                  }}
+                    )
+                  }
                   aria-invalid={error === "Choose an active supplier."}
                 >
                   <option value="">Choose a supplier</option>
@@ -371,12 +404,39 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
                                     unitCost,
                                     lookup: null,
                                     lookupFailed: false,
+                                    manualCost: true,
+                                    provenance: null,
                                   }
                                 : line,
                             ),
                           );
                         }}
                       />
+                      {item.provenance && (
+                        <p className="mt-1 text-xs text-slate-600">
+                          {
+                            {
+                              receipt: "Recorded receipt cost",
+                              legacy_receipt: "Legacy receipt cost",
+                              receipt_quote: "Order quote used on receipt",
+                              order_quote: "Prior order quote",
+                            }[item.provenance.source]
+                          }{" "}
+                          · {item.provenance.supplierName} ·{" "}
+                          {item.provenance.reference} ·{" "}
+                          {displayDate(item.provenance.recordedAt)}
+                        </p>
+                      )}
+                      {supplier &&
+                        !item.lookup &&
+                        !item.provenance &&
+                        !item.manualCost &&
+                        !item.lookupFailed && (
+                          <p className="mt-1 text-xs text-slate-600">
+                            No comparable cost from this supplier. Enter the
+                            quote.
+                          </p>
+                        )}
                       {item.lookupFailed && (
                         <p className="mt-1 text-xs text-slate-600">
                           Could not load the last cost. Enter it manually.

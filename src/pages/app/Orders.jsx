@@ -29,6 +29,7 @@ const orderTone = {
   in_transit: "bg-violet-50 text-violet-700",
   partially_received: "bg-amber-50 text-amber-700",
   received: "bg-emerald-50 text-emerald-700",
+  short_closed: "bg-slate-100 text-slate-700",
   delayed: "bg-rose-50 text-rose-700",
 };
 
@@ -128,6 +129,7 @@ export function Orders() {
                     "In transit",
                     "Partially received",
                     "Received",
+                    "Short closed",
                     "Unpaid received",
                     "Delayed",
                     "Cancelled",

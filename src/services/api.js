@@ -1,3 +1,5 @@
+import { clearSaleDrafts, saleDraftLogoutKey } from "./saleDraft";
+
 const apiBaseUrl = (
   import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:7000"
 ).replace(/\/+$/, "");
@@ -41,6 +43,7 @@ export function setAccessToken(token, error) {
 export function subscribeToSession(listener) {
   const changed = (event) => listener(event.detail);
   const storageChanged = (event) => {
+    if (event.key === saleDraftLogoutKey) clearSaleDrafts();
     if (event.key === tokenKey || event.key === null) listener();
   };
   sessionEvents.addEventListener("change", changed);

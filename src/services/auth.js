@@ -1,4 +1,5 @@
 import { ApiError, accessToken, apiRequest, setAccessToken } from "./api";
+import { discardSaleDraftsOnLogout } from "./saleDraft";
 
 export function setupStatus(signal) {
   return apiRequest("/auth/setup", { signal, protectedRequest: false });
@@ -64,7 +65,10 @@ export async function logout() {
   } catch (error) {
     if (error.status !== 401) throw error;
   }
-  if (accessToken() === token || !accessToken()) setAccessToken(null);
+  if (accessToken() === token || !accessToken()) {
+    discardSaleDraftsOnLogout();
+    setAccessToken(null);
+  }
 }
 
 export function identity(user) {

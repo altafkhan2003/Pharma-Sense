@@ -2,7 +2,7 @@
 import re
 
 from database.db import get_db_connection, transaction
-from .errors import InvalidDataError
+from .errors import DomainConflict, InvalidDataError
 from .records import dto
 
 FIELDS = {
@@ -34,3 +34,27 @@ def update_store_settings(payload):
         else:
             conn.execute(f"INSERT INTO store_settings ({','.join(fields)}) VALUES ({','.join('?' for _ in fields)})", params)
         return get_store_settings()
+
+
+def invoice_profile(conn=None, profile_id=None):
+    conn = conn or get_db_connection()
+    row = conn.execute("""
+        SELECT * FROM invoice_profiles
+        WHERE (? IS NULL OR id = ?) ORDER BY id DESC LIMIT 1
+    """, (profile_id, profile_id)).fetchone()
+    return dto(row)
+
+
+def approve_invoice_profile(payload, user_id):
+    with transaction() as conn:
+        current = invoice_profile(conn)
+        if payload["previousProfileId"] != (current["id"] if current else None):
+            raise DomainConflict("INVOICE_PROFILE_CHANGED", "Reload the current invoice profile before approving.")
+        result = conn.execute("""
+            INSERT INTO invoice_profiles (document_type, seller_name, address, gstin, license_number,
+                phone, state_name, local_tax_label, source_reference, approved_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (payload["documentType"], payload["sellerName"], payload["address"], payload["gstin"],
+              payload["licenseNumber"], payload["phone"], payload["stateName"], payload["localTaxLabel"],
+              payload["sourceReference"], user_id))
+        return invoice_profile(conn, result.lastrowid)

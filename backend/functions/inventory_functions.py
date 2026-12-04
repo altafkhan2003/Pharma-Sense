@@ -224,7 +224,7 @@ def archive_dependencies(connection, medicine_id):
     pending = rows(connection.execute("""
         SELECT o.id, o.order_number, i.quantity_ordered - i.quantity_received AS outstanding_packs
         FROM purchase_order_items i JOIN purchase_orders o ON o.id = i.purchase_order_id
-        WHERE i.medicine_id = ? AND o.status NOT IN ('received', 'cancelled')
+        WHERE i.medicine_id = ? AND o.status NOT IN ('received', 'short_closed', 'cancelled')
             AND i.quantity_received < i.quantity_ordered ORDER BY o.id
     """, (medicine_id,)))
     return {"baseUnits": stock[0], "stockedBatches": stock[1], "openOrders": pending}

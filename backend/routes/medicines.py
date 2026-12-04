@@ -1,11 +1,13 @@
 """Medicine catalogue, batches and expiry endpoints."""
 from flask import Blueprint, g
 from database.db import get_db_connection
-from functions import inventory_functions, sales_functions
+from functions import catalogue_review, inventory_functions, sales_functions
+from functions.errors import InvalidDataError
+from functions.records import day
 from .filters import expiry_filters, inventory_filters
 from .common import (
     api_endpoint, owner_required, require_permissions, money_amount, current_user_id, get_json_object, optional_bool, optional_string, pagination_args,
-    positive_int, positive_number, query_bool, query_text, required_string, success, iso_date,
+    positive_int, positive_number, query_bool, query_choice, query_text, required_string, success, iso_date,
 )
 
 bp = Blueprint("medicines", __name__, url_prefix="/api")
@@ -213,3 +215,51 @@ def approve_price(medicine_id, batch_id):
         "correctRecordedMrp": optional_bool(data, "correctRecordedMrp"),
     }
     return success(sales_functions.approve_lot_price(medicine_id, batch_id, approval, current_user_id()), 201)
+
+
+@bp.get("/medicines/catalogue-review")
+@api_endpoint
+@owner_required
+def catalogue_queue():
+    return success(catalogue_review.review_queue(
+        query_text(), query_choice("reason", tuple(catalogue_review.REASONS)), *pagination_args(),
+    ))
+
+
+def rate_review_payload(data):
+    items = data.get("items")
+    if not isinstance(items, list) or not 1 <= len(items) <= 200:
+        raise InvalidDataError("Provide 1–200 SKU and GST rate pairs.")
+    rates = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise InvalidDataError("Every rate row must contain a SKU and GST rate.")
+        rates.append({
+            "sku": required_string(item, "sku", "SKU", 60).upper(),
+            "gstRate": positive_number(item.get("gstRate"), "GST rate", allow_zero=True, maximum=100),
+        })
+    replace = optional_bool(data, "replaceExisting")
+    if replace and len(rates) != 1:
+        raise InvalidDataError("Replace an existing verified rate one SKU at a time.")
+    effective = iso_date(data.get("effectiveDate"), "Effective date")
+    if effective > day():
+        raise InvalidDataError("Use an effective date of today or earlier.")
+    return {"items": rates, "replaceExisting": replace, "effectiveDate": effective,
+            "sourceReference": required_string(data, "sourceReference", "GST source reference", 500)}
+
+
+@bp.post("/medicines/catalogue-review/preview")
+@api_endpoint
+@owner_required
+def preview_catalogue_rates():
+    return success(catalogue_review.review_rates(rate_review_payload(get_json_object()), current_user_id()))
+
+
+@bp.post("/medicines/catalogue-review/apply")
+@api_endpoint
+@owner_required
+def apply_catalogue_rates():
+    data = get_json_object()
+    return success(catalogue_review.review_rates(
+        rate_review_payload(data), current_user_id(), preview_id=required_string(data, "previewId", "Preview ID", 256),
+    ))

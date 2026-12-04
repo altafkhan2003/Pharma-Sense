@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowLeft,
   ClipboardList,
@@ -40,14 +40,17 @@ export function OrderDetails() {
   const user = useCurrentUser();
   const [paying, setPaying] = useState(false);
   const [approving, setApproving] = useState(false);
+  const [closingShort, setClosingShort] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const statusWrite = useWrite();
   const [receiving, setReceiving] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const receiptComplete = ["received", "short_closed"].includes(status);
   const canReceive =
     can(user, "orders.receive") &&
     order &&
-    !["received", "cancelled"].includes(status) &&
+    !receiptComplete &&
+    status !== "cancelled" &&
     order.lines.some((line) => line.quantityRemaining > 0);
 
   const canTransition =
@@ -57,12 +60,12 @@ export function OrderDetails() {
   const due = order?.payableBalance;
   const canApprove =
     user?.role === "owner" &&
-    status === "received" &&
+    receiptComplete &&
     !(order?.payableApprovalId && order?.supplierPaidAt);
   const canPay =
     can(user, "orders.view") &&
     can(user, "suppliers.manage") &&
-    status === "received" &&
+    receiptComplete &&
     due > 0 &&
     !order.supplierPaidAt;
 
@@ -126,6 +129,14 @@ export function OrderDetails() {
             {canPay && (
               <button className="btn-primary" onClick={() => setPaying(true)}>
                 Record supplier payment
+              </button>
+            )}
+            {user?.role === "owner" && status === "partially_received" && (
+              <button
+                className="btn-secondary"
+                onClick={() => setClosingShort(true)}
+              >
+                Close remainder
               </button>
             )}
             {canReceive && (
@@ -213,6 +224,21 @@ export function OrderDetails() {
           )}
         </Dialog>
       )}
+      {closingShort &&
+        order &&
+        user?.role === "owner" &&
+        status === "partially_received" && (
+          <ShortCloseDialog
+            order={order}
+            path={path}
+            close={() => setClosingShort(false)}
+            onSaved={() => {
+              setClosingShort(false);
+              setFeedback("Unreceived packs were short closed.");
+              request.refresh();
+            }}
+          />
+        )}
       {!path && (
         <p role="alert" className="api-error">
           Open a saved purchase order from the order list.
@@ -247,7 +273,7 @@ export function OrderDetails() {
                 ["Expected delivery", displayDate(order.expectedDeliveryDate)],
                 ["Original quote", money(order.totalAmount)],
                 ["Recorded receipt cost", money(order.receivedAmount)],
-                ...(status === "received"
+                ...(receiptComplete
                   ? [
                       [
                         "Approved payable",
@@ -278,6 +304,15 @@ export function OrderDetails() {
                       ],
                     ]
                   : []),
+                ...(order.shortClosure
+                  ? [
+                      ["Short-close reason", order.shortClosure.reason],
+                      [
+                        "Closed by",
+                        `${order.shortClosure.closedByName} · ${order.shortClosure.closedAt}`,
+                      ],
+                    ]
+                  : []),
                 [
                   "Remaining packs",
                   order.lines.reduce(
@@ -299,7 +334,9 @@ export function OrderDetails() {
                     "Medicine",
                     "Ordered packs",
                     "Received packs",
-                    "Remaining packs",
+                    order.shortClosure
+                      ? "Packs closed short"
+                      : "Remaining packs",
                     "Cost per pack",
                   ].map((label) => (
                     <th scope="col" className="px-4 py-3" key={label}>
@@ -319,7 +356,11 @@ export function OrderDetails() {
                     </td>
                     <td className="table-cell">{line.quantityOrdered}</td>
                     <td className="table-cell">{line.quantityReceived}</td>
-                    <td className="table-cell">{line.quantityRemaining}</td>
+                    <td className="table-cell">
+                      {order.shortClosure
+                        ? line.quantityShortClosed
+                        : line.quantityRemaining}
+                    </td>
                     <td className="table-cell">{money(line.unitCost)}</td>
                   </tr>
                 ))}
@@ -363,6 +404,8 @@ export function OrderDetails() {
                       Batch {line.batchNumber} · Expires{" "}
                       {displayDate(line.expiryDate)} · Cost{" "}
                       {money(line.purchasePrice)}
+                      {line.costSource === "order_quote" &&
+                        " (from order quote)"}
                       {line.mrp != null && ` · MRP ${money(line.mrp)}`}
                     </li>
                   ))}
@@ -508,23 +551,106 @@ function PayableDialog({ order, path, close, onSaved }) {
   );
 }
 
+function ShortCloseDialog({ order, path, close, onSaved }) {
+  const [reason, setReason] = useState("");
+  const write = useWrite();
+  const send = useOperation();
+  const received = order.lines.reduce(
+    (total, line) => total + line.quantityReceived,
+    0,
+  );
+  const remaining = order.lines.reduce(
+    (total, line) => total + line.quantityRemaining,
+    0,
+  );
+  return (
+    <Dialog title="Close purchase remainder" close={close} busy={write.saving}>
+      {({ requestClose }) => (
+        <form
+          className="dialog-panel max-w-md"
+          onSubmit={(event) => {
+            event.preventDefault();
+            write.submit(
+              () =>
+                send(`${path}/short-close`, {
+                  reason,
+                  expectedReceivedPacks: received,
+                }),
+              onSaved,
+            );
+          }}
+        >
+          <DialogHeading
+            title="Close purchase remainder"
+            onClose={requestClose}
+            description={order.orderNumber}
+          />
+          <div className="dialog-body space-y-3">
+            <p>
+              {received} packs were received. Close the outstanding {remaining}{" "}
+              packs.
+            </p>
+            <label className="block text-sm font-medium">
+              Short-close reason
+              <textarea
+                className="input mt-1"
+                maxLength={500}
+                required
+                disabled={write.saving}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            </label>
+            {write.error && (
+              <p role="alert" className="api-error">
+                {write.error}
+              </p>
+            )}
+          </div>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={requestClose}
+            >
+              Cancel
+            </button>
+            <button className="btn-primary" disabled={write.saving}>
+              Close remainder
+            </button>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
 function ReceiptDialog({ order, path, close, onSaved }) {
   const [draft, setDraft] = useState({});
+  const nextLot = useRef(1);
   const [invoice, setInvoice] = useState("");
   const [notes, setNotes] = useState("");
   const write = useWrite();
   const send = useOperation();
   const lines = order.lines.filter((line) => line.quantityRemaining > 0);
   const today = localDate();
-  const active = lines.filter(
-    (line) => Number(draft[line.id]?.quantityReceived) > 0,
+  const active = lines.flatMap((line) =>
+    (draft[line.id] || [])
+      .filter((entry) => Number(entry.quantityReceived) > 0)
+      .map((entry) => ({ line, entry })),
   );
 
-  function update(line, key, value) {
+  function changeLots(line, update) {
     setDraft((previous) => ({
       ...previous,
-      [line.id]: { ...previous[line.id], [key]: value },
+      [line.id]: update(previous[line.id] ?? [{ id: 0 }]),
     }));
+  }
+
+  function update(line, lotId, key, value) {
+    changeLots(line, (lots) =>
+      lots.map((lot) => (lot.id === lotId ? { ...lot, [key]: value } : lot)),
+    );
   }
 
   function submit(event) {
@@ -536,19 +662,14 @@ function ReceiptDialog({ order, path, close, onSaved }) {
       return;
     }
     const body = {
-      items: active.map((line) => {
-        const entry = draft[line.id];
-        return {
-          purchaseOrderItemId: line.id,
-          quantityReceived: Number(entry.quantityReceived),
-          batchNumber: entry.batchNumber,
-          expiryDate: entry.expiryDate,
-          purchasePrice: entry.purchasePrice
-            ? Number(entry.purchasePrice)
-            : null,
-          mrp: entry.mrp ? Number(entry.mrp) : null,
-        };
-      }),
+      items: active.map(({ line, entry }) => ({
+        purchaseOrderItemId: line.id,
+        quantityReceived: Number(entry.quantityReceived),
+        batchNumber: entry.batchNumber,
+        expiryDate: entry.expiryDate,
+        purchasePrice: entry.purchasePrice ? Number(entry.purchasePrice) : null,
+        mrp: entry.mrp ? Number(entry.mrp) : null,
+      })),
       supplierInvoiceNumber: invoice,
       notes,
     };
@@ -572,83 +693,129 @@ function ReceiptDialog({ order, path, close, onSaved }) {
           <div className="dialog-body">
             <fieldset disabled={write.saving} className="mt-4 space-y-4">
               {lines.map((line) => {
-                const entry = draft[line.id] || {};
-                const receivingLine = Number(entry.quantityReceived) > 0;
+                const lots = draft[line.id] ?? [{ id: 0 }];
                 return (
                   <fieldset
-                    className="grid gap-3 rounded-lg border p-3 sm:grid-cols-3"
+                    className="space-y-3 rounded-lg border p-3"
                     key={line.id}
                   >
                     <legend className="px-1 text-sm font-semibold">
                       {line.medicineName} · {line.quantityRemaining} packs
                       remaining
                     </legend>
-                    {[
-                      {
-                        key: "quantityReceived",
-                        label: "Packs received",
-                        type: "number",
-                        min: 0,
-                        max: line.quantityRemaining,
-                        step: 1,
-                      },
-                      {
-                        key: "batchNumber",
-                        label: "Batch number",
-                        type: "text",
-                        required: receivingLine,
-                        maxLength: 80,
-                      },
-                      {
-                        key: "expiryDate",
-                        label: "Expiry date",
-                        type: "date",
-                        required: receivingLine,
-                        min: today,
-                      },
-                      {
-                        key: "purchasePrice",
-                        label: "Cost per pack (₹)",
-                        decimal: true,
-                        placeholder: String(line.unitCost),
-                      },
-                      {
-                        key: "mrp",
-                        label: "MRP per pack (₹)",
-                        decimal: true,
-                      },
-                    ].map(({ key, label, decimal, ...input }) =>
-                      decimal ? (
-                        <DecimalField
-                          key={key}
-                          label={label}
-                          {...input}
-                          value={entry[key] ?? ""}
-                          onValueChange={(value) => update(line, key, value)}
-                        />
-                      ) : (
-                        <label key={key} className="text-sm font-medium">
-                          {label}
-                          <input
-                            className="input mt-1"
-                            {...input}
-                            value={entry[key] ?? ""}
-                            onInput={
-                              input.type === "date"
-                                ? (event) =>
-                                    update(line, key, event.currentTarget.value)
-                                : undefined
+                    {lots.map((entry, index) => (
+                      <fieldset
+                        className="grid gap-3 rounded border p-2 sm:grid-cols-3"
+                        key={entry.id}
+                      >
+                        <legend className="px-1 text-sm">
+                          Lot {index + 1}
+                        </legend>
+                        {[
+                          {
+                            key: "quantityReceived",
+                            label: "Packs received",
+                            type: "number",
+                            min: 0,
+                            max: line.quantityRemaining,
+                            step: 1,
+                          },
+                          {
+                            key: "batchNumber",
+                            label: "Batch number",
+                            type: "text",
+                            required: Number(entry.quantityReceived) > 0,
+                            maxLength: 80,
+                          },
+                          {
+                            key: "expiryDate",
+                            label: "Expiry date",
+                            type: "date",
+                            required: Number(entry.quantityReceived) > 0,
+                            min: today,
+                          },
+                          {
+                            key: "purchasePrice",
+                            label: "Cost per pack (₹)",
+                            decimal: true,
+                            placeholder: String(line.unitCost),
+                          },
+                          {
+                            key: "mrp",
+                            label: "MRP per pack (₹)",
+                            decimal: true,
+                          },
+                        ].map(({ key, label, decimal, ...input }) =>
+                          decimal ? (
+                            <DecimalField
+                              key={key}
+                              label={label}
+                              {...input}
+                              value={entry[key] ?? ""}
+                              onValueChange={(value) =>
+                                update(line, entry.id, key, value)
+                              }
+                            />
+                          ) : (
+                            <label key={key} className="text-sm font-medium">
+                              {label}
+                              <input
+                                className="input mt-1"
+                                {...input}
+                                value={entry[key] ?? ""}
+                                onInput={
+                                  input.type === "date"
+                                    ? (event) =>
+                                        update(
+                                          line,
+                                          entry.id,
+                                          key,
+                                          event.currentTarget.value,
+                                        )
+                                    : undefined
+                                }
+                                onChange={(event) =>
+                                  update(
+                                    line,
+                                    entry.id,
+                                    key,
+                                    event.target.value,
+                                  )
+                                }
+                              />
+                            </label>
+                          ),
+                        )}
+                        {lots.length > 1 && (
+                          <button
+                            className="text-sm font-semibold text-rose-700"
+                            type="button"
+                            onClick={() =>
+                              changeLots(line, (rows) =>
+                                rows.filter((lot) => lot.id !== entry.id),
+                              )
                             }
-                            onChange={(event) =>
-                              update(line, key, event.target.value)
-                            }
-                          />
-                        </label>
-                      ),
-                    )}
-                    <p className="self-center text-xs text-slate-500">
-                      Leave cost blank to use the purchase order price.
-                    </p>
+                          >
+                            Remove lot {index + 1}
+                          </button>
+                        )}
+                      </fieldset>
+                    ))}
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          const id = nextLot.current++;
+                          changeLots(line, (rows) => [...rows, { id }]);
+                        }}
+                      >
+                        Add lot for {line.medicineName}
+                      </button>
+                      <p className="text-xs text-slate-500">
+                        Leave cost blank to use the order quote.
+                      </p>
+                    </div>
                   </fieldset>
                 );
               })}

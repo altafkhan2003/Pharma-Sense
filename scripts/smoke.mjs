@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -216,6 +216,28 @@ try {
   assert.equal(baseline.outOfStockCount, 1310);
   assert.equal(baseline.salesTotal, 0);
 
+  await link(owner, "Stock Management").click();
+  await button(owner, "Catalogue review").click();
+  const review = owner.getByRole("dialog", { name: "Catalogue review" });
+  const queue = await get(
+    "/medicines/catalogue-review?reason=gst_missing&pageSize=1",
+  );
+  const reviewed = queue.items[0];
+  await review
+    .getByLabel("Verified GST mapping")
+    .fill(
+      `${reviewed.sku},0\nUNKNOWN-PHASE2,12\nAMBIGUOUS-PHASE2,5\nAMBIGUOUS-PHASE2,18`,
+    );
+  await review.getByLabel("Source reference").fill("Synthetic approved rates");
+  await button(review, "Preview GST changes").click();
+  await review.getByText(/UNKNOWN-PHASE2.*No active matching SKU/).waitFor();
+  await review.getByText(/AMBIGUOUS-PHASE2.*Conflicting mapping/).waitFor();
+  assert.equal((await get(`/medicines/${reviewed.id}`)).gstRate, null);
+  await button(review, "Apply reviewed GST rates").click();
+  await review.getByText("Verified GST rate saved for 1 SKU(s).").waitFor();
+  assert.equal((await get(`/medicines/${reviewed.id}`)).gstRate, 0);
+  await button(review, "Close").click();
+
   await link(owner, "Users").click();
   await button(owner, "Add staff").click();
   let dialog = owner.getByRole("dialog");
@@ -419,6 +441,7 @@ try {
   await editMatch
     .getByLabel("Verified GST rate (%)", { exact: true })
     .fill("12");
+  await editMatch.getByLabel("Verified HSN code").fill("30049099");
   await button(editMatch, "Save").click();
   await owner.getByText("Catalogue entry saved.", { exact: true }).waitFor();
   await owner.getByRole("textbox", { name: "Search medicines" }).fill(medicine);
@@ -548,6 +571,59 @@ try {
   await owner.getByText("In Transit", { exact: true }).waitFor();
   assert.equal((await get(`/orders/${orderId}`)).workflowStatus, "in_transit");
 
+  const backdate = spawnSync(
+    python,
+    [
+      "-c",
+      `import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE purchase_orders SET expected_delivery_date=date('now','localtime','-1 day') WHERE id=?",(int(sys.argv[2]),)); c.commit()`,
+      database,
+      String(orderId),
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(backdate.status, 0, backdate.stderr);
+  await link(owner, "Back to orders").click();
+  await button(owner, "Delayed").click();
+  await owner
+    .getByRole("row", {
+      name: new RegExp(`${orderNumber}.*In Transit.*Delayed`),
+    })
+    .waitFor();
+  await link(owner, "Suppliers").click();
+  await link(owner, orderNumber).click();
+  await heading(owner, orderNumber).waitFor();
+  await owner.getByText("In Transit", { exact: true }).waitFor();
+
+  async function fillLot(scope, packs, batch, cost = "78", expiry = 15) {
+    await scope.getByLabel("Packs received").fill(String(packs));
+    await scope.getByLabel("Batch number").fill(batch);
+    await scope.getByLabel("Expiry date").fill(dateAfter(expiry));
+    await scope.getByLabel("Cost per pack (₹)", { exact: true }).fill(cost);
+    await scope.getByLabel("MRP per pack (₹)", { exact: true }).fill("120");
+  }
+  await button(owner, "Receive Stock").click();
+  const brokenReceipt = owner.getByRole("dialog", { name: "Receive Stock" });
+  await fillLot(
+    brokenReceipt.getByRole("group", { name: "Lot 1" }),
+    1,
+    "SMOKE-BATCH",
+  );
+  await button(brokenReceipt, `Add lot for ${medicine}`).click();
+  await fillLot(
+    brokenReceipt.getByRole("group", { name: "Lot 2" }),
+    1,
+    "smoke-batch",
+  );
+  await button(brokenReceipt, "Record receipt").click();
+  await brokenReceipt
+    .getByRole("alert")
+    .filter({ hasText: "Combine duplicate batch rows" })
+    .waitFor();
+  assert.equal((await get(`/orders/${orderId}`)).receipts.length, 0);
+  assert.equal((await get(`/medicines/${medicineId}`)).stockInBaseUnits, 0);
+  await button(brokenReceipt, "Cancel").click();
+  await button(owner.getByRole("alertdialog"), /Discard/).click();
+
   const keys = [];
   const receiptUrl = `**/api/orders/${orderId}/receive`;
   await owner.route(receiptUrl, async (route) => {
@@ -561,11 +637,7 @@ try {
   async function enterReceipt(packs) {
     await button(owner, "Receive Stock").click();
     const receipt = owner.getByRole("dialog", { name: "Receive Stock" });
-    await receipt.getByLabel("Packs received").fill(String(packs));
-    await receipt.getByLabel("Batch number").fill("SMOKE-BATCH");
-    await receipt.getByLabel("Expiry date").fill(dateAfter(15));
-    await receipt.getByLabel("Cost per pack (₹)", { exact: true }).fill("78");
-    await receipt.getByLabel("MRP per pack (₹)", { exact: true }).fill("120");
+    await fillLot(receipt, packs, "SMOKE-BATCH");
     await button(receipt, "Record receipt").click();
     return receipt;
   }
@@ -617,6 +689,23 @@ try {
   await owner
     .getByRole("row", { name: /SMOKE-BATCH Adjustment -10 tablet Smoke Owner/ })
     .waitFor();
+
+  await link(owner, "Settings").click();
+  await owner.getByLabel("Sales document").selectOption("gst_local");
+  await owner.getByLabel("Local GST component").selectOption("SGST");
+  await owner.getByLabel("Verified seller name").fill("Phase Two Pharmacy");
+  await owner
+    .getByLabel("Verified seller address")
+    .fill("123 Fictional Market Road, Mumbai");
+  await owner.getByLabel("Seller GSTIN").fill("27ABCDE1234F1Z5");
+  await owner
+    .getByLabel("Place of supply state or territory")
+    .fill("Maharashtra");
+  await owner
+    .getByLabel("Seller approval source")
+    .fill("Synthetic GST registration");
+  await button(owner, "Approve invoice profile").click();
+  await owner.getByText("Invoice profile approved.").waitFor();
 
   await link(
     owner.getByRole("navigation", { name: "Workspace pages" }),
@@ -671,8 +760,42 @@ try {
   await button(owner, new RegExp(medicine)).click();
   await button(owner, `Increase ${medicine} quantity`).click();
   await owner.getByLabel("Payment method", { exact: true }).selectOption("UPI");
+  await owner.reload();
+  await saleDialog.waitFor();
+  assert.equal(await customer.inputValue(), "");
+  assert.equal(
+    await owner.getByLabel("Payment method", { exact: true }).inputValue(),
+    "UPI",
+  );
+  await button(owner, `Remove ${medicine}`).waitFor();
+  await customer.fill("Smoke Customer");
   await button(owner, "Review Prices").click();
+  await saleDialog.getByText("Local GST invoice", { exact: true }).waitFor();
+  const saleRoute = "**/api/sales";
+  await owner.route(saleRoute, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const saved = await route.fetch();
+    assert.equal(saved.status(), 201);
+    await route.abort("failed");
+  });
   await button(owner, "Complete Sale").click();
+  await saleDialog
+    .getByRole("alert")
+    .filter({ hasText: /sale outcome is uncertain/ })
+    .waitFor();
+  assert.equal((await get("/sales")).total, 1);
+  assert.equal(
+    await owner.evaluate(() =>
+      Object.values(sessionStorage).some((value) =>
+        value.includes("Smoke Customer"),
+      ),
+    ),
+    false,
+  );
+  await owner.unroute(saleRoute);
+  await owner.reload();
+  await button(owner, "Check Interrupted Sale").click();
+  assert.equal((await get("/sales")).total, 1);
   const savedInvoice = owner.getByRole("status").filter({ hasText: /INV-/ });
   await savedInvoice.getByText(/Total ₹224\.00/).waitFor();
   await savedInvoice.getByText(/Subtotal ₹200\.00 · GST ₹24\.00/).waitFor();
@@ -680,14 +803,38 @@ try {
   const invoiceNumber = await invoiceLink.textContent();
   await invoiceLink.click();
   await heading(owner, invoiceNumber).waitFor();
+  const printRoute = "**/api/sales/*/pdf";
+  await owner.route(printRoute, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({
+          status: 503,
+          headers: { "Access-Control-Allow-Origin": web },
+          json: {
+            success: false,
+            error: {
+              code: "PRINT_UNAVAILABLE",
+              message: "Synthetic print failure.",
+            },
+          },
+        })
+      : route.continue(),
+  );
+  await button(owner, "Download PDF").click();
+  await owner
+    .getByRole("alert")
+    .filter({ hasText: "PRINT_UNAVAILABLE" })
+    .waitFor();
+  await owner.unroute(printRoute);
   const downloadingInvoice = owner.waitForEvent("download");
   await button(owner, "Download PDF").click();
   const invoicePdf = await downloadingInvoice;
   assert.equal(invoicePdf.suggestedFilename(), `${invoiceNumber}.pdf`);
-  assert.equal(
-    (await readFile(await invoicePdf.path())).subarray(0, 5).toString(),
-    "%PDF-",
-  );
+  const invoiceBytes = await readFile(await invoicePdf.path());
+  assert.equal(invoiceBytes.subarray(0, 5).toString(), "%PDF-");
+  if (process.env.PHARMASENSE_SMOKE_PDF)
+    await writeFile(process.env.PHARMASENSE_SMOKE_PDF, invoiceBytes);
+  await owner.getByText("Phase Two Pharmacy", { exact: true }).waitFor();
+  await owner.getByText("HSN 30049099", { exact: true }).waitFor();
   await owner.getByText("Smoke Customer", { exact: true }).waitFor();
   await heading(owner, "Line items").waitFor();
   await owner.getByText("₹200.00", { exact: true }).waitFor();
@@ -786,7 +933,7 @@ try {
   assert.match(
     await csv(owner, "Export CSV"),
     new RegExp(
-      `"${orderNumber}","[^"]+","${supplier}","Smoke Test Tablets","5","5","strip","75"`,
+      `"${orderNumber}","[^"]+","${supplier}","Smoke Test Tablets","5","5","0","strip","75"`,
     ),
   );
 
@@ -843,6 +990,34 @@ try {
       await button(owner, `Increase ${medicine} quantity`).click();
     }
     await button(owner, "Review Prices").click();
+    if (index === 0) {
+      await owner.route(saleRoute, (route) =>
+        route.request().method() === "POST"
+          ? route.abort("failed")
+          : route.continue(),
+      );
+      await button(owner, "Complete Sale").click();
+      await owner
+        .getByRole("alert")
+        .filter({ hasText: /sale outcome is uncertain/ })
+        .waitFor();
+      await owner.unroute(saleRoute);
+      await owner.reload();
+      await button(owner, "Check Interrupted Sale").click();
+      await owner
+        .getByText(/previous submission was closed without posting/)
+        .waitFor();
+      assert.equal((await get("/sales")).total, 1);
+      assert.equal(
+        await owner.getByLabel("Customer name", { exact: true }).inputValue(),
+        "",
+      );
+      await owner
+        .getByLabel("Customer name", { exact: true })
+        .fill("Credit Smoke Customer");
+      await owner.getByLabel(/Customer phone/).fill("5550100");
+      await button(owner, "Review Prices").click();
+    }
     await button(owner, "Complete Sale").click();
     const saved = owner.getByRole("status").filter({ hasText: /INV-/ });
     await saved.getByRole("link").click();
@@ -897,6 +1072,8 @@ try {
   ).click();
   await button(owner, "New purchase order").click();
   dialog = owner.getByRole("dialog", { name: "New purchase order" });
+  await dialog.getByRole("combobox").selectOption(supplierId);
+  await dialog.getByLabel("Expected delivery").fill(dateAfter(5));
   await dialog
     .getByRole("textbox", { name: "Search medicines for purchase order" })
     .fill(medicine);
@@ -914,10 +1091,55 @@ try {
     `Purchase cost per pack for ${medicine}`,
   );
   assert.equal(await suggested.inputValue(), "78");
-  await heading(dialog, "New purchase order").waitFor();
-  await button(dialog, "Close").click();
-  const confirmation = owner.getByRole("alertdialog");
-  if (await confirmation.count()) await button(confirmation, /Discard/).click();
+  await dialog.getByText(/Recorded receipt cost.*Smoke Supplier/).waitFor();
+  await button(dialog, `Increase ${medicine} quantity`).click();
+  await button(dialog, `Increase ${medicine} quantity`).click();
+  await button(dialog, "Create order").click();
+  await dialog.waitFor({ state: "detached" });
+  const secondOrder = (await get("/orders")).items[0];
+  await link(owner, secondOrder.orderNumber).click();
+  await button(owner, "Receive Stock").click();
+  const split = owner.getByRole("dialog", { name: "Receive Stock" });
+  await fillLot(
+    split.getByRole("group", { name: "Lot 1" }),
+    1,
+    "SMOKE-CLOSE-A",
+    "70",
+  );
+  await button(split, `Add lot for ${medicine}`).click();
+  await fillLot(
+    split.getByRole("group", { name: "Lot 2" }),
+    1,
+    "SMOKE-CLOSE-B",
+    "80",
+  );
+  await split.getByLabel("Supplier invoice number").fill("P2-SPLITS");
+  await button(split, "Record receipt").click();
+  await split.waitFor({ state: "detached" });
+  await button(owner, "Close remainder").click();
+  const short = owner.getByRole("dialog", { name: "Close purchase remainder" });
+  await short
+    .getByLabel("Short-close reason")
+    .fill("Fictional supplier ended this shipment");
+  await button(short, "Close remainder").click();
+  await owner.getByText("Unreceived packs were short closed.").waitFor();
+  const shortOrder = await get(`/orders/${secondOrder.id}`);
+  assert.equal(shortOrder.workflowStatus, "short_closed");
+  assert.equal(shortOrder.lines[0].quantityOrdered, 3);
+  assert.equal(shortOrder.lines[0].quantityShortClosed, 1);
+  assert.equal(shortOrder.receivedAmount, 150);
+  assert.equal(shortOrder.receipts[0].lines.length, 2);
+  await owner.goto(`${web}/stock/${medicineId}`);
+  for (const batch of ["SMOKE-CLOSE-A", "SMOKE-CLOSE-B"]) {
+    await button(owner, `Adjust stock for batch ${batch}`).click();
+    const adjustment = owner.getByRole("dialog", {
+      name: "Adjust batch stock",
+    });
+    await adjustment.getByLabel(/Quantity change/).fill("-1");
+    await adjustment.getByLabel("Reason").fill("Clear synthetic split lot");
+    await button(adjustment, "Save adjustment").click();
+    await adjustment.waitFor({ state: "detached" });
+  }
   console.log(
     "Verified loose stock, all three Credit settlement methods, supplier payment and cost prefill.",
   );

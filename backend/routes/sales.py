@@ -84,6 +84,15 @@ def create_sale():
     return success(result, 201, "Invoice created and stock updated.")
 
 
+@bp.post("/resolve-intent")
+@api_endpoint
+@require_permissions("sales.create")
+def resolve_sale_intent():
+    response, status = success(sales_functions.resolve_sale_intent(current_user_id(), operation_key()))
+    response.cache_control.no_store = True
+    return response, status
+
+
 @bp.get("/<int:sale_id>")
 @api_endpoint
 @require_permissions("sales.view")

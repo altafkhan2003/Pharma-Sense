@@ -5,7 +5,7 @@ from .filters import order_filters
 from functions.errors import InvalidDataError, RecordNotFound
 from .common import (
     api_endpoint, owner_required, money_amount, require_permissions, current_user_id, get_json_object, optional_string,
-    operation_key, pagination_args, query_text, positive_int, positive_number, required_string, success, iso_date,
+    operation_key, pagination_args, query_id, query_text, positive_int, positive_number, required_string, success, iso_date,
 )
 
 bp = Blueprint("orders", __name__, url_prefix="/api/orders")
@@ -103,7 +103,10 @@ def order_suppliers():
 @api_endpoint
 @require_permissions("orders.create")
 def purchase_cost(medicine_id):
-    return success(order_functions.latest_purchase_cost(medicine_id))
+    supplier_id = query_id("supplierId")
+    if supplier_id is None:
+        return success(order_functions.latest_purchase_cost(medicine_id))
+    return success(order_functions.supplier_purchase_cost(medicine_id, supplier_id))
 
 
 @bp.patch("/<int:order_id>/status")
@@ -114,6 +117,18 @@ def transition_order(order_id):
     if status not in ("in_transit", "cancelled"):
         raise InvalidDataError("Choose In Transit or Cancelled.")
     return success(order_functions.transition_order(order_id, status))
+
+
+@bp.post("/<int:order_id>/short-close")
+@api_endpoint
+@owner_required
+def short_close(order_id):
+    data = get_json_object()
+    payload = {
+        "reason": required_string(data, "reason", "Short-close reason", 500),
+        "expectedReceivedPacks": positive_int(data.get("expectedReceivedPacks"), "Reviewed received quantity"),
+    }
+    return success(order_functions.short_close(order_id, payload, current_user_id(), operation_key()))
 
 
 @bp.post("/<int:order_id>/payable")

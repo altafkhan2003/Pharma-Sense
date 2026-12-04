@@ -1,4 +1,5 @@
 import { stockQuantity } from "../../services/records";
+import { CatalogueReview } from "../../components/app/CatalogueReview";
 import { FilterBar } from "../../components/app/FilterBar";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -52,6 +53,7 @@ export function Stock() {
     setParams(next);
   }
 
+  const [reviewing, setReviewing] = useState(false);
   const [editing, setEditing] = useState(null);
   const [modal, setModal] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -64,12 +66,22 @@ export function Stock() {
         title="Stock Management"
         description="Track your pharmacy inventory."
         action={
-          canChange && (
-            <button className="btn-primary" onClick={() => setModal(true)}>
-              <Plus size={18} />
-              Add Medicine
-            </button>
-          )
+          <>
+            {user?.role === "owner" && (
+              <button
+                className="btn-secondary"
+                onClick={() => setReviewing(true)}
+              >
+                Catalogue review
+              </button>
+            )}
+            {canChange && (
+              <button className="btn-primary" onClick={() => setModal(true)}>
+                <Plus size={18} />
+                Add Medicine
+              </button>
+            )}
+          </>
         }
       />
       {feedback && (
@@ -210,6 +222,12 @@ export function Stock() {
         </Table>
         <Pagination request={request} />
       </section>
+      {reviewing && user?.role === "owner" && (
+        <CatalogueReview
+          close={() => setReviewing(false)}
+          onApplied={request.refresh}
+        />
+      )}
       {editing && canChange && (
         <MedicineMaintenanceDialog
           medicine={editing}

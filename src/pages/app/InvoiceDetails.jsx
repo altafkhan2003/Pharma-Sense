@@ -12,7 +12,7 @@ import {
 } from "../../components/app/PageLayout";
 import { useApiData } from "../../hooks/useApiData";
 import { ApiFeedback } from "../../components/app/ApiFeedback";
-import { invoiceView, recordPath } from "../../services/records";
+import { displayDate, invoiceView, recordPath } from "../../services/records";
 
 import { PaymentDialog } from "../../components/app/PaymentDialog";
 import { useCurrentUser } from "../../components/auth/Protected";
@@ -60,7 +60,13 @@ export function InvoiceDetails() {
     <Layout>
       <PageHeading
         title={invoice.invoiceNumber}
-        description="Review the saved invoice and payment status."
+        description={
+          invoice.documentType === "gst_local"
+            ? "Local GST invoice"
+            : invoice.documentType === "receipt"
+              ? "Sales receipt"
+              : "Historical invoice"
+        }
         action={
           <>
             {back}
@@ -123,6 +129,19 @@ export function InvoiceDetails() {
           <RecordFacts
             items={[
               ["Invoice number", invoice.invoiceNumber],
+              ["Issued", displayDate(invoice.saleDate)],
+              ...(invoice.seller
+                ? [
+                    ["Seller at issue", invoice.seller.sellerName],
+                    ["Seller address", invoice.seller.address],
+                    ...(invoice.seller.gstin
+                      ? [["Seller GSTIN", invoice.seller.gstin]]
+                      : []),
+                    ...(invoice.documentType === "gst_local"
+                      ? [["Place of supply", invoice.seller.stateName]]
+                      : []),
+                  ]
+                : []),
               ["Customer name", invoice.customer],
               ["Customer phone", invoice.customerPhone || "—"],
               ["Items", invoice.items],
@@ -150,7 +169,24 @@ export function InvoiceDetails() {
           <dl className="mt-3 divide-y divide-slate-200 tabular-nums">
             {[
               ["Subtotal", invoice.subtotal],
-              ["GST", invoice.tax],
+              ...(invoice.documentType === "gst_local"
+                ? [
+                    [
+                      "CGST",
+                      invoice.lines.reduce(
+                        (total, line) => total + line.cgstAmount,
+                        0,
+                      ),
+                    ],
+                    [
+                      invoice.seller.localTaxLabel,
+                      invoice.lines.reduce(
+                        (total, line) => total + line.localTaxAmount,
+                        0,
+                      ),
+                    ],
+                  ]
+                : [["GST", invoice.tax]]),
               ["Total amount", invoice.total],
             ].map(([label, amount]) => (
               <div
@@ -172,7 +208,13 @@ export function InvoiceDetails() {
           <Table minWidth={460}>
             <thead className="table-head">
               <tr>
-                {["Medicine", "SKU", "Quantity", "Line total"].map((label) => (
+                {[
+                  "Medicine",
+                  "SKU and HSN",
+                  "Batch and expiry",
+                  "Quantity",
+                  "Line total",
+                ].map((label) => (
                   <th scope="col" key={label}>
                     {label}
                   </th>
@@ -185,7 +227,22 @@ export function InvoiceDetails() {
                   <td className="table-cell font-semibold">
                     {line.medicineName}
                   </td>
-                  <td className="table-cell">{line.sku}</td>
+                  <td className="table-cell">
+                    {line.sku}
+                    {line.hsnSnapshot && (
+                      <span className="block text-xs">
+                        HSN {line.hsnSnapshot}
+                      </span>
+                    )}
+                  </td>
+                  <td className="table-cell">
+                    {line.batchNumber}
+                    {line.expirySnapshot && (
+                      <span className="block text-xs">
+                        {displayDate(line.expirySnapshot)}
+                      </span>
+                    )}
+                  </td>
                   <td className="table-cell">
                     {line.quantity} {line.unitSnapshot || "pack"}
                   </td>

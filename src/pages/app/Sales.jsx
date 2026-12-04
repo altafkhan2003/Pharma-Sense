@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useBlocker } from "react-router-dom";
 import {
   ArrowRight,
@@ -22,7 +22,13 @@ import {
 import { Dialog, DialogHeading } from "../../components/app/Dialog";
 import { shouldConfirmDiscard } from "../../services/preferences";
 import { accessToken, apiRequest, uncertainWrite } from "../../services/api";
-import { useOperation } from "../../hooks/useOperation";
+import { newOperationKey } from "../../hooks/useOperation";
+import {
+  clearSaleDraft,
+  readSaleDraft,
+  saleDraftLifetime,
+  saveSaleDraft,
+} from "../../services/saleDraft";
 import { useCurrentUser } from "../../components/auth/Protected";
 import { can } from "../../services/permissions";
 import { queryPath, useApiData, useApiPage } from "../../hooks/useApiData";
@@ -68,11 +74,13 @@ export function Sales() {
   const user = useCurrentUser();
   const canCreate = can(user, "sales.create");
   const canView = can(user, "sales.view");
-  const [saleOpen, setSaleOpen] = useState(false);
-  const send = useOperation();
-  const [cart, setCart] = useState([]);
+  const [restored] = useState(() => readSaleDraft(user));
+  const [saleOpen, setSaleOpen] = useState(Boolean(restored));
+  const intent = useRef(restored ?? null);
+  const [storageAvailable, setStorageAvailable] = useState(true);
+  const [cart, setCart] = useState(restored?.cart ?? []);
   const [preview, setPreview] = useState(null);
-  const [pendingSale, setPendingSale] = useState(null);
+  const [pendingSale, setPendingSale] = useState(restored?.pending ? {} : null);
   const [medicineSearch, setMedicineSearch] = useState({
     query: "",
     page: 1,
@@ -82,7 +90,7 @@ export function Sales() {
   const { query, page, previous } = medicineSearch;
   const [customer, setCustomer] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
-  const [payment, setPayment] = useState("Cash");
+  const [payment, setPayment] = useState(restored?.payment ?? "Cash");
   const [savedInvoice, setSavedInvoice] = useState(null);
   const [feedback, setFeedback] = useState("");
   const { submit: write, saving, error, setError } = useWrite();
@@ -103,6 +111,51 @@ export function Sales() {
   const matches = previous
     .concat(medicines.data?.items || [])
     .map(medicineView);
+
+  function draftIdentity() {
+    return {
+      key: newOperationKey(),
+      expiresAt: Date.now() + saleDraftLifetime,
+    };
+  }
+
+  useEffect(() => {
+    if (!saleOpen || (!cart.length && !pendingSale)) return;
+    intent.current ??= draftIdentity();
+    const current = intent.current;
+    setStorageAvailable(
+      saveSaleDraft(user, {
+        ...current,
+        cart,
+        payment,
+        pending: Boolean(pendingSale),
+      }),
+    );
+    if (!current.expiresAt || current.expiresAt <= Date.now()) return;
+    const expiry = setTimeout(
+      () => {
+        setCustomer("");
+        setCustomerPhone("");
+        if (pendingSale) {
+          saveSaleDraft(user, { ...current, pending: true, cart: [] });
+          setPendingSale({});
+        } else {
+          clearSaleDraft(user, current.key);
+        }
+      },
+      current.expiresAt - Date.now() + 10,
+    );
+    return () => clearTimeout(expiry);
+  }, [saleOpen, user?.storeId, user?.id, cart, payment, pendingSale]);
+
+  useEffect(() => {
+    if (!saleOpen || (!customer && !customerPhone)) return;
+    const clear = setTimeout(() => {
+      setCustomer("");
+      setCustomerPhone("");
+    }, saleDraftLifetime);
+    return () => clearTimeout(clear);
+  }, [saleOpen, Boolean(customer || customerPhone)]);
 
   function setQuery(next) {
     setMedicineSearch({ query: next, page: 1, previous: [] });
@@ -201,6 +254,8 @@ export function Sales() {
   const leaving = navigation.state === "blocked";
 
   function resetDraft() {
+    clearSaleDraft(user, intent.current?.key);
+    intent.current = null;
     setCart([]);
     setPreview(null);
     setPendingSale(null);
@@ -221,8 +276,44 @@ export function Sales() {
     if (leaving) navigation.reset();
     setConfirmClear(false);
   }
+  function recorded(sale) {
+    setSavedInvoice(invoiceView(sale));
+    closeSale();
+    sales.refresh();
+    medicines.refresh();
+  }
+
+  function resolveInterruptedSale() {
+    write(
+      () =>
+        apiRequest("/sales/resolve-intent", {
+          method: "POST",
+          idempotencyKey: intent.current.key,
+          signal: AbortSignal.timeout(15_000),
+        }),
+      (result) => {
+        if (result.outcome === "posted") {
+          recorded(result.invoice);
+          return;
+        }
+        clearSaleDraft(user, intent.current.key);
+        intent.current = draftIdentity();
+        setPendingSale(null);
+        setPreview(null);
+        setFeedback(
+          "The previous submission was closed without posting. Review prices before completing the sale.",
+        );
+      },
+    );
+  }
+
   function complete() {
-    if (!cart.length || saving) return;
+    if (saving) return;
+    if (pendingSale && !pendingSale.payload) {
+      resolveInterruptedSale();
+      return;
+    }
+    if (!cart.length) return;
     setFeedback("");
     if (payment === "Credit" && (!customer.trim() || !customerPhone.trim())) {
       setError("Customer name and phone are required for Credit.");
@@ -235,36 +326,48 @@ export function Sales() {
       );
       return;
     }
-    const payload = pendingSale ?? {
+    const payload = pendingSale?.payload ?? {
       customerName: customer,
       customerPhone,
       paymentMethod: payment,
       items,
       quoteId: quote.quoteId,
     };
-    write(
-      async () => {
-        try {
-          return await send("/sales", payload);
-        } catch (error) {
-          if (uncertainWrite(error) || (pendingSale && error.status === 401)) {
-            setPendingSale(payload);
-            throw new Error(
-              "The sale outcome is uncertain. Retry this same sale before creating another invoice.",
-            );
-          }
-          setPendingSale(null);
-          setPreview(null);
-          throw error;
-        }
-      },
-      (sale) => {
-        setSavedInvoice(invoiceView(sale));
-        closeSale();
-        sales.refresh();
-        medicines.refresh();
-      },
+    intent.current ??= draftIdentity();
+    const current = intent.current;
+    setStorageAvailable(
+      saveSaleDraft(user, { ...current, cart, payment, pending: true }),
     );
+    write(async () => {
+      try {
+        return await apiRequest("/sales", {
+          method: "POST",
+          body: payload,
+          idempotencyKey: current.key,
+          signal: AbortSignal.timeout(15_000),
+        });
+      } catch (error) {
+        if (
+          uncertainWrite(error) ||
+          (pendingSale && [401, 403].includes(error.status))
+        ) {
+          setPendingSale({ payload });
+          throw new Error(
+            "The sale outcome is uncertain. Retry this same sale before creating another invoice.",
+          );
+        }
+        if (error.code === "OPERATION_KEY_CONFLICT") {
+          setPendingSale({});
+          throw new Error(
+            "Check the original sale before starting another invoice.",
+          );
+        }
+        setPendingSale(null);
+        setPreview(null);
+        saveSaleDraft(user, { ...current, cart, payment, pending: false });
+        throw error;
+      }
+    }, recorded);
   }
   const itemCount = cart.reduce((count, line) => count + line.quantity, 0);
   return (
@@ -425,6 +528,18 @@ export function Sales() {
           {({ requestClose }) => (
             <section className="dialog-panel max-w-6xl">
               <DialogHeading title="New Sale" onClose={requestClose} />
+              {pendingSale && !pendingSale.payload && (
+                <p role="status" className="mx-5 text-sm text-slate-700">
+                  Check the interrupted submission to recover its invoice or
+                  close it safely. Customer details are cleared on reload.
+                </p>
+              )}
+              {!storageAvailable && (
+                <p role="status" className="mx-5 text-sm text-amber-800">
+                  Browser storage is unavailable. Keep this tab open until the
+                  sale is confirmed.
+                </p>
+              )}
               <div className="dialog-body grid items-start gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
                 <fieldset
                   disabled={saving || Boolean(pendingSale)}
@@ -734,6 +849,11 @@ export function Sales() {
                   {quote && (
                     <>
                       <p className="mt-2 text-sm">
+                        {quote.documentType === "gst_local"
+                          ? "Local GST invoice"
+                          : "Sales receipt"}
+                      </p>
+                      <p className="mt-2 text-sm">
                         GST included {money(quote.taxAmount)}
                       </p>
                       <ul className="mt-3 divide-y text-sm">
@@ -783,7 +903,7 @@ export function Sales() {
                   Cancel
                 </button>
                 <button
-                  disabled={!cart.length || saving}
+                  disabled={(!cart.length && !pendingSale) || saving}
                   onClick={complete}
                   type="button"
                   className="btn-primary"
@@ -791,7 +911,9 @@ export function Sales() {
                   {saving
                     ? "Working…"
                     : pendingSale
-                      ? "Retry Sale"
+                      ? pendingSale.payload
+                        ? "Retry Sale"
+                        : "Check Interrupted Sale"
                       : quote
                         ? "Complete Sale"
                         : "Review Prices"}{" "}

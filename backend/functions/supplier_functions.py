@@ -10,12 +10,12 @@ FIELDS = {
 }
 SUPPLIERS = """
     SELECT s.*, MAX(o.order_date) AS last_order_date,
-        ROUND(COALESCE(SUM(CASE WHEN o.status = 'received' AND f.payable_balance > 0 THEN f.payable_balance END),0),2) AS outstanding_amount,
-        COUNT(CASE WHEN o.status = 'received' AND f.payable_approval_id IS NULL THEN 1 END) AS pending_payable_approvals,
-        ROUND(COALESCE(SUM(CASE WHEN o.status = 'received' AND f.payable_balance < 0 THEN -f.payable_balance END),0),2) AS overpaid_amount,
+        ROUND(COALESCE(SUM(CASE WHEN o.status IN ('received','short_closed') AND f.payable_balance > 0 THEN f.payable_balance END),0),2) AS outstanding_amount,
+        COUNT(CASE WHEN o.status IN ('received','short_closed') AND f.payable_approval_id IS NULL THEN 1 END) AS pending_payable_approvals,
+        ROUND(COALESCE(SUM(CASE WHEN o.status IN ('received','short_closed') AND f.payable_balance < 0 THEN -f.payable_balance END),0),2) AS overpaid_amount,
         COALESCE(SUM(CASE WHEN o.status != 'cancelled' AND strftime('%Y-%m',o.order_date) = strftime('%Y-%m','now','localtime')
                    THEN o.total_amount END),0) AS monthly_order_value,
-        COUNT(CASE WHEN o.status NOT IN ('received','cancelled') THEN 1 END) AS pending_orders
+        COUNT(CASE WHEN o.status NOT IN ('received','short_closed','cancelled') THEN 1 END) AS pending_orders
     FROM suppliers s LEFT JOIN purchase_orders o ON o.supplier_id = s.id
     LEFT JOIN order_finance f ON f.id = o.id GROUP BY s.id
 """

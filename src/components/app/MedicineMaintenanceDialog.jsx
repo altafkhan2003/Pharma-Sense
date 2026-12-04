@@ -20,6 +20,7 @@ const catalogueFields = [
     true,
   ],
   ["gstRate", "Verified GST rate (%)", 0, true],
+  ["hsnCode", "Verified HSN code"],
   ["minimumStock", "Minimum stock in packs", 0],
 ];
 const batchFields = [
@@ -64,7 +65,6 @@ export function MedicineMaintenanceDialog({
           ...values,
           dosageForm: medicine.dosageForm,
           unit: values.packageUnit,
-          hsnCode: medicine.hsnCode,
           description: medicine.description,
           looseSaleAllowed: loose,
           unitSellingPrice:
@@ -171,7 +171,10 @@ export function MedicineMaintenanceDialog({
                         }
                         min={min}
                         step={min !== undefined ? 1 : undefined}
-                        required={!["brand", "category"].includes(key)}
+                        required={
+                          !["brand", "category", "hsnCode"].includes(key)
+                        }
+                        maxLength={key === "hsnCode" ? 20 : undefined}
                         value={values[key]}
                         onInput={
                           key === "expiryDate"

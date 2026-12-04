@@ -88,7 +88,7 @@ def migration_preflight(path):
                 (SELECT COUNT(*) FROM medicine_batches b WHERE b.medicine_id = m.id
                  AND (b.stock_in_base_units > 0 OR b.quantity_on_hand > 0)) AS stocked_batches,
                 (SELECT COUNT(*) FROM purchase_order_items i JOIN purchase_orders o ON o.id = i.purchase_order_id
-                 WHERE i.medicine_id = m.id AND o.status NOT IN ('received', 'cancelled')
+                 WHERE i.medicine_id = m.id AND o.status NOT IN ('received', 'short_closed', 'cancelled')
                    AND i.quantity_received < i.quantity_ordered) AS open_order_lines
             FROM medicines m WHERE NOT m.is_active ORDER BY m.id
         """)
@@ -108,7 +108,7 @@ def migration_preflight(path):
                 {approval} AS approved_amount,
                 (SELECT COALESCE(SUM(quantity_received), 0) FROM purchase_order_items
                  WHERE purchase_order_id = o.id) AS received_packs, {receipt_qty} AS documented_packs
-            FROM purchase_orders o WHERE o.status IN ('received', 'partially_received') OR o.amount_paid <> 0
+            FROM purchase_orders o WHERE o.status IN ('received', 'short_closed', 'partially_received') OR o.amount_paid <> 0
             ORDER BY o.id
         """)
         return {

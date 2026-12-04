@@ -3,6 +3,7 @@ from decimal import Decimal, ROUND_DOWN
 import hashlib
 import hmac
 import json
+import re
 
 from flask import current_app
 
@@ -11,6 +12,7 @@ from database.db import get_db_connection, transaction
 from .errors import ConflictError, DomainConflict, InsufficientStockError, InvalidDataError, RecordNotFound
 from .inventory_functions import pack_size, require_medicine, stock_movement
 from .records import amount, bounded_total, date_bounds, day, dto, next_number, page, rows
+from .settings_functions import invoice_profile
 
 INVOICES = """
     SELECT s.*, settlement.method AS settlement_method, settlement.amount AS settlement_amount,
@@ -65,6 +67,12 @@ def get_sale(sale_id):
     conn = get_db_connection()
     invoice = dto(conn.execute(f"SELECT * FROM ({INVOICES}) WHERE id = ?", (sale_id,)).fetchone())
     if invoice:
+        profile_id = invoice.pop("invoiceProfileId", None)
+        approved = invoice_profile(conn, profile_id) if profile_id else None
+        invoice["seller"] = {
+            key: approved[key] for key in ("sellerName", "address", "gstin", "licenseNumber",
+                                           "phone", "stateName", "localTaxLabel")
+        } if approved else None
         invoice["lines"] = rows(conn.execute("""
             SELECT *, medicine_name_snapshot AS medicine_name, sku_snapshot AS sku,
                       batch_number_snapshot AS batch_number FROM sale_items WHERE sale_id = ? ORDER BY id
@@ -161,18 +169,26 @@ def _quote_digest(value):
                     hashlib.sha256).hexdigest()
 
 
-def prepare_sale(conn, items):
+def prepare_sale(conn, items, profile):
     prepared = [allocate(conn, line) for line in items]
     total = sum(line[3] for line in prepared)
     bounded_total(total, "Invoice total")
     tax = sum(line[4] for line in prepared)
     stock_signature = []
-    price_signature = []
+    document_type = profile["documentType"] if profile else "receipt"
+    if document_type == "gst_local":
+        if total >= Decimal("50000") or any(line[2] == 0 for line in prepared):
+            raise DomainConflict("INVOICE_SCOPE_UNSUPPORTED",
+                                 "The approved local GST profile supports taxable in-store retail sales below ₹50,000.")
+        for medicine, *_ in prepared:
+            if not re.fullmatch(r"(?:[0-9]{4}|[0-9]{6}|[0-9]{8})", (medicine["hsn_code"] or "").strip()):
+                raise DomainConflict("INVOICE_HSN_REQUIRED", f"Review the HSN for {medicine['name']} before invoicing.")
+    price_signature = [profile["id"] if profile else None]
     lines = []
     for medicine, batches, tax_rate, _, _, _, unit, mode in prepared:
         for batch, quantity, price, ceiling in batches:
             stock_signature.append([medicine["id"], batch["id"], quantity, mode, unit])
-            price_signature.append([batch["approval_id"], str(price), str(ceiling), tax_rate])
+            price_signature.append([batch["approval_id"], str(price), str(ceiling), tax_rate, medicine["hsn_code"]])
             lines.append({
                 "medicineId": medicine["id"], "medicineName": medicine["name"],
                 "batchNumber": batch["batch_number"], "expiryDate": batch["expiry_date"],
@@ -182,7 +198,8 @@ def prepare_sale(conn, items):
             })
     quote = {
         "quoteId": f"{_quote_digest(stock_signature)}.{_quote_digest(price_signature)}",
-        "subtotal": float(total - tax), "taxAmount": float(tax), "totalAmount": float(total), "lines": lines,
+        "subtotal": float(total - tax), "taxAmount": float(tax), "totalAmount": float(total),
+        "documentType": document_type, "lines": lines,
     }
     return prepared, total, tax, quote
 
@@ -191,7 +208,7 @@ def preview_sale(items):
     conn = get_db_connection()
     with conn:
         conn.execute("BEGIN")
-        return prepare_sale(conn, items)[3]
+        return prepare_sale(conn, items, invoice_profile(conn))[3]
 
 
 def create_sale(payload, user_id, operation_key):
@@ -200,11 +217,31 @@ def create_sale(payload, user_id, operation_key):
                                 lambda: _create_sale(conn, payload, user_id))
 
 
+def resolve_sale_intent(user_id, key):
+    """Confirm the original invoice or atomically prevent this intent from posting."""
+    with transaction() as conn:
+        prior = conn.execute("""
+            SELECT operation_type, result_json FROM write_operations WHERE user_id = ? AND operation_key = ?
+        """, (user_id, key)).fetchone()
+        if prior:
+            if prior["operation_type"] == "sale":
+                return {"outcome": "posted", "invoice": json.loads(prior["result_json"])}
+            if prior["operation_type"] != "sale-cancelled":
+                raise DomainConflict("OPERATION_KEY_CONFLICT", "This key belongs to a different operation.")
+        else:
+            conn.execute("""
+                INSERT INTO write_operations (user_id, operation_key, operation_type, request_hash, result_json)
+                VALUES (?, ?, 'sale-cancelled', '', '{}')
+            """, (user_id, key))
+        return {"outcome": "closed"}
+
+
 def _create_sale(conn, payload, user_id):
     submitted_quote = payload.get("quoteId")
     if not submitted_quote:
         raise DomainConflict("SALE_QUOTE_REQUIRED", "Review the lot prices before posting this sale.")
-    prepared, total, tax, quote = prepare_sale(conn, payload["items"])
+    profile = invoice_profile(conn)
+    prepared, total, tax, quote = prepare_sale(conn, payload["items"], profile)
     expected_stock, expected_price = quote["quoteId"].split(".")
     submitted_stock, submitted_price = submitted_quote.split(".")
     if not hmac.compare_digest(expected_stock, submitted_stock):
@@ -217,12 +254,15 @@ def _create_sale(conn, payload, user_id):
     number = next_number(conn, "sales", prefix[0] if prefix else "INV")
     cursor = conn.execute("""
         INSERT INTO sales (invoice_number, sale_date, customer_name, customer_phone, payment_method,
-            payment_status, subtotal, tax_amount, total_amount, amount_paid, created_by_user_id, notes)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            payment_status, subtotal, tax_amount, total_amount, amount_paid, created_by_user_id, notes,
+            document_type, invoice_profile_id, issued_amount_paid)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (number, day(), payload["customerName"], payload["customerPhone"], method,
           "paid" if paid else "pending", str(total - tax), str(tax), str(total),
-          str(total if paid else 0), user_id, payload["notes"]))
+          str(total if paid else 0), user_id, payload["notes"], quote["documentType"],
+          profile["id"] if profile else None, str(total if paid else 0)))
     sale_id = cursor.lastrowid
+    tax_so_far = Decimal(0)
     for medicine, batches, tax_rate, line_total, line_tax, stock_per_item, unit, mode in prepared:
         cumulative = 0
         previous_tax = 0
@@ -232,14 +272,21 @@ def _create_sale(conn, payload, user_id):
             cumulative_tax = amount(line_tax * cumulative / line_total) if line_total else 0
             batch_tax = cumulative_tax - previous_tax
             previous_tax = cumulative_tax
+            central, local = None, None
+            if quote["documentType"] == "gst_local":
+                central_value = amount((tax_so_far + batch_tax) / 2) - amount(tax_so_far / 2)
+                central, local = str(central_value), str(batch_tax - central_value)
+                tax_so_far += batch_tax
             conn.execute("""
                 INSERT INTO sale_items (sale_id, medicine_id, medicine_batch_id, medicine_name_snapshot,
                     sku_snapshot, batch_number_snapshot, quantity, unit_price, tax_rate, tax_amount, line_total,
-                    quantity_mode, unit_snapshot, lot_price_approval_id, unit_price_ceiling)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    quantity_mode, unit_snapshot, lot_price_approval_id, unit_price_ceiling, hsn_snapshot, expiry_snapshot,
+                    pack_quantity_snapshot, pack_unit_snapshot, base_unit_snapshot, cgst_amount, local_tax_amount)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (sale_id, medicine["id"], batch["id"], medicine["name"], medicine["sku"],
                   batch["batch_number"], quantity, str(price), tax_rate, str(batch_tax), str(gross), mode, unit,
-                  batch["approval_id"], str(ceiling)))
+                  batch["approval_id"], str(ceiling), (medicine["hsn_code"] or "").strip() or None, batch["expiry_date"],
+                  medicine["package_quantity"], medicine["package_unit"], medicine["base_unit"], central, local))
             units = quantity * stock_per_item
             remaining_units = batch["stock_in_base_units"] - units
             conn.execute("""

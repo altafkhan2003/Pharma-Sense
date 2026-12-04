@@ -50,7 +50,7 @@ Every active medicine gets one synthetic batch and an opening stock movement. Th
 
 ## Upgrade an existing SQLite store
 
-Schedule a maintenance window and run the [Phase 1 migration and restore runbook](PHASE_1_ROLLOUT.md). Schema v6 preserves posted amounts, record IDs, and the values of existing staff grants. The upgrade requires a fresh sign-in. The preflight identifies stranded archived stock, legacy full-access defaults, and historical purchase receipts and payments that need review.
+Schedule a maintenance window and run the [Phase 1 migration and restore runbook](PHASE_1_ROLLOUT.md). Schema v6 preserves posted amounts, record IDs, and the values of existing staff grants. The Phase 1 upgrade requires a fresh sign-in. For the current schema v7 upgrade and new workflows, see the [Phase 2 rollout guide](PHASE_2_ROLLOUT.md). The preflight identifies stranded archived stock, legacy full-access defaults, and historical purchase receipts and payments that need review.
 
 ## Optional terminal setup for the first owner
 
@@ -153,13 +153,13 @@ The frontend defaults to `http://127.0.0.1:7000`. Set `VITE_API_BASE_URL` before
 
 ## Store workflows
 
-Create a supplier and purchase order in **Suppliers** or **Order Management**. Open the order and select **Receive Stock**. Enter whole packs and batch details for the lines being received. Use multiple receipts when a line arrives in separate batches. The order shows outstanding packs, receipt history, and whether receiving is partial or complete. Creating an order leaves stock unchanged.
+Create a supplier and purchase order in **Suppliers** or **Order Management**. Open the order and select **Receive Stock**. Enter whole packs and batch details for the lines being received. Add split lots for a line on the same receipt when they arrive together. An owner can close an outstanding remainder on a partially received order with a reason. The order shows outstanding packs, receipt history, and whether receiving is partial or complete. Creating an order leaves stock unchanged.
 
 In **Medicine Details**, use **Adjust stock** on a batch to add or remove whole packs with a reason. The movement history includes base-unit changes, the user, timestamp, and available references. Sales allocate whole packs or configured loose units from the earliest unexpired stock first. Credit sales require the customer’s name and phone. Open the invoice and use **Clear Credit** to record its full outstanding balance. Orders can be marked **In Transit** or cancelled before receiving stock. After final receipt, the owner approves the amount from verified receipts or a supplier invoice. Authorized staff can then settle the approved positive balance. Use **Unpaid received** in Order Management to find approved balances. The order preserves the original quote alongside receipt cost, approved payable and payments. At checkout, choose **Review Prices** to see the allocated lots and totals before completing the sale. The saved invoice shows the server-calculated subtotal, GST and total.
 
 Low Stock means sellable stock with the complete-pack count below the configured minimum. Out of Stock means zero sellable packs or loose units and includes medicines with expired stock only. Expiring Soon covers batches with positive stock due today through 30 days from today, inclusive. A medicine can appear in both Low Stock and Expiring Soon. Stock, Dashboard, and Reports count affected medicines, while the Expiry table lists individual batches. Expiry also shows the affected medicine count.
 
-When **Confirm discard** is enabled, New Sale and in-app navigation away from an unfinished sale offer **Keep editing** or **Discard sale**. When disabled, those actions discard the draft immediately. Drafts are kept in memory until the sale is saved, discarded, the page reloads, or the user logs out.
+When **Confirm discard** is enabled, New Sale and in-app navigation away from an unfinished sale offer **Keep editing** or **Discard sale**. When disabled, those actions discard the draft immediately. The current tab recovers the same account’s cart for up to 30 minutes and can resolve an interrupted posting using its original intent key. Customer contact fields stay in memory and are cleared on reload or confirmed logout.
 
 API clients must send a unique `Idempotency-Key` header for each intended purchase order, sale, receipt, stock adjustment, or settlement. Retry the same request with the same key after a lost response to recover the original result. Use a fresh key for each separate transaction, even when the values are identical.
 

@@ -4,7 +4,7 @@ from pathlib import Path
 import sqlite3
 
 DIRECTORY = Path(__file__).resolve().parent
-MIGRATIONS = ("completion.sql", "otp.sql", "checklist.sql", "email_verification.sql", "phase1_finance.sql", "phase1_access.sql")
+MIGRATIONS = ("completion.sql", "otp.sql", "checklist.sql", "email_verification.sql", "phase1_finance.sql", "phase1_access.sql", "phase2.sql")
 VERSION = len(MIGRATIONS)
 
 

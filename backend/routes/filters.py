@@ -5,7 +5,7 @@ from .common import positive_number, query_bool, query_choice, query_dates, quer
 
 INVENTORY_STATUSES = ("all", "in_stock", "low_stock", "out_of_stock", "expiring_soon", "expired", "archived")
 EXPIRY_STATUSES = ("all", "expired", "week", "month", "safe", "expiring_soon")
-ORDER_STATUSES = ("all", "processing", "in_transit", "delayed", "received", "partially_received", "cancelled", "unpaid_received")
+ORDER_STATUSES = ("all", "processing", "in_transit", "delayed", "received", "partially_received", "cancelled", "short_closed", "unpaid_received")
 PAYMENT_STATUSES = ("all", "paid", "pending", "partial", "refunded", "cancelled")
 PAYMENT_METHODS = ("Cash", "UPI", "Card", "Credit")
 

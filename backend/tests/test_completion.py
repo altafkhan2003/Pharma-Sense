@@ -13,7 +13,7 @@ from uuid import uuid4
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app import create_app
-from database.migrations import migrate
+from database.migrations import DIRECTORY, MIGRATIONS, VERSION, migrate
 from functions.auth_functions import create_user
 from functions.permissions import PERMISSIONS
 from manage import SCHEMA, initialize, seed_demo_users
@@ -662,7 +662,182 @@ class CompletionTests(unittest.TestCase):
         self.request("DELETE", f"/medicines/{zero}")
 
 
+    def test_catalogue_rate_preview_disambiguates_and_logs_zero_on_fresh_import(self):
+        from database.initialize import BUNDLED_CATALOGUE
+        imported = self.database.with_name("rated-import.sqlite3")
+        initialize(imported, BUNDLED_CATALOGUE)
+        self.app.config["DATABASE"] = str(imported)
+        with self.app.app_context():
+            create_user("Owner", OWNER, generate_password_hash(PASSWORD), None)
+        self.owner_token = self.login(OWNER)
+        path = "/medicines/catalogue-review"
+        queue = self.request("GET", path + "?reason=gst_missing")
+        self.assertGreater(queue["counts"]["gst_missing"], 1000)
+        first, second = queue["items"][:2]
+        self.assertIsNone(first["gstRate"])
+        body = {
+            "items": [{"sku": first["sku"], "gstRate": 0}, {"sku": second["sku"], "gstRate": 5},
+                      {"sku": second["sku"], "gstRate": 12}, {"sku": "MISSING-REVIEW-SKU", "gstRate": 18}],
+            "sourceReference": "Approved fictional rate sheet", "effectiveDate": date.today().isoformat(),
+        }
+        staff = self.staff(["inventory.view", "inventory.change"])
+        self.request("GET", path, status=403, token=self.login(staff["email"]))
+        preview = self.request("POST", path + "/preview", body)
+        self.assertEqual([item["status"] for item in preview["items"]], ["ready", "ambiguous", "unmatched"])
+        self.assertIsNone(self.request("GET", f"/medicines/{first['id']}")["gstRate"])
+        self.request("POST", path + "/apply", {**body, "sourceReference": "Changed", "previewId": preview["previewId"]}, 409)
+        self.assertEqual(self.request("POST", path + "/apply", {**body, "previewId": preview["previewId"]})["applied"], 1)
+        self.assertEqual(self.request("GET", f"/medicines/{first['id']}")["gstRate"], 0)
+        self.assertIsNone(self.request("GET", f"/medicines/{second['id']}")["gstRate"])
+        self.assertEqual(self.request("GET", path + "?reason=gst_missing")["total"], queue["total"] - 1)
+        with closing(sqlite3.connect(imported)) as conn:
+            self.assertEqual(conn.execute("""
+                SELECT previous_rate, approved_rate, source_reference, approved_by FROM catalogue_rate_reviews
+            """).fetchone(), (None, 0, "Approved fictional rate sheet", self.owner_id))
+
+    def test_split_receipt_rollback_short_close_payable_and_delayed_in_transit(self):
+        medicine = self.medicine()
+        order = self.order(medicine)
+        path = f"/orders/{order['id']}"
+        self.request("PATCH", path + "/status", {"status": "in_transit"})
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute("UPDATE purchase_orders SET expected_delivery_date=date('now','localtime') WHERE id=?", (order["id"],))
+        self.assertEqual(self.request("GET", "/orders?status=delayed")["total"], 0)
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute("UPDATE purchase_orders SET expected_delivery_date=date('now','localtime','-1 day') WHERE id=?", (order["id"],))
+        late = self.request("GET", "/orders?status=delayed")
+        self.assertEqual((late["total"], late["items"][0]["workflowStatus"], late["summary"]["inTransitCount"]), (1, "in_transit", 1))
+        self.assertEqual(self.request("GET", "/reports/orders?status=delayed&detail=true")["total"], 1)
+        batch_a = self.receipt_line(order, quantity=1, batchNumber="SPLIT-A", purchasePrice=60)
+        batch_b = self.receipt_line(order, quantity=2, batchNumber="SPLIT-B", purchasePrice=80)
+        payload = {"items": [batch_a, batch_b], "supplierInvoiceNumber": "ONE-INVOICE"}
+        self.request("POST", path + "/receive", {**payload, "items": [batch_a, {**batch_b, "batchNumber": "split-a"}]},
+                     422, key="duplicate-part")
+        self.request("POST", path + "/receive", {**payload, "items": [batch_a, {**batch_b, "quantityReceived": 6}]},
+                     409, key="overdelivery-part")
+        self.assertEqual(self.request("GET", path)["receipts"], [])
+        self.assertEqual(len(self.batches(medicine)), 1)
+        received = self.request("POST", path + "/receive", payload, key="corrected-splits")
+        self.assertEqual(len(received["receipts"][0]["lines"]), 2)
+        self.assertEqual((received["lines"][0]["quantityReceived"], received["receivedAmount"]), (3, 220))
+        close = {"reason": "Supplier confirmed the remainder was unavailable", "expectedReceivedPacks": 3}
+        staff = self.staff(["orders.view", "orders.receive"])
+        self.request("POST", path + "/short-close", close, 403, token=self.login(staff["email"]), key="staff-close")
+        self.request("POST", path + "/short-close", {**close, "expectedReceivedPacks": 2}, 409, key="stale-close")
+        closed = self.request("POST", path + "/short-close", close, key="approved-close")
+        self.assertEqual(closed, self.request("POST", path + "/short-close", close, key="approved-close"))
+        line = closed["lines"][0]
+        self.assertEqual((closed["workflowStatus"], line["quantityOrdered"], line["quantityRemaining"],
+                          line["quantityShortClosed"]), ("short_closed", 6, 0, 3))
+        self.assertEqual(self.request("GET", "/orders?status=delayed")["total"], 0)
+        self.assertEqual(self.request("GET", f"/medicines/{medicine}/archive-check")["openOrderCount"], 0)
+        self.request("POST", path + "/receive", payload, 409, key="after-close")
+        approved = self.request("POST", path + "/payable", {
+            "basis": "receipts", "amount": 220, "sourceReference": "ONE-INVOICE", "previousApprovalId": None,
+        }, 201)
+        self.assertEqual(approved["payableBalance"], 220)
+        paid = self.request("POST", path + "/payment", {"method": "UPI", "payableApprovalId": approved["payableApprovalId"]},
+                            key="short-close-paid")
+        self.assertEqual((paid["supplierPaymentAmount"], paid["totalAmount"]), (220, 450))
+
+    def test_cost_provenance_prioritizes_same_supplier_actual_receipt_including_zero(self):
+        medicine = self.medicine()
+        order = self.order(medicine)
+        self.request("POST", f"/orders/{order['id']}/receive", {
+            "items": [self.receipt_line(order, quantity=1, purchasePrice=0)],
+        }, key="zero-received-cost")
+        other = self.request("POST", "/suppliers", {"name": "Alternative supplier"}, 201)
+        def quote(supplier, price, key):
+            return self.request("POST", "/orders", {"supplierId": supplier, "expectedDeliveryDate": self.expiry,
+                                "items": [{"medicineId": medicine, "quantity": 1, "unitCost": price}]}, 201, key=key)
+        quote(other["id"], 85, "alternative-quote")
+        quote(order["supplierId"], 99, "newer-quote")
+        cost = f"/orders/catalogue/{medicine}/purchase-cost?supplierId="
+        verified = self.request("GET", cost + str(order["supplierId"]))
+        self.assertEqual((verified["unitCost"], verified["source"], verified["supplierId"], verified["reference"]),
+                         (0, "receipt", order["supplierId"], order["orderNumber"]))
+        proposed = self.request("GET", cost + str(other["id"]))
+        self.assertEqual((proposed["unitCost"], proposed["source"]), (85, "order_quote"))
+        self.assertIsNone(self.request("GET", cost + "999")["unitCost"])
+
+    def test_invoice_snapshot_and_interrupted_sale_resolution_reuse_original_write(self):
+        medicine = self.medicine(quantity=3, hsnCode="30049099")
+        sale = self.sale(medicine)
+        old_quote = self.quoted_sale(sale)
+        profile_path = "/settings/invoice-profile"
+        body = {"documentType": "gst_local", "sellerName": "Fictional Pharmacy", "address": "Test address",
+                "gstin": "27ABCDE1234F1Z5", "stateName": "Maharashtra", "localTaxLabel": "SGST",
+                "sourceReference": "Fictional registration", "previousProfileId": None}
+        self.request("POST", profile_path, {**body, "gstin": "bad"}, 422)
+        profile = self.request("POST", profile_path, body, 201)
+        self.assertEqual(self.request("POST", "/sales", old_quote, 409, key="profile-stale")["code"], "STALE_PRICE")
+        quoted = self.quoted_sale(sale)
+        invoice = self.request("POST", "/sales", quoted, 201, key="lost-sale-response")
+        result = self.request("POST", "/sales/resolve-intent", key="lost-sale-response")
+        self.assertEqual(result, {"outcome": "posted", "invoice": invoice})
+        self.assertEqual(self.request("POST", "/sales/resolve-intent", key="never-arrived"), {"outcome": "closed"})
+        self.request("POST", "/sales", quoted, 409, key="never-arrived")
+        self.assertEqual(self.request("GET", "/sales")["total"], 1)
+        line = invoice["lines"][0]
+        self.assertEqual((line["hsnSnapshot"], line["expirySnapshot"], line["packQuantitySnapshot"],
+                          line["cgstAmount"] + line["localTaxAmount"]), ("30049099", self.expiry, 10, invoice["taxAmount"]))
+        self.request("POST", profile_path, {**body, "sellerName": "New seller", "previousProfileId": profile["id"]}, 201)
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute("UPDATE medicines SET hsn_code = 'OTHER' WHERE id=?", (medicine,))
+        self.assertEqual(self.request("GET", f"/sales/{invoice['id']}"), invoice)
+        self.assertEqual(self.request("POST", "/sales/preview", sale, 409)["code"], "INVOICE_HSN_REQUIRED")
+        with self.app.test_client() as client:
+            response = client.get(f"/api/sales/{invoice['id']}/pdf", headers={"Authorization": f"Bearer {self.owner_token}"})
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.data.startswith(b"%PDF"))
+
+    def test_resolve_and_sale_race_cannot_post_after_the_intent_is_closed(self):
+        medicine = self.medicine(quantity=2)
+        payload = self.quoted_sale(self.sale(medicine))
+        barrier = Barrier(2)
+        key = "sale-resolve-race"
+        def run(resolve):
+            with self.app.test_client() as client:
+                barrier.wait(timeout=5)
+                return client.post("/api/sales/resolve-intent" if resolve else "/api/sales",
+                    json=None if resolve else payload, headers={
+                        "Authorization": f"Bearer {self.owner_token}", "Idempotency-Key": key,
+                    })
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            posting, recovery = list(pool.map(run, (False, True)))
+        result = recovery.get_json()["data"]
+        self.assertEqual(result["outcome"], "posted" if posting.status_code == 201 else "closed")
+        self.assertEqual(self.request("GET", "/sales")["total"], int(posting.status_code == 201))
+
+
 class MigrationTests(unittest.TestCase):
+    def test_v6_upgrade_keeps_issue_fields_and_never_backfills_unknown_seller(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "v6.sqlite3"
+            with closing(sqlite3.connect(path)) as conn, conn:
+                conn.executescript(SCHEMA.read_text())
+                for script in MIGRATIONS[:6]:
+                    conn.executescript((DIRECTORY / script).read_text())
+                conn.execute("PRAGMA user_version = 6")
+                conn.execute("INSERT INTO users (id,full_name,email,password_hash,role) VALUES (4,'Owner',?,?,'owner')",
+                             (OWNER, generate_password_hash(PASSWORD)))
+                conn.execute("INSERT INTO store_settings (store_name,address) VALUES ('Later name','Later address')")
+                conn.execute("""INSERT INTO sales (id, invoice_number, sale_date, payment_method, payment_status,
+                    subtotal, tax_amount, total_amount, amount_paid, created_by_user_id)
+                    VALUES (8,'SAVED-008','2025-01-01','Cash','paid',100,12,112,112,4)""")
+            migrate(path)
+            migrate(path)
+            with closing(sqlite3.connect(path)) as conn:
+                self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], VERSION)
+                self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+            app = create_app({"TESTING": True, "DATABASE": str(path), "SECRET_KEY": "v6-legacy"})
+            with app.test_client() as client:
+                token = client.post("/api/auth/login", json={"email": OWNER, "password": PASSWORD}).get_json()["data"]["accessToken"]
+                invoice = client.get("/api/sales/8", headers={"Authorization": f"Bearer {token}"}).get_json()["data"]
+                self.assertEqual((invoice["invoiceNumber"], invoice["totalAmount"], invoice["amountPaid"]), ("SAVED-008", 112, 112))
+                self.assertIsNone(invoice["seller"])
+                self.assertIsNone(invoice["documentType"])
+
     def test_preserves_legacy_records_and_opt_in_demo_accounts(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / "legacy.sqlite3"
