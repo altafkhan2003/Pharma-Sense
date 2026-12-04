@@ -72,14 +72,17 @@ def match_rank(*fields):
     """Case-insensitive literal match rank using the bound :search parameter."""
     exact = " OR ".join(f"lower({field}) = lower(:search)" for field in fields)
     prefix = " OR ".join(f"instr(lower({field}), lower(:search)) = 1" for field in fields)
-    partial = " OR ".join(f"instr(lower({field}), lower(:search)) > 0" for field in fields)
-    return f"CASE WHEN ({exact}) THEN 0 WHEN ({prefix}) THEN 1 WHEN ({partial}) THEN 2 ELSE 3 END"
+    return f"CASE WHEN ({exact}) THEN 0 WHEN ({prefix}) THEN 1 ELSE 2 END"
+
+
+def match_filter(*fields):
+    return "(" + " OR ".join(f"instr(lower({field}), lower(:search)) > 0" for field in fields) + ")"
 
 
 def search_page(connection, source, where, fields, query, number, size):
     rank = match_rank(*fields)
     args = {"search": query, "limit": size, "offset": (number - 1) * size}
-    base = f"FROM ({source}) WHERE ({where}) AND ({rank}) < 3"
+    base = f"FROM ({source}) WHERE ({where}) AND {match_filter(*fields)}"
     return {
         "items": rows(connection.execute(f"""
             SELECT * {base} ORDER BY {rank}, name COLLATE NOCASE, id LIMIT :limit OFFSET :offset
