@@ -4,12 +4,12 @@ import { RequirePage } from "./components/auth/RequirePage";
 import { Protected } from "./components/auth/Protected";
 import { FirstRun } from "./pages/auth/FirstRun";
 import { Landing, Login } from "./pages/AuthPages";
+import { Dashboard } from "./pages/app/Dashboard";
 
 function lazyPage(load, name) {
   return lazy(() => load().then((module) => ({ default: module[name] })));
 }
 
-const Dashboard = lazyPage(() => import("./pages/app/Dashboard"), "Dashboard");
 const Stock = lazyPage(() => import("./pages/app/Stock"), "Stock");
 const Expiry = lazyPage(() => import("./pages/app/Expiry"), "Expiry");
 const Sales = lazyPage(() => import("./pages/app/Sales"), "Sales");
