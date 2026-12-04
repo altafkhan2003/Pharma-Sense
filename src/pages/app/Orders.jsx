@@ -15,7 +15,10 @@ import {
   money,
 } from "../../components/app/PageLayout";
 import { FilterBar } from "../../components/app/FilterBar";
-import { OrderModal } from "../../components/app/OrderModal";
+import {
+  OrderModal,
+  pendingOrderIntent,
+} from "../../components/app/OrderModal";
 import { useApiPage } from "../../hooks/useApiData";
 import { ApiFeedback, Pagination } from "../../components/app/ApiFeedback";
 import { useCurrentUser } from "../../components/auth/Protected";
@@ -36,7 +39,9 @@ export function Orders() {
   const location = useLocation();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("All");
-  const [modal, setModal] = useState(() => Boolean(location.state?.supplierId));
+  const [modal, setModal] = useState(() =>
+    Boolean(location.state?.supplierId || pendingOrderIntent(user)),
+  );
   const [feedback, setFeedback] = useState("");
   const request = useApiPage(canView ? "/orders" : null, {
     q: query.trim(),

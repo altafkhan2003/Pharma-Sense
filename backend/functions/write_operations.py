@@ -2,7 +2,7 @@
 import hashlib
 import json
 
-from .errors import ConflictError
+from .errors import DomainConflict
 
 
 def replayable_write(connection, user_id, operation_key, operation_type, payload, write):
@@ -14,7 +14,7 @@ def replayable_write(connection, user_id, operation_key, operation_type, payload
     """, (user_id, operation_key)).fetchone()
     if previous:
         if previous["operation_type"] != operation_type or previous["request_hash"] != request_hash:
-            raise ConflictError("This operation key belongs to a different request. Use a new key for a new operation.")
+            raise DomainConflict("OPERATION_KEY_CONFLICT", "This operation key belongs to a different request. Review the original operation before retrying.")
         return json.loads(previous["result_json"])
     result = write()
     connection.execute("""

@@ -3,7 +3,6 @@ from flask import Blueprint
 from functions import order_functions, supplier_functions
 from .filters import order_filters
 from functions.errors import InvalidDataError, RecordNotFound
-from functions.records import day
 from .common import (
     api_endpoint, owner_required, money_amount, require_permissions, current_user_id, get_json_object, optional_string,
     operation_key, pagination_args, query_text, positive_int, positive_number, required_string, success, iso_date,
@@ -15,8 +14,6 @@ bp = Blueprint("orders", __name__, url_prefix="/api/orders")
 def _order_payload(data):
     supplier_id = positive_int(data.get("supplierId"), "supplierId")
     expected = iso_date(required_string(data, "expectedDeliveryDate", "Expected delivery date", 10), "Expected delivery date")
-    if expected < day():
-        raise InvalidDataError("Choose today or a future delivery date.")
     lines = data.get("items")
     if not isinstance(lines, list) or not 1 <= len(lines) <= 200:
         raise ValueError("items must contain 1–200 lines.")
@@ -51,7 +48,7 @@ def list_orders():
 @api_endpoint
 @require_permissions("orders.create")
 def create_order():
-    result = order_functions.create_purchase_order(_order_payload(get_json_object()), current_user_id())
+    result = order_functions.create_purchase_order(_order_payload(get_json_object()), current_user_id(), operation_key())
     return success(result, 201, "Purchase order created. Stock changes only when goods are received.")
 
 

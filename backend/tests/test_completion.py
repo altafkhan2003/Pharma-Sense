@@ -599,6 +599,35 @@ class CompletionTests(unittest.TestCase):
         }, 409, key="overpaid-balance")["code"], "SUPPLIER_OVERPAID")
         self.assertEqual(self.request("GET", f"/suppliers/{supplier['id']}")["overpaidAmount"], 30)
 
+    def test_purchase_order_replay_after_restart_and_simultaneous_intent(self):
+        medicine = self.medicine()
+        supplier = self.request("POST", "/suppliers", {"name": "Replay Supplier"}, 201)
+        body = {"supplierId": supplier["id"], "expectedDeliveryDate": self.expiry,
+                "items": [{"medicineId": medicine, "quantity": 1, "unitCost": 60}]}
+        self.request("POST", "/orders", body, 422)
+        barrier = Barrier(2)
+        def send(_):
+            with self.app.test_client() as client:
+                barrier.wait(timeout=5)
+                return client.post("/api/orders", json=body, headers={
+                    "Authorization": f"Bearer {self.owner_token}", "Idempotency-Key": "same-order-intent",
+                })
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = pool.map(send, range(2))
+        self.assertEqual((first.status_code, second.status_code), (201, 201))
+        self.assertEqual(first.get_json(), second.get_json())
+        original = second.get_json()["data"]
+        self.app = create_app(self.app.config)
+        self.request("PATCH", f"/orders/{original['id']}/status", {"status": "cancelled"})
+        with patch("functions.order_functions.day", return_value="2099-01-01"):
+            self.assertEqual(self.request("POST", "/orders", body, 201, key="same-order-intent"), original)
+            self.request("POST", "/orders", body, 422, key="new-but-past")
+        conflict = self.request("POST", "/orders", {**body, "notes": "changed"}, 409, key="same-order-intent")
+        self.assertEqual(conflict["code"], "OPERATION_KEY_CONFLICT")
+        duplicate = self.request("POST", "/orders", body, 201, key="intentional-duplicate")
+        self.assertNotEqual(duplicate["id"], original["id"])
+        self.assertEqual(self.request("GET", "/orders")["total"], 2)
+
     def test_archive_checks_expired_loose_stock_and_open_order_under_write_lock(self):
         medicine = self.medicine(quantity=1)
         path = f"/medicines/{medicine}"

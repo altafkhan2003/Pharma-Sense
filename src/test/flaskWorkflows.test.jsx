@@ -154,6 +154,7 @@ it("submits numeric IDs, an ISO date and explicit purchase cost without updating
   );
   expect(writes).toHaveLength(1);
   expect(writes[0][0]).toMatch(/\/api\/orders$/);
+  expect(writes[0][1].headers["Idempotency-Key"]).toMatch(/^[a-f0-9]{32}$/);
   expect(JSON.parse(writes[0][1].body)).toEqual({
     supplierId: 19,
     expectedDeliveryDate: "2099-01-01",

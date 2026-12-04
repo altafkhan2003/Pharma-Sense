@@ -103,40 +103,47 @@ def read_purchase_order(conn, order_id):
     return order
 
 
-def create_purchase_order(payload, user_id):
+def create_purchase_order(payload, user_id, operation_key):
     with transaction() as conn:
-        supplier = conn.execute("SELECT status FROM suppliers WHERE id = ?", (payload["supplierId"],)).fetchone()
-        if not supplier or supplier["status"].lower() != "active":
-            raise RecordNotFound("Choose an active supplier.")
-        seen = set()
-        lines = []
-        subtotal = 0
-        for item in payload["items"]:
-            medicine_id = item["medicineId"]
-            medicine = require_medicine(conn, medicine_id)
-            if not medicine["package_unit"] or medicine["catalogue_only"]:
-                raise InvalidDataError("Set the pack unit before ordering this medicine.")
-            if medicine_id in seen:
-                raise InvalidDataError("Each medicine can appear only once on an order.")
-            seen.add(medicine_id)
-            if item["taxRate"] or item["discountAmount"]:
-                raise InvalidDataError("Order tax and discounts are unavailable until purchase accounting rules are configured.")
-            cost = amount(item["unitCost"])
-            total = cost * item["quantity"]
-            subtotal += total
-            lines.append((medicine_id, item["quantity"], str(cost), str(total)))
-        bounded_total(subtotal, "Order total")
-        order_id = conn.execute("""
-            INSERT INTO purchase_orders (order_number, supplier_id, order_date, expected_delivery_date,
-                status, subtotal, total_amount, notes, created_by_user_id)
-            VALUES (?, ?, ?, ?, 'processing', ?, ?, ?, ?)
-        """, (next_number(conn, "purchase_orders", "PO"), payload["supplierId"], day(),
-              payload["expectedDeliveryDate"], str(subtotal), str(subtotal), payload["notes"], user_id)).lastrowid
-        conn.executemany("""
-            INSERT INTO purchase_order_items (purchase_order_id, medicine_id, quantity_ordered, unit_cost, line_total)
-            VALUES (?, ?, ?, ?, ?)
-        """, [(order_id, *line) for line in lines])
-        return get_purchase_order(order_id)
+        return replayable_write(conn, user_id, operation_key, "purchase-order", payload,
+                                lambda: _create_purchase_order(conn, payload, user_id))
+
+
+def _create_purchase_order(conn, payload, user_id):
+    if payload["expectedDeliveryDate"] < day():
+        raise InvalidDataError("Choose today or a future delivery date.")
+    supplier = conn.execute("SELECT status FROM suppliers WHERE id = ?", (payload["supplierId"],)).fetchone()
+    if not supplier or supplier["status"].lower() != "active":
+        raise RecordNotFound("Choose an active supplier.")
+    seen = set()
+    lines = []
+    subtotal = 0
+    for item in payload["items"]:
+        medicine_id = item["medicineId"]
+        medicine = require_medicine(conn, medicine_id)
+        if not medicine["package_unit"] or medicine["catalogue_only"]:
+            raise InvalidDataError("Set the pack unit before ordering this medicine.")
+        if medicine_id in seen:
+            raise InvalidDataError("Each medicine can appear only once on an order.")
+        seen.add(medicine_id)
+        if item["taxRate"] or item["discountAmount"]:
+            raise InvalidDataError("Order tax and discounts are unavailable until purchase accounting rules are configured.")
+        cost = amount(item["unitCost"])
+        total = cost * item["quantity"]
+        subtotal += total
+        lines.append((medicine_id, item["quantity"], str(cost), str(total)))
+    bounded_total(subtotal, "Order total")
+    order_id = conn.execute("""
+        INSERT INTO purchase_orders (order_number, supplier_id, order_date, expected_delivery_date,
+            status, subtotal, total_amount, notes, created_by_user_id)
+        VALUES (?, ?, ?, ?, 'processing', ?, ?, ?, ?)
+    """, (next_number(conn, "purchase_orders", "PO"), payload["supplierId"], day(),
+          payload["expectedDeliveryDate"], str(subtotal), str(subtotal), payload["notes"], user_id)).lastrowid
+    conn.executemany("""
+        INSERT INTO purchase_order_items (purchase_order_id, medicine_id, quantity_ordered, unit_cost, line_total)
+        VALUES (?, ?, ?, ?, ?)
+    """, [(order_id, *line) for line in lines])
+    return get_purchase_order(order_id)
 
 
 def receive_purchase_order(order_id, payload, user_id, operation_key):

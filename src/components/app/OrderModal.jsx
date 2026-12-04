@@ -3,13 +3,29 @@ import { Dialog, DialogHeading } from "./Dialog";
 import { useState } from "react";
 import { ArrowRight, Search } from "lucide-react";
 import { money } from "./PageLayout";
-import { apiRequest } from "../../services/api";
+import { apiRequest, uncertainWrite } from "../../services/api";
 import { queryPath, useApiData } from "../../hooks/useApiData";
+import { useCurrentUser } from "../auth/Protected";
+import { newOperationKey } from "../../hooks/useOperation";
 import { useWrite } from "../../hooks/useWrite";
 import { ApiFeedback } from "./ApiFeedback";
 import { DecimalField } from "../DecimalField";
 
+function orderIntentStorage(user) {
+  return `pharmasense:purchase-order:${user?.storeId ?? ""}:${user?.id ?? ""}`;
+}
+
+export function pendingOrderIntent(user) {
+  try {
+    return JSON.parse(sessionStorage.getItem(orderIntentStorage(user)));
+  } catch {
+    return null;
+  }
+}
+
 export function OrderModal({ close, onSaved, initialSupplier }) {
+  const user = useCurrentUser();
+  const [pending, setPending] = useState(() => pendingOrderIntent(user));
   const [supplier, setSupplier] = useState(
     initialSupplier?.supplierId ? String(initialSupplier.supplierId) : "",
   );
@@ -80,6 +96,10 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
   function submit(event) {
     event.preventDefault();
     if (saving) return;
+    if (pending) {
+      sendIntent(pending);
+      return;
+    }
     if (!supplier) return setError("Choose an active supplier.");
     if (!lineItems.length) return setError("Add at least one medicine.");
     if (!expected || expected < localDate())
@@ -94,24 +114,100 @@ export function OrderModal({ close, onSaved, initialSupplier }) {
       )
     )
       return setError("Enter a purchase cost per pack for every medicine.");
+    sendIntent({
+      key: newOperationKey(),
+      body: {
+        supplierId: Number(supplier),
+        expectedDeliveryDate: expected,
+        items: lineItems.map(({ id, quantity, unitCost }) => ({
+          medicineId: id,
+          quantity,
+          unitCost: Number(unitCost),
+        })),
+      },
+    });
+  }
+
+  function sendIntent(intent) {
+    const storageKey = orderIntentStorage(user);
     write(
-      () =>
-        apiRequest("/orders", {
-          method: "POST",
-          body: {
-            supplierId: Number(supplier),
-            expectedDeliveryDate: expected,
-            items: lineItems.map(({ id, quantity, unitCost }) => ({
-              medicineId: id,
-              quantity,
-              unitCost: Number(unitCost),
-            })),
-          },
-        }),
+      async () => {
+        try {
+          sessionStorage.setItem(storageKey, JSON.stringify(intent));
+        } catch {
+          throw new Error(
+            "Enable browser session storage so this purchase order can be recovered after an interruption.",
+          );
+        }
+        try {
+          return await apiRequest("/orders", {
+            method: "POST",
+            idempotencyKey: intent.key,
+            body: intent.body,
+            signal: AbortSignal.timeout(15_000),
+          });
+        } catch (error) {
+          if (
+            uncertainWrite(error) ||
+            (pending && [401, 403].includes(error.status))
+          ) {
+            setPending(intent);
+            throw new Error(
+              "ORDER_OUTCOME_UNCERTAIN · Retry the saved order to confirm its original outcome.",
+            );
+          }
+          sessionStorage.removeItem(storageKey);
+          setPending(null);
+          throw error;
+        }
+      },
       (order) => {
+        sessionStorage.removeItem(storageKey);
         onSaved(order);
         close();
       },
+    );
+  }
+
+  if (pending) {
+    return (
+      <Dialog
+        title="Confirm pending purchase order"
+        close={close}
+        busy={saving}
+      >
+        {({ requestClose }) => (
+          <form onSubmit={submit} className="dialog-panel max-w-md">
+            <DialogHeading
+              title="Confirm pending purchase order"
+              onClose={requestClose}
+            />
+            <div className="dialog-body space-y-2">
+              <p>
+                Retry the order with {pending.body.items.length} line(s) and
+                expected delivery on {pending.body.expectedDeliveryDate}.
+              </p>
+              {error && (
+                <p className="api-error" role="alert">
+                  {error}
+                </p>
+              )}
+            </div>
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={requestClose}
+              >
+                Close
+              </button>
+              <button className="btn-primary" disabled={saving}>
+                {saving ? "Checking…" : "Retry saved order"}
+              </button>
+            </div>
+          </form>
+        )}
+      </Dialog>
     );
   }
   return (
