@@ -4,6 +4,7 @@ import { RequirePage } from "./components/auth/RequirePage";
 import { Protected } from "./components/auth/Protected";
 import { FirstRun } from "./pages/auth/FirstRun";
 import { Landing, Login } from "./pages/AuthPages";
+import { RegisterShop } from "./pages/auth/RegisterShop";
 import { Dashboard } from "./pages/app/Dashboard";
 
 function lazyPage(load, name) {
@@ -37,7 +38,7 @@ export default function App() {
     <Routes>
       <Route element={<FirstRun />}>
         <Route path="/" element={<Landing />} />
-        <Route path="/register" element={null} />
+        <Route path="/register" element={<RegisterShop />} />
         <Route path="/login" element={<Login />} />
       </Route>
       <Route element={<Protected />}>

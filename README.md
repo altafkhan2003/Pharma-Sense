@@ -1,6 +1,6 @@
 # PharmaSense
 
-PharmaSense is a single-store pharmacy application. React and Vite provide the interface, Flask handles accounts and store operations, and SQLite stores the catalogue, batches, suppliers, purchase orders, receipts, and invoices.
+PharmaSense is a pharmacy application with a standalone mode and a hosted mode for separate shop workspaces. React and Vite provide the interface, Flask handles accounts and store operations, and SQLite stores the catalogue, batches, suppliers, purchase orders, receipts, and invoices. See the [hosted shop runbook](HOSTED_SHOPS.md) for self-service registration and backups.
 
 ## Install
 

@@ -9,6 +9,7 @@ from flask import current_app
 from werkzeug.security import generate_password_hash
 
 from database.db import get_db_connection, row_to_dict, store_identity, transaction
+from database import shop_registry
 from .admin_audit import record_event
 from .errors import ConflictError, InvalidDataError, OwnerAlreadyExists, RecordNotFound
 from .pilot import payment_pilot_active, payment_policy, phase5_enabled
@@ -34,7 +35,7 @@ def owner_exists(connection=None):
 
 
 def create_user(full_name, email, password_hash, phone, role="owner", permissions=None, creator=None):
-    with transaction() as connection:
+    with transaction(accounts=True) as connection:
         return insert_user(connection, full_name, email, password_hash, phone, role, permissions, creator)
 
 
@@ -51,8 +52,11 @@ def insert_user(connection, full_name, email, password_hash, phone, role, permis
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, utc_now())
         """, (full_name, email.lower(), password_hash, phone, role,
               None if permissions is None else json.dumps(permissions), creator, verified_at))
+        if shop_registry.enabled():
+            connection.execute("INSERT INTO registry.accounts (email, shop_id, user_id) VALUES (?, ?, ?)",
+                               (email.lower(), store_identity(connection), cursor.lastrowid))
     except sqlite3.IntegrityError as error:
-        if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+        if error.sqlite_errorcode not in (sqlite3.SQLITE_CONSTRAINT_UNIQUE, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY):
             raise
         raise ConflictError("An account already exists for this email.") from error
     user = get_user_by_id(cursor.lastrowid)
@@ -129,7 +133,12 @@ def end_session(session_id):
 
 
 def session_profile(user):
-    return {**public_user(user), "storeId": store_identity(get_db_connection()),
+    connection = get_db_connection()
+    settings = connection.execute("SELECT store_name FROM store_settings ORDER BY id LIMIT 1").fetchone()
+    if not settings and shop_registry.enabled():
+        settings = connection.execute("SELECT full_name FROM users WHERE role = 'owner' ORDER BY id LIMIT 1").fetchone()
+    return {**public_user(user), "storeId": store_identity(connection),
+            "storeName": settings[0] if settings else None,
             "phase5Enabled": phase5_enabled(), "paymentPolicy": payment_policy()}
 
 
@@ -165,7 +174,7 @@ def account_summary(user):
 
 
 def update_user(user_id, changes, actor=None):
-    with transaction() as connection:
+    with transaction(accounts="email" in changes) as connection:
         user = connection.execute(f"SELECT {SESSION_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
         if user is None:
             raise RecordNotFound("Account not found.")
@@ -197,8 +206,15 @@ def update_user(user_id, changes, actor=None):
                 UPDATE users SET {', '.join(f'{key} = ?' for key in changes)}, updated_at = utc_now()
                 WHERE id = ?
             """, (*changes.values(), user_id))
+            if "email" in changes and shop_registry.enabled():
+                updated_index = connection.execute("""
+                    UPDATE registry.accounts SET email = ?
+                    WHERE shop_id = ? AND user_id = ? AND email = ?
+                """, (changes["email"], store_identity(connection), user_id, user["email"])).rowcount
+                if updated_index != 1:
+                    raise shop_registry.RegistryUnavailable("The account directory is out of sync.")
         except sqlite3.IntegrityError as error:
-            if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+            if error.sqlite_errorcode not in (sqlite3.SQLITE_CONSTRAINT_UNIQUE, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY):
                 raise
             raise ConflictError("An account already exists for this email.") from error
         if status_changed or "password_hash" in changes:

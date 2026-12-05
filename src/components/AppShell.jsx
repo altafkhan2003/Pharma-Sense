@@ -251,6 +251,14 @@ export function AppShell({ children }) {
           >
             <Menu size={18} />
           </button>
+          {currentUser?.storeName && (
+            <span
+              className="max-w-36 truncate text-sm font-semibold text-slate-700 sm:max-w-52"
+              title={currentUser.storeName}
+            >
+              {currentUser.storeName}
+            </span>
+          )}
           {(searchMedicines || searchInvoices) && (
             <GlobalSearch scope={`${searchMedicines}:${searchInvoices}`} />
           )}

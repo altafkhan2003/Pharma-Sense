@@ -21,6 +21,21 @@ export function confirmAdministrator(challengeId, otp, setupCode) {
   });
 }
 
+export function requestShopCode(details) {
+  return apiRequest("/auth/register", {
+    method: "POST",
+    body: details,
+    protectedRequest: false,
+  });
+}
+
+export function confirmShop(challengeId, otp) {
+  return apiRequest("/auth/register/confirm", {
+    method: "POST",
+    body: { challengeId, otp },
+    protectedRequest: false,
+  });
+}
 export async function login(email, password) {
   const result = await apiRequest("/auth/login", {
     method: "POST",

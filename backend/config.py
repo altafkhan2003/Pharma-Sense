@@ -22,6 +22,10 @@ class Config:
     HOSTED_OWNER_SETUP_CODE_HASH = os.getenv("PHARMASENSE_HOSTED_OWNER_SETUP_CODE_HASH", "").strip().lower()
     BUSINESS_TIMEZONE = os.getenv("PHARMASENSE_BUSINESS_TIMEZONE", "Asia/Kolkata")
     DATABASE = os.getenv("PHARMASENSE_DATABASE") or str(default_database())
+    SHOP_REGISTRY = os.getenv("PHARMASENSE_SHOP_REGISTRY", "").strip()
+    SHOP_DATABASE_DIR = os.getenv("PHARMASENSE_SHOP_DATABASE_DIR", "").strip()
+    SHOP_SIGNUP_ENABLED = os.getenv("PHARMASENSE_SHOP_SIGNUP_ENABLED", "").lower() == "true"
+    MAINTENANCE = os.getenv("PHARMASENSE_MAINTENANCE", "").lower() == "true"
     PHASE5_STORE_ID = os.getenv("PHARMASENSE_PHASE5_STORE_ID", "").strip()
     PHASE5_PAYMENT_POLICY = os.getenv("PHARMASENSE_PHASE5_PAYMENT_POLICY", "legacy").strip()
     EXPECTED_STORE_ID = os.getenv("PHARMASENSE_STORE_ID", "").strip()

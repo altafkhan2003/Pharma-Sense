@@ -22,6 +22,7 @@ from database.initialize import SCHEMA, initialize
 from database.main_inventory_import import import_main_inventory
 from database.migrations import migrate
 from database.store_operations import migration_preflight, transfer_store
+from database.shop_registry import RegistryUnavailable, adopt_shop, backup_shop_set, initialize_registry
 
 
 def seed_demo_stock(database, seed):
@@ -76,6 +77,14 @@ def seed_demo_users(database):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
+    registry = sub.add_parser("initialize-shop-registry")
+    registry.add_argument("--registry", type=Path, required=True)
+    adoption = sub.add_parser("adopt-shop")
+    adoption.add_argument("--registry", type=Path, required=True)
+    adoption.add_argument("--database", type=Path, required=True)
+    shop_backup = sub.add_parser("backup-shops")
+    shop_backup.add_argument("--registry", type=Path, required=True)
+    shop_backup.add_argument("--backup", type=Path, required=True)
     seed = sub.add_parser("initialize")
     seed.add_argument("--database", type=Path, required=True)
     seed.add_argument("--catalogue", type=Path)
@@ -108,6 +117,18 @@ def main():
     for command in ("migrate", "seed-demo-users", "preflight"):
         sub.add_parser(command).add_argument("--database", type=Path, required=True)
     args = parser.parse_args()
+    if args.action in ("initialize-shop-registry", "adopt-shop", "backup-shops"):
+        try:
+            if args.action == "initialize-shop-registry":
+                initialize_registry(args.registry)
+                print("Shop registry initialized.")
+            elif args.action == "adopt-shop":
+                print(json.dumps({"shopId": adopt_shop(args.registry, args.database)}))
+            else:
+                print(json.dumps(backup_shop_set(args.registry, args.backup)))
+        except (OSError, ValueError, sqlite3.Error, RegistryUnavailable) as error:
+            parser.exit(1, f"{error}\n")
+        return
     if args.action in ("backup", "restore", "preflight"):
         try:
             if args.action == "preflight":

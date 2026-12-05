@@ -78,7 +78,7 @@ def confirm_code(scope, actor, data, *, expected_email=""):
     code = required_string(data, "otp", "OTP", 6)
     if not re.fullmatch(r"[0-9]{6}", code):
         raise InvalidDataError("Enter the six-digit code sent to your email.")
-    with transaction() as connection:
+    with transaction(accounts=scope != STAFF_EMAIL_SCOPE) as connection:
         if scope == "owner" and auth_functions.owner_exists(connection):
             return setup_complete()
         challenge = connection.execute("""
@@ -119,7 +119,7 @@ def confirm_code(scope, actor, data, *, expected_email=""):
 
 
 def create_verified_staff(challenge_id, actor, details):
-    with transaction() as connection:
+    with transaction(accounts=True) as connection:
         proof = connection.execute("""
             SELECT verified_at FROM account_verifications
             WHERE id = ? AND scope = ? AND actor = ? AND email = ?

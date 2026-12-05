@@ -30,6 +30,59 @@ afterEach(() => {
 });
 
 describe("Flask authentication", () => {
+  it("registers a new shop from sign-in and returns to sign-in after verification", async () => {
+    localStorage.removeItem("pharmaSenseAccessToken");
+    const fetch = vi.fn(async (url) => {
+      if (url.endsWith("/auth/setup"))
+        return success({ setupRequired: false, registrationAvailable: true });
+      if (url.endsWith("/auth/register"))
+        return success({ challengeId: "shop-request", resendAfter: 60 });
+      return success({ registered: true });
+    });
+    vi.stubGlobal("fetch", fetch);
+    render(
+      <MemoryRouter initialEntries={["/login"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    fireEvent.click(
+      await screen.findByRole("link", { name: "Register a shop" }),
+    );
+    const details = {
+      "Shop name": "Lake Pharmacy",
+      "Your name": "Asha Patel",
+      Email: "asha@example.test",
+      Password: "fixture-password",
+    };
+    for (const [field, value] of Object.entries(details))
+      fireEvent.change(screen.getByPlaceholderText(field, { exact: true }), {
+        target: { value },
+      });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Send verification code" }),
+    );
+    fireEvent.change(await screen.findByLabelText("Verification code"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Verify email and create shop" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" }),
+    ).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Email", { exact: true })).toHaveValue(
+      details.Email,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Your shop is ready.");
+    const confirmation = fetch.mock.calls.find(([url]) =>
+      url.endsWith("/auth/register/confirm"),
+    );
+    expect(JSON.parse(confirmation[1].body)).toEqual({
+      challengeId: "shop-request",
+      otp: "123456",
+    });
+  });
+
   it("logs in with the API, then validates the Bearer session", async () => {
     const legacyAccounts =
       '[{"email":"legacy@example.test","password":"legacy-password"}]';
@@ -129,7 +182,11 @@ describe("Flask authentication", () => {
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(
-        success({ setupRequired: true, setupAvailable: true, setupCodeRequired: true }),
+        success({
+          setupRequired: true,
+          setupAvailable: true,
+          setupCodeRequired: true,
+        }),
       )
       .mockResolvedValueOnce(
         failure("OTP_DELIVERY_FAILED", "Mail could not be sent.", 503),
@@ -237,7 +294,9 @@ describe("Flask authentication", () => {
     });
     fireEvent.click(dialog.getByRole("button", { name: "Send reset code" }));
     await dialog.findByText("Check your email.");
-    await waitFor(() => expect(dialog.getByLabelText("Reset code")).toHaveFocus());
+    await waitFor(() =>
+      expect(dialog.getByLabelText("Reset code")).toHaveFocus(),
+    );
     expect(dialog.getByRole("button", { name: /Resend in/ })).toBeDisabled();
 
     const password = await dialog.findByLabelText("New password", {

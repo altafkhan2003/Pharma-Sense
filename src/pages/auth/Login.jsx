@@ -1,6 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Dialog, DialogHeading } from "../../components/app/Dialog";
-import { useLocation, useNavigate } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useOutletContext,
+} from "react-router-dom";
 import { ArrowRight, CircleCheck, KeyRound, Lock, Mail } from "lucide-react";
 import { AuthBrand } from "../../components/auth/AuthBrand";
 import { PharmacyArtwork } from "../../components/auth/PharmacyArtwork";
@@ -310,7 +315,8 @@ function Recovery({ close, initialEmail, onComplete }) {
 export function Login({ embedded = false, embeddedError } = {}) {
   const nav = useNavigate();
   const loc = useLocation();
-  const [email, setEmail] = useState("");
+  const registrationAvailable = useOutletContext()?.registrationAvailable;
+  const [email, setEmail] = useState(loc.state?.registeredEmail ?? "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState(
     embeddedError || loc.state?.sessionError || "",
@@ -400,6 +406,13 @@ export function Login({ embedded = false, embeddedError } = {}) {
               <ArrowRight size={18} aria-hidden="true" />
             </button>
           </form>
+          {registrationAvailable && !embedded && (
+            <p className="mt-5 text-sm">
+              <Link className="workspace-link font-semibold" to="/register">
+                Register a shop
+              </Link>
+            </p>
+          )}
         </div>
       </main>
       {recovery && (

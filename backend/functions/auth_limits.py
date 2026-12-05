@@ -7,6 +7,7 @@ import time
 from flask import current_app, request
 
 from database.db import transaction
+from database import shop_registry
 
 # Window length and maximum accepted attempts by account, source and store.
 POLICIES = {
@@ -14,6 +15,9 @@ POLICIES = {
     "recovery-send": (900, 4, 15, 150),
     "recovery-resend": (60, 1, None, 150),
     "recovery-confirm": (900, 12, 40, 300),
+    "shop-send": (900, 4, 15, 100),
+    "shop-resend": (60, 1, None, 100),
+    "shop-confirm": (900, 12, 40, 200),
 }
 
 
@@ -55,7 +59,7 @@ def admit_attempt(*policies, account, now=None):
         if source_limit is not None:
             budgets.append((policy, _bucket("source", source), span, source_limit))
 
-    with transaction() as conn:
+    with (shop_registry.connect(write=True) if shop_registry.enabled() else transaction()) as conn:
         conn.execute("DELETE FROM auth_rate_limits WHERE expires_at <= ?", (now,))
         # Use one clock window for the store, source and account buckets in each
         # policy. The store limit also bounds the number of distinct bucket rows.
@@ -66,7 +70,7 @@ def admit_attempt(*policies, account, now=None):
             if row and row[0] >= limit:
                 return False, row[1] - now
         for policy, bucket, span, _ in budgets:
-            expires_at = now + span if policy == "recovery-resend" and bucket != "store" else now - now % span + span
+            expires_at = now + span if policy in ("recovery-resend", "shop-resend") and bucket != "store" else now - now % span + span
             conn.execute("""
                 INSERT INTO auth_rate_limits (policy, bucket, expires_at, attempts) VALUES (?, ?, ?, 1)
                 ON CONFLICT(policy, bucket) DO UPDATE SET attempts = attempts + 1

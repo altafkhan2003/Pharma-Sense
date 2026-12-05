@@ -13,7 +13,7 @@ BASE_DIR = Path(__file__).resolve().parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from flask import Flask, jsonify, request
+from flask import Flask, current_app, jsonify, request
 from dotenv import load_dotenv
 load_dotenv(BASE_DIR / ".env")
 
@@ -21,6 +21,7 @@ from config import Config
 from database.business_time import configure_business_timezone
 from database.db import DATABASE_SETUP_MESSAGE, DatabaseUnavailable, close_db_connection, get_db_connection
 from database.migrations import VERSION
+from database import shop_registry
 from routes import ALL_BLUEPRINTS
 
 
@@ -41,6 +42,15 @@ def create_app(test_config=None):
 
     @app.get("/api/health")
     def health():
+        if app.config["SHOP_REGISTRY"]:
+            try:
+                validate_signing_config(app)
+                check_shop_registry()
+            except (OSError, shop_registry.RegistryUnavailable, sqlite3.Error, ValueError):
+                return jsonify({"success": False, "error": {"code": "DATABASE_UNAVAILABLE",
+                    "message": "The shop directory is unavailable."}}), 503
+            return jsonify({"success": True, "data": {"service": "PharmaSense API",
+                "status": "running", "dataLayer": "ready"}}), 200
         db_path = Path(app.config["DATABASE"])
         try:
             validate_signing_config(app)
@@ -60,6 +70,9 @@ def create_app(test_config=None):
     @app.before_request
     def require_runtime_configuration():
         if request.endpoint != "health":
+            if app.config["MAINTENANCE"] and request.method != "OPTIONS":
+                return jsonify({"success": False, "error": {"code": "MAINTENANCE",
+                    "message": "PharmaSense is temporarily offline for maintenance."}}), 503
             try:
                 validate_signing_config(app)
             except ValueError as error:
@@ -69,6 +82,8 @@ def create_app(test_config=None):
 
     @app.after_request
     def apply_cors(response):
+        if app.config["SHOP_REGISTRY"]:
+            response.headers["Cache-Control"] = "private, no-store"
         origin = request.headers.get("Origin")
         allowed = app.config.get("CORS_ORIGINS", [])
         if origin and origin in allowed:
@@ -112,12 +127,28 @@ def check_database_write():
         connection.rollback()
 
 
+def check_shop_registry():
+    config = current_app.config
+    if config["SHOP_SIGNUP_ENABLED"]:
+        directory = Path(config["SHOP_DATABASE_DIR"])
+        if not directory.is_absolute() or not directory.is_dir():
+            raise ValueError("Configure an existing private absolute shop database directory.")
+        if directory.stat().st_dev != Path(config["SHOP_REGISTRY"]).stat().st_dev:
+            raise ValueError("Keep the shop registry and databases on the same filesystem.")
+    with shop_registry.connect(write=True) as registry:
+        registry.execute("SELECT id, database_path FROM shops LIMIT 1").fetchone()
+        registry.execute("SELECT email FROM accounts LIMIT 1").fetchone()
+
+
 def create_serving_app():
     application = create_app()
     validate_signing_config(application)
     try:
         with application.app_context():
-            check_database_write()
+            if application.config["SHOP_REGISTRY"]:
+                check_shop_registry()
+            else:
+                check_database_write()
     except sqlite3.Error as error:
         raise DatabaseUnavailable(DATABASE_SETUP_MESSAGE) from error
     return application
@@ -128,7 +159,7 @@ app = create_app()
 if __name__ == "__main__":
     try:
         app = create_serving_app()
-    except (ValueError, DatabaseUnavailable) as error:
+    except (ValueError, DatabaseUnavailable, shop_registry.RegistryUnavailable) as error:
         sys.exit(str(error))
     port = int(os.getenv("PHARMASENSE_PORT", "7000"))
     debug = os.getenv("PHARMASENSE_DEBUG", "false").lower() == "true"

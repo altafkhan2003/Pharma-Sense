@@ -9,7 +9,8 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.security import generate_password_hash
 from functions.permissions import effective_permissions
-from database.db import DatabaseUnavailable
+from database.db import DatabaseUnavailable, get_db_connection, select_shop, store_identity
+from database import shop_registry
 
 from functions import auth_functions
 from functions.errors import (
@@ -181,7 +182,10 @@ def operation_key():
 
 def make_access_token(user_id, session_version, session_id):
     serializer = URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="pharmasense-access-v1")
-    return serializer.dumps({"user_id": int(user_id), "purpose": "access", "version": session_version, "sid": session_id})
+    payload = {"user_id": int(user_id), "purpose": "access", "version": session_version, "sid": session_id}
+    if shop_registry.enabled():
+        payload["shop_id"] = store_identity(get_db_connection())
+    return serializer.dumps(payload)
 
 
 def read_access_token(token):
@@ -208,6 +212,14 @@ def auth_required(view=None, *, touch=True):
         if not isinstance(payload, dict) or payload.get("purpose") != "access" or not isinstance(payload.get("user_id"), int):
             return failure("INVALID_TOKEN", "The access token is invalid.", 401)
         if not isinstance(payload.get("sid"), str) or not isinstance(payload.get("version"), int):
+            return failure("SESSION_REVOKED", "Please sign in again to continue.", 401)
+        if shop_registry.enabled():
+            shop_id = payload.get("shop_id")
+            shop = shop_registry.find_shop(shop_id) if isinstance(shop_id, str) else None
+            if not shop:
+                return failure("SESSION_REVOKED", "Please sign in again to continue.", 401)
+            select_shop(shop["id"], shop["database_path"])
+        elif "shop_id" in payload:
             return failure("SESSION_REVOKED", "Please sign in again to continue.", 401)
         user = auth_functions.session_user(payload["sid"], payload["user_id"], payload["version"], touch=touch)
         if not user:
@@ -276,6 +288,8 @@ def api_endpoint(fn):
                 return handle_data_error(error)
             if isinstance(error, DatabaseUnavailable):
                 return failure("DATABASE_UNAVAILABLE", str(error), 503)
+            if isinstance(error, shop_registry.RegistryUnavailable):
+                return failure("DATABASE_UNAVAILABLE", "The shop directory is unavailable. Try again shortly.", 503)
             if isinstance(error, sqlite3.OperationalError) and (getattr(error, "sqlite_errorcode", 0) & 255) in (
                 sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_READONLY
             ):

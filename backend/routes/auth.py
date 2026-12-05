@@ -11,10 +11,13 @@ from werkzeug.sansio.utils import host_is_trusted
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from functions import auth_functions
+from database import shop_registry
+from database.db import select_shop
 from functions.auth_limits import admit_attempt
 from functions.errors import InvalidDataError
 import email_service
 from .verification import confirm_code, request_code, setup_complete
+from .shop_signup import confirm_signup, request_signup
 from .common import (
     account_email, api_endpoint, auth_required, failure, get_json_object, make_access_token,
     password_hash, required_string, success,
@@ -65,6 +68,13 @@ def setup_code_accepted(data):
 @bp.get("/setup")
 @api_endpoint
 def setup_status():
+    if shop_registry.enabled():
+        response, status = success({
+            "setupRequired": False, "setupAvailable": False,
+            "registrationAvailable": shop_registry.signup_enabled(),
+        })
+        response.cache_control.no_store = True
+        return response, status
     response, status = success({
         "setupRequired": not auth_functions.owner_exists(),
         "setupAvailable": setup_allowed(),
@@ -77,6 +87,8 @@ def setup_status():
 @bp.post("/setup")
 @api_endpoint
 def setup_owner():
+    if shop_registry.enabled():
+        return setup_complete()
     if not setup_allowed():
         return failure("LOCAL_SETUP_REQUIRED", "Open PharmaSense on the computer running it to create the administrator.", 403)
     if auth_functions.owner_exists():
@@ -98,6 +110,8 @@ def setup_owner():
 @bp.post("/setup/confirm")
 @api_endpoint
 def confirm_owner():
+    if shop_registry.enabled():
+        return setup_complete()
     if not setup_allowed():
         return failure("LOCAL_SETUP_REQUIRED", "Open PharmaSense on the computer running it to create the administrator.", 403)
     data = get_json_object()
@@ -116,7 +130,29 @@ def _otp_digest(email, otp):
 @bp.post("/register")
 @api_endpoint
 def register():
+    if shop_registry.enabled():
+        return request_signup(get_json_object())
     return failure("ACCOUNT_PROVISIONING_REQUIRED", "Ask the pharmacy administrator to create your account.", 403)
+
+
+@bp.post("/register/confirm")
+@api_endpoint
+def register_confirm():
+    return confirm_signup(get_json_object())
+
+
+def find_login_user(email):
+    if not shop_registry.enabled():
+        return auth_functions.get_user_by_email(email)
+    account = shop_registry.find_account(email)
+    if not account:
+        return None
+    shop = shop_registry.find_shop(account["shop_id"])
+    if not shop:
+        raise shop_registry.RegistryUnavailable("The account's shop is missing.")
+    select_shop(shop["id"], shop["database_path"])
+    user = auth_functions.get_user_by_email(email)
+    return user if user and user["id"] == account["user_id"] else None
 
 
 @bp.post("/login")
@@ -130,7 +166,7 @@ def login():
     allowed, retry = admit_attempt("login", account=email)
     if not allowed:
         return throttled("Too many sign-in attempts. Wait and try again.", retry)
-    user = auth_functions.get_user_by_email(email)
+    user = find_login_user(email)
     active = user and user["status"].lower() == "active"
     valid = check_password_hash(user["password_hash"] if active else DUMMY_PASSWORD_HASH, password)
     session_id = auth_functions.start_session(user) if active and valid else None
@@ -156,7 +192,7 @@ def request_password_reset():
     if not allowed:
         return success({"message": RECOVERY_MESSAGE})
     # Known and unknown addresses use the same response and budgets.
-    user = auth_functions.get_user_by_email(email)
+    user = find_login_user(email)
     if user and user.get("status", "active").lower() == "active":
         otp = f"{secrets.randbelow(1_000_000):06d}"
         otp_hash = _otp_digest(email, otp)
@@ -189,6 +225,8 @@ def confirm_password_reset():
     allowed, retry = admit_attempt("recovery-confirm", account=email, now=now)
     if not allowed:
         return throttled("Too many recovery attempts. Wait and try again.", retry)
+    if shop_registry.enabled() and not find_login_user(email):
+        return failure("INVALID_OTP", "The code is incorrect or no longer valid. Request a new code if needed.", 400)
     result = auth_functions.complete_password_reset(email, _otp_digest(email, otp), new_password, now)
     if result == "success":
         return success({"message": "Password updated. You can now sign in with your new password."})

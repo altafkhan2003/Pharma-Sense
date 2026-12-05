@@ -32,8 +32,11 @@ export function FirstRun() {
 
   if (status?.setupRequired === false) {
     if (accessToken()) return <Navigate to="/dashboard" replace />;
-    return pathname === "/login" ? (
-      <Outlet />
+    return pathname === "/login" ||
+      (pathname === "/register" && status.registrationAvailable) ? (
+      <Outlet
+        context={{ registrationAvailable: status.registrationAvailable }}
+      />
     ) : (
       <Navigate
         to="/login"
@@ -85,7 +88,10 @@ export function FirstRun() {
             </p>
           </>
         ) : (
-          <AdministratorForm finish={finish} setupCodeRequired={status.setupCodeRequired} />
+          <AdministratorForm
+            finish={finish}
+            setupCodeRequired={status.setupCodeRequired}
+          />
         )}
       </main>
     </div>
