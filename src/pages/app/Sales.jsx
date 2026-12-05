@@ -20,7 +20,12 @@ import {
 } from "../../components/app/PageLayout";
 import { Dialog, DialogHeading } from "../../components/app/Dialog";
 import { shouldConfirmDiscard } from "../../services/preferences";
-import { accessToken, apiRequest, uncertainWrite } from "../../services/api";
+import {
+  accessToken,
+  apiRequest,
+  errorText,
+  uncertainWrite,
+} from "../../services/api";
 import { newOperationKey } from "../../hooks/useOperation";
 import {
   clearSaleDraft,
@@ -83,6 +88,8 @@ export function Sales() {
   const [storageAvailable, setStorageAvailable] = useState(true);
   const [cart, setCart] = useState(restored?.cart ?? []);
   const [preview, setPreview] = useState(null);
+  const [previewRevision, setPreviewRevision] = useState(0);
+  const [confirmSale, setConfirmSale] = useState(false);
   const [pendingSale, setPendingSale] = useState(restored?.pending ? {} : null);
   const [query, setQuery] = useState("");
   const [customer, setCustomer] = useState("");
@@ -167,7 +174,38 @@ export function Sales() {
     ...(quantityMode === "loose" ? { quantityMode } : {}),
   }));
   const cartSignature = JSON.stringify(items);
-  const quote = preview?.cartSignature === cartSignature ? preview.quote : null;
+  const currentPreview =
+    preview?.cartSignature === cartSignature ? preview : null;
+  const quote = currentPreview?.quote;
+
+  useEffect(() => {
+    if (!canCreate || !saleOpen || pendingSale || cartSignature === "[]")
+      return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      apiRequest("/sales/preview", {
+        method: "POST",
+        body: { items: JSON.parse(cartSignature) },
+        signal: controller.signal,
+      })
+        .then((quote) => {
+          if (!controller.signal.aborted) setPreview({ cartSignature, quote });
+        })
+        .catch((error) => {
+          if (!controller.signal.aborted)
+            setPreview({ cartSignature, error: errorText(error) });
+        });
+    }, 200);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [canCreate, saleOpen, pendingSale, cartSignature, previewRevision]);
+
+  function refreshPreview() {
+    setPreview(null);
+    setPreviewRevision((revision) => revision + 1);
+  }
 
   function add(item) {
     setSavedInvoice(null);
@@ -226,6 +264,7 @@ export function Sales() {
     intent.current = null;
     setCart([]);
     setPreview(null);
+    setConfirmSale(false);
     setPendingSale(null);
     setCustomer("");
     setCustomerPhone("");
@@ -266,18 +305,22 @@ export function Sales() {
         clearSaleDraft(user, intent.current.key);
         intent.current = draftIdentity();
         setPendingSale(null);
-        setPreview(null);
+        refreshPreview();
         setFeedback(
-          "The previous submission was closed without posting. Review prices before completing the sale.",
+          "The previous submission was closed without posting. Your invoice total will recalculate.",
         );
       },
     );
   }
 
-  function complete() {
+  function requestSave() {
     if (saving) return;
     if (pendingSale && !pendingSale.payload) {
       resolveInterruptedSale();
+      return;
+    }
+    if (pendingSale?.payload) {
+      complete();
       return;
     }
     if (!cart.length) return;
@@ -286,13 +329,15 @@ export function Sales() {
       setError("Customer name and phone are required for Credit.");
       return;
     }
-    if (!quote && !pendingSale) {
-      write(
-        () => apiRequest("/sales/preview", { method: "POST", body: { items } }),
-        (quote) => setPreview({ cartSignature, quote }),
-      );
-      return;
+    if (quote) {
+      setError("");
+      setConfirmSale(true);
     }
+  }
+
+  function complete() {
+    if (saving || (!quote && !pendingSale?.payload)) return;
+    setConfirmSale(false);
     const payload = pendingSale?.payload ?? {
       customerName: customer,
       customerPhone,
@@ -330,7 +375,7 @@ export function Sales() {
           );
         }
         setPendingSale(null);
-        setPreview(null);
+        refreshPreview();
         saveSaleDraft(user, { ...current, cart, payment, pending: false });
         throw error;
       }
@@ -525,7 +570,10 @@ export function Sales() {
           busy={saving || Boolean(pendingSale)}
         >
           {({ requestClose }) => (
-            <section className="dialog-panel sale-panel max-w-6xl">
+            <section
+              className="dialog-panel sale-panel max-w-6xl"
+              inert={confirmSale}
+            >
               <DialogHeading title="New Sale" onClose={requestClose} />
               {pendingSale && !pendingSale.payload && (
                 <p role="status" className="mx-5 text-sm text-slate-700">
@@ -721,8 +769,14 @@ export function Sales() {
                     </div>
                     <div className="flex flex-wrap justify-between gap-2 border-t border-slate-200 pt-4 text-lg font-bold">
                       <dt>Invoice total</dt>
-                      <dd>
-                        {quote ? money(quote.totalAmount) : "Review prices"}
+                      <dd aria-live="polite">
+                        {quote
+                          ? money(quote.totalAmount)
+                          : currentPreview?.error
+                            ? "Unavailable"
+                            : cart.length
+                              ? "Calculating…"
+                              : money(0)}
                       </dd>
                     </div>
                   </dl>
@@ -756,6 +810,18 @@ export function Sales() {
                         ))}
                       </ul>
                     </>
+                  )}
+                  {currentPreview?.error && !pendingSale && (
+                    <div className="mt-3 text-sm text-rose-700">
+                      <p role="alert">{currentPreview.error}</p>
+                      <button
+                        type="button"
+                        className="btn-secondary mt-2"
+                        onClick={refreshPreview}
+                      >
+                        Recalculate total
+                      </button>
+                    </div>
                   )}
                   {feedback && (
                     <p
@@ -791,9 +857,9 @@ export function Sales() {
                   Cancel
                 </button>
                 <button
-                  disabled={!cart.length && !pendingSale}
+                  disabled={!quote && !pendingSale}
                   aria-disabled={saving || undefined}
-                  onClick={complete}
+                  onClick={requestSave}
                   type="button"
                   className="btn-primary aria-disabled:opacity-70"
                 >
@@ -803,10 +869,38 @@ export function Sales() {
                       ? pendingSale.payload
                         ? "Retry Sale"
                         : "Check Interrupted Sale"
-                      : quote
-                        ? "Complete Sale"
-                        : "Review Prices"}{" "}
+                      : "Complete Sale"}{" "}
                   <ArrowRight size={18} />
+                </button>
+              </div>
+            </section>
+          )}
+        </Dialog>
+      )}
+      {confirmSale && canCreate && saleOpen && quote && !leaving && (
+        <Dialog title="Confirm sale" close={() => setConfirmSale(false)}>
+          {({ requestClose }) => (
+            <section className="dialog-panel max-w-sm">
+              <DialogHeading title="Confirm sale" onClose={requestClose} />
+              <p className="dialog-body">
+                Save {itemCount} {itemCount === 1 ? "item" : "items"} for{" "}
+                <strong>{money(quote.totalAmount)}</strong> using {payment}?
+              </p>
+              <div className="dialog-actions">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={requestClose}
+                  data-dialog-autofocus
+                >
+                  Back to sale
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={complete}
+                >
+                  Save Sale
                 </button>
               </div>
             </section>

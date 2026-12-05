@@ -162,7 +162,7 @@ it("submits numeric IDs, an ISO date and explicit purchase cost without updating
   });
 });
 
-it("reviews lot pricing and retries an uncertain sale with its original intent", async () => {
+it("quotes automatically, confirms before saving, and retries with the original intent", async () => {
   const invoice = {
     id: 43,
     invoiceNumber: "INV-900",
@@ -219,9 +219,16 @@ it("reviews lot pricing and retries an uncertain sale with its original intent",
     "Test",
   );
   fireEvent.click(await screen.findByRole("option", { name: /Test medicine/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Review Prices" }));
   expect(await screen.findByText(/LOT-1/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Complete Sale" }));
+  expect(
+    screen.getByRole("dialog", { name: "Confirm sale" }),
+  ).toHaveTextContent("₹10.45");
+  expect(postCount).toBe(0);
+  fireEvent.click(screen.getByRole("button", { name: "Back to sale" }));
+  expect(postCount).toBe(0);
+  fireEvent.click(screen.getByRole("button", { name: "Complete Sale" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Sale" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "The sale outcome is uncertain.",
   );
@@ -282,5 +289,5 @@ it("removes the selected sale line even when it contains 100 packs", async () =>
   expect(
     screen.queryByRole("button", { name: "Remove Test medicine" }),
   ).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Review Prices" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Complete Sale" })).toBeDisabled();
 });

@@ -294,8 +294,12 @@ print(json.dumps({"token":token,"staffToken":staff_token,"results":results,"extr
       keys: audit.keys - keys,
     });
   }
-  await click(button(dialog, "Review Prices"));
+  if (baseline) await click(button(dialog, "Review Prices"));
   await click(button(dialog, "Complete Sale"));
+  if (!baseline)
+    await click(
+      button(page.getByRole("dialog", { name: "Confirm sale" }), "Save Sale"),
+    );
   await dialog.waitFor({ state: "detached" });
   audit.elapsedMs = Math.round(performance.now() - started);
   audit.totalActions = audit.clicks + audit.keys;
@@ -544,12 +548,15 @@ print(json.dumps({"token":token,"staffToken":staff_token,"results":results,"extr
           .filter({ hasText: "Available stock is 60" })
           .waitFor();
     }
-    const reviewPrices = button(keyboardDialog, "Review Prices");
-    await tabTo(reviewPrices);
-    await press("Enter");
     const complete = button(keyboardDialog, "Complete Sale");
-    await complete.waitFor();
-    assert.equal(await focused(complete), true);
+    await keyboardDialog.getByText(/^20 ×/).waitFor();
+    await tabTo(complete);
+    await press("Enter");
+    const confirmation = page.getByRole("dialog", { name: "Confirm sale" });
+    const back = button(confirmation, "Back to sale");
+    await back.waitFor();
+    assert.equal(await focused(back), true);
+    await tabTo(button(confirmation, "Save Sale"));
     await press("Enter");
     await keyboardDialog.waitFor({ state: "detached" });
     const keyboardSaved = (await get("/sales")).items[0];
@@ -772,7 +779,7 @@ print(json.dumps({"open":opened["id"],"received":received["id"],"partial":partia
     await touch
       .getByRole("combobox", { name: "Payment method", exact: true })
       .selectOption("Credit");
-    await button(touch, "Review Prices").tap();
+    await button(touch, "Complete Sale").tap();
     await touch
       .getByRole("alert")
       .filter({ hasText: "Customer name and phone are required for Credit" })

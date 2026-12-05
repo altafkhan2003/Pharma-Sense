@@ -88,6 +88,14 @@ function link(scope, name) {
   return scope.getByRole("link", { name, exact: typeof name === "string" });
 }
 
+async function confirmSale(page) {
+  await button(page, "Complete Sale").click();
+  await button(
+    page.getByRole("dialog", { name: "Confirm sale" }),
+    "Save Sale",
+  ).click();
+}
+
 async function signIn(page, email) {
   await page.getByPlaceholder("Email", { exact: true }).fill(email);
   await page.getByPlaceholder("Password", { exact: true }).fill(password);
@@ -839,8 +847,15 @@ try {
   await owner
     .getByLabel("Payment method", { exact: true })
     .selectOption("Cash");
-  await button(owner, "Review Prices").click();
   await saleDialog.getByText("Local GST invoice", { exact: true }).waitFor();
+  const invoiceTotal = saleDialog
+    .getByText("Invoice total", { exact: true })
+    .locator("..");
+  await invoiceTotal.getByText("₹224.00", { exact: true }).waitFor();
+  await button(saleDialog, `Decrease ${medicine} quantity`).click();
+  await invoiceTotal.getByText("₹112.00", { exact: true }).waitFor();
+  await button(saleDialog, `Increase ${medicine} quantity`).click();
+  await invoiceTotal.getByText("₹224.00", { exact: true }).waitFor();
   const saleRoute = "**/api/sales";
   await owner.route(saleRoute, async (route) => {
     if (route.request().method() !== "POST") return route.continue();
@@ -848,7 +863,7 @@ try {
     assert.equal(saved.status(), 201);
     await route.abort("failed");
   });
-  await button(owner, "Complete Sale").click();
+  await confirmSale(owner);
   await saleDialog
     .getByRole("alert")
     .filter({ hasText: /sale outcome is uncertain/ })
@@ -1120,14 +1135,13 @@ try {
       await owner.getByLabel(`Sale unit for ${medicine}`).selectOption("loose");
       await button(owner, `Increase ${medicine} quantity`).click();
     }
-    await button(owner, "Review Prices").click();
     if (index === 0) {
       await owner.route(saleRoute, (route) =>
         route.request().method() === "POST"
           ? route.abort("failed")
           : route.continue(),
       );
-      await button(owner, "Complete Sale").click();
+      await confirmSale(owner);
       await owner
         .getByRole("alert")
         .filter({ hasText: /sale outcome is uncertain/ })
@@ -1147,9 +1161,8 @@ try {
         .getByLabel("Customer name", { exact: true })
         .fill("Credit Smoke Customer");
       await owner.getByLabel(/Customer phone/).fill("5550100");
-      await button(owner, "Review Prices").click();
     }
-    await button(owner, "Complete Sale").click();
+    await confirmSale(owner);
     const saved = owner.getByRole("status").filter({ hasText: /INV-/ });
     await saved.getByRole("link").click();
     await owner.getByText("5550100", { exact: true }).waitFor();
