@@ -13,6 +13,7 @@ from uuid import uuid4
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app import create_app
+from database.db import transaction
 from database.migrations import DIRECTORY, MIGRATIONS, VERSION, migrate
 from functions.auth_functions import create_user
 from functions.permissions import PERMISSIONS
@@ -499,12 +500,33 @@ class CompletionTests(unittest.TestCase):
 
 
 
+    def test_card_sale_with_six_unapproved_batches(self):
+        medicine_ids = [
+            self.medicine(sku=f"DEMO-{index}", quantity=1, gst=5, approve=False)
+            for index in range(6)
+        ]
+        mrp_medicine = medicine_ids[0]
+        batch_id = self.batches(mrp_medicine)[0]["id"]
+        with self.app.app_context(), transaction() as conn:
+            conn.execute("UPDATE medicine_batches SET mrp = 100 WHERE id = ?", (batch_id,))
+        body = {"customerName": "Demo Card Customer", "paymentMethod": "Card",
+                "items": [{"medicineId": medicine_id, "quantity": 1} for medicine_id in medicine_ids]}
+        quote = self.request("POST", "/sales/preview", {"items": body["items"]})
+        self.assertEqual([line["unitPrice"] for line in quote["lines"]], [100, 112, 112, 112, 112, 112])
+        invoice = self.request("POST", "/sales", {**body, "quoteId": quote["quoteId"]}, 201, key=uuid4().hex)
+        self.assertEqual(invoice["totalAmount"], 660)
+        self.assertEqual(invoice["paymentMethod"], "Card")
+        self.assertEqual([line["lotPriceApprovalId"] for line in invoice["lines"]], [None] * 6)
+        self.assertEqual([self.batches(medicine_id)[0]["quantityOnHand"] for medicine_id in medicine_ids], [0] * 6)
+
     def test_lot_price_sources_multi_lot_proration_stale_quotes_and_frozen_invoice(self):
         medicine = self.medicine(quantity=1, approve=False, looseSaleAllowed=True, unitSellingPrice=13)
         first = self.batches(medicine)[0]
         body = self.sale(medicine)
         self.assertEqual(self.request("POST", "/sales", body, 409, key="missing-preview")["code"], "SALE_QUOTE_REQUIRED")
-        self.assertEqual(self.request("POST", "/sales/preview", body, 409)["code"], "LOT_PRICE_UNAPPROVED")
+        unapproved_quote = self.request("POST", "/sales/preview", body)
+        self.assertEqual(unapproved_quote["lines"][0]["unitPrice"], 112)
+        self.assertIsNone(unapproved_quote["lines"][0]["unitPriceCeiling"])
         path = f"/medicines/{medicine}/batches/{first['id']}/price-approval"
         proof = {"printedMrp": "100.01", "packQuantity": 10, "packUnit": "strip", "baseUnit": "tablet",
                  "sourceReference": "Label for OPEN"}

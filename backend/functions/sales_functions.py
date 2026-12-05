@@ -170,18 +170,17 @@ def allocate(connection, line):
     unit = medicine["base_unit"] if loose else medicine["package_unit"]
     priced = []
     for batch, quantity in allocation:
-        if (batch["approval_id"] is None or batch["mrp"] != batch["printed_mrp"] or
-                (batch["pack_quantity"], batch["pack_unit"], batch["base_unit"]) !=
-                (medicine["package_quantity"], medicine["package_unit"], medicine["base_unit"])):
-            raise DomainConflict("LOT_PRICE_UNAPPROVED",
-                                 f"Verify the price and pack for {medicine['name']}, batch {batch['batch_number']}.")
-        limit = Decimal(str(batch["printed_mrp"]))
-        if batch["current_price_limit"] is not None:
+        approval_matches = (batch["approval_id"] is not None and batch["mrp"] == batch["printed_mrp"] and
+                            (batch["pack_quantity"], batch["pack_unit"], batch["base_unit"]) ==
+                            (medicine["package_quantity"], medicine["package_unit"], medicine["base_unit"]))
+        approval_id = batch["approval_id"] if approval_matches else None
+        limit = Decimal(str(batch["mrp"])) if batch["mrp"] is not None else None
+        if approval_matches and batch["current_price_limit"] is not None:
             limit = min(limit, Decimal(str(batch["current_price_limit"])))
-        ceiling = (limit / (size if loose else 1)).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
-        charged = min(price, ceiling)
-        priced.append((batch, quantity, charged, ceiling))
-    total = sum(quantity * charged for _, quantity, charged, _ in priced)
+        ceiling = None if limit is None else (limit / (size if loose else 1)).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+        charged = min(price, ceiling) if ceiling is not None else price
+        priced.append((batch, quantity, charged, ceiling, approval_id))
+    total = sum(quantity * charged for _, quantity, charged, _, _ in priced)
     tax = amount(total * Decimal(str(tax_rate)) / (100 + Decimal(str(tax_rate))))
     return medicine, priced, tax_rate, total, tax, stock_per_item, unit, mode
 
@@ -209,14 +208,14 @@ def prepare_sale(conn, items, profile):
     price_signature = [profile["id"] if profile else None]
     lines = []
     for medicine, batches, tax_rate, _, _, _, unit, mode in prepared:
-        for batch, quantity, price, ceiling in batches:
+        for batch, quantity, price, ceiling, approval_id in batches:
             stock_signature.append([medicine["id"], batch["id"], quantity, mode, unit])
-            price_signature.append([batch["approval_id"], str(price), str(ceiling), tax_rate, medicine["hsn_code"]])
+            price_signature.append([approval_id, str(price), str(ceiling), tax_rate, medicine["hsn_code"]])
             lines.append({
                 "medicineId": medicine["id"], "medicineName": medicine["name"],
                 "batchNumber": batch["batch_number"], "expiryDate": batch["expiry_date"],
                 "quantity": quantity, "unit": unit,
-                "unitPrice": float(price), "unitPriceCeiling": float(ceiling),
+                "unitPrice": float(price), "unitPriceCeiling": float(ceiling) if ceiling is not None else None,
                 "lineTotal": float(price * quantity),
             })
     quote = {
@@ -289,7 +288,7 @@ def _create_sale(conn, payload, user_id):
     for medicine, batches, tax_rate, line_total, line_tax, stock_per_item, unit, mode in prepared:
         cumulative = 0
         previous_tax = 0
-        for batch, quantity, price, ceiling in batches:
+        for batch, quantity, price, ceiling, approval_id in batches:
             gross = quantity * price
             cumulative += gross
             cumulative_tax = amount(line_tax * cumulative / line_total) if line_total else 0
@@ -308,7 +307,8 @@ def _create_sale(conn, payload, user_id):
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (sale_id, medicine["id"], batch["id"], medicine["name"], medicine["sku"],
                   batch["batch_number"], quantity, str(price), tax_rate, str(batch_tax), str(gross), mode, unit,
-                  batch["approval_id"], str(ceiling), (medicine["hsn_code"] or "").strip() or None, batch["expiry_date"],
+                  approval_id, str(ceiling) if ceiling is not None else None,
+                  (medicine["hsn_code"] or "").strip() or None, batch["expiry_date"],
                   medicine["package_quantity"], medicine["package_unit"], medicine["base_unit"], central, local))
             units = quantity * stock_per_item
             remaining_units = batch["stock_in_base_units"] - units

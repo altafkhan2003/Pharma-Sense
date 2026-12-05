@@ -14,7 +14,6 @@ REASONS = {
     "gst_missing": "GST rate needs verification",
     "pack_missing": "Configure the sale pack and units",
     "price_missing": "Configure prices for the enabled sale units",
-    "lot_unapproved": "Approve prices for unexpired stock",
     "stock_mismatch": "Reconcile pack and base-unit stock",
     "expired_only": "On-hand stock has expired",
     "no_stock": "No on-hand stock",
@@ -28,15 +27,10 @@ def review_queue(query, reason, number, size):
         WITH stock AS (
             SELECT b.medicine_id, SUM(MAX(b.stock_in_base_units, 0)) AS on_hand,
                 SUM(CASE WHEN b.expiry_date >= :today THEN MAX(b.stock_in_base_units, 0) ELSE 0 END) AS current_units,
-                MAX(CASE WHEN b.stock_in_base_units > 0 AND b.expiry_date >= :today AND
-                    (p.id IS NULL OR p.printed_mrp IS NOT b.mrp OR p.pack_quantity IS NOT m.package_quantity
-                     OR p.pack_unit IS NOT m.package_unit OR p.base_unit IS NOT m.base_unit) THEN 1 ELSE 0 END) AS lot_unapproved,
                 MAX(CASE WHEN b.stock_in_base_units < 0 OR b.quantity_on_hand < 0 OR
                     b.stock_in_base_units / COALESCE(NULLIF(m.package_quantity, 0), 1) <> b.quantity_on_hand
                     THEN 1 ELSE 0 END) AS stock_mismatch
             FROM medicine_batches b JOIN medicines m ON m.id = b.medicine_id
-            LEFT JOIN lot_price_approvals p ON p.id = (
-                SELECT id FROM lot_price_approvals WHERE batch_id = b.id ORDER BY id DESC LIMIT 1)
             GROUP BY b.medicine_id
         )
         SELECT m.id, m.sku, m.name, m.gst_rate, m.hsn_code, m.package_unit,
@@ -46,7 +40,7 @@ def review_queue(query, reason, number, size):
                 OR NULLIF(trim(m.package_unit),'') IS NULL) AS pack_missing,
             (m.selling_price IS NULL OR m.selling_price < 0 OR (m.loose_sale_allowed AND
                 (m.unit_selling_price IS NULL OR m.unit_selling_price < 0 OR NULLIF(trim(m.base_unit),'') IS NULL))) AS price_missing,
-            COALESCE(s.lot_unapproved, 0) AS lot_unapproved, COALESCE(s.stock_mismatch, 0) AS stock_mismatch,
+            COALESCE(s.stock_mismatch, 0) AS stock_mismatch,
             (COALESCE(s.on_hand, 0) > 0 AND COALESCE(s.current_units, 0) = 0) AS expired_only,
             (COALESCE(s.on_hand, 0) = 0) AS no_stock,
             (m.hsn_code IS NULL OR length(trim(m.hsn_code)) NOT IN (4, 6, 8)

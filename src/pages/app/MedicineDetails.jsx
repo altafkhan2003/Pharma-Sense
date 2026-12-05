@@ -308,7 +308,7 @@ export function MedicineDetails() {
                   <p className="text-xs text-slate-600">
                     {batch.priceApprovalId
                       ? `Approved MRP ${money(batch.mrp)}${batch.currentPriceLimit == null ? "" : ` · Current limit ${money(batch.currentPriceLimit)}`}`
-                      : "Lot price approval required"}
+                      : "Optional lot price approval"}
                   </p>
                 </li>
               ))}
